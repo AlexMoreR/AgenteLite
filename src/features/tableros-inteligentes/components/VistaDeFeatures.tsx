@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   Check,
   CircleCheck,
   CircleDashed,
@@ -153,11 +154,15 @@ export function VistaDeFeatures() {
   // La tabla: todas en una lista, en el orden de las columnas (por estado), con el nombre de su columna.
   const filas = useMemo(() => {
     const todas = columnas.flatMap((columna) => columna.tarjetas.map((tarjeta) => ({ ...tarjeta, estadoDeLaTabla: estadoDeLaTabla(columna.clave) })));
-    // En el orden de los 5 estados (sort estable: dentro de cada uno, el orden de siempre).
-    const lugar = (clave: string) => ESTADOS_DE_LA_TABLA.findIndex((estado) => estado.clave === clave);
+    // Orden (28-nov-2026, Alex): primero lo que el Coordinador está trabajando ahora, después lo que espera algo
+    // (Por revisar, Error), luego la fila. Lo Hecho no sale salvo que se pida con Filtros → Estado → Hecho.
+    const lugar = (fila: (typeof todas)[number]) => {
+      const orden = ["en_curso", "por_revisar", "error", "en_fila", "hecho"].indexOf(fila.estadoDeLaTabla.clave);
+      return orden * 2 + (fila.estadoDeLaTabla.clave === "en_curso" && !TRABAJANDO.has(fila.estado) ? 1 : 0);
+    };
     return todas
-      .filter((fila) => !estado || fila.estadoDeLaTabla.clave === estado)
-      .sort((a, b) => lugar(a.estadoDeLaTabla.clave) - lugar(b.estadoDeLaTabla.clave));
+      .filter((fila) => (estado ? fila.estadoDeLaTabla.clave === estado : fila.estadoDeLaTabla.clave !== "hecho"))
+      .sort((a, b) => lugar(a) - lugar(b));
   }, [columnas, estado]);
 
   const hayFiltros = area !== "" || prioridad !== "" || estado !== "" || busqueda.trim() !== "";
@@ -258,6 +263,10 @@ export function VistaDeFeatures() {
             <DropdownMenuItem disabled={!tablero?.areaFeaturesId} onClick={verComoMapa}>
               <IconoMapa />
               Ver como mapa
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => window.location.assign(`${RUTA_DEL_INICIO}?vista=coordinador`)}>
+              <Activity />
+              Coordinador en vivo
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={leyendo} onClick={() => void leer()}>
