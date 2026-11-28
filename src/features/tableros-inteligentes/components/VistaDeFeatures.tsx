@@ -6,6 +6,9 @@ import {
   Check,
   CircleCheck,
   CircleDashed,
+  CircleDot,
+  Flag,
+  Layers,
   CircleX,
   Columns3,
   Eye,
@@ -19,7 +22,6 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useCadaTantoVisible } from "@/hooks/use-cada-tanto-visible";
 import { cn } from "@/lib/utils";
 import { tableroDeFeaturesAction } from "@/app/actions/tablero-ia-features-actions";
@@ -27,6 +29,7 @@ import { NOMBRE_DE_PRIORIDAD, PRIORIDADES, type Prioridad } from "../services/re
 import type { TableroDeFeatures } from "../services/tablero-de-features";
 import { etiquetaDelRepo, filtrarTarjetas } from "../services/tablero-de-features-filtros";
 import { COLOR_DE_PRIORIDAD } from "./colores";
+import { FiltrosDeDesarrollos, type AtributoDeFiltro } from "./FiltrosDeDesarrollos";
 import { RUTA_DEL_INICIO, linkDeLaTarjetaEnPantalla } from "./DialogoDeTablero";
 
 /*
@@ -52,13 +55,7 @@ const guardarVista = (valor: "tablero" | "mapa") => {
   }
 };
 
-// Los filtros (valor "" = Todos). En Repo, "sin" es «Sin repo» (la función de filtro usa "" para eso).
-const SIN_REPO = "sin";
-const REPOS = [
-  { valor: "gestion", nombre: "Gestión" },
-  { valor: "aizencrm", nombre: "CRM" },
-  { valor: SIN_REPO, nombre: "Sin repo" },
-];
+// Los filtros (valor "" = sin filtro). El de repo se quitó el 28-nov-2026 con la columna Sistema.
 const SIN_AREA = "sin";
 
 /** Tabla (siempre abre así) o tablero (columnas por estado). */
@@ -101,7 +98,8 @@ export function VistaDeFeatures() {
   const [error, setError] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [area, setArea] = useState("");
-  const [repo, setRepo] = useState("");
+  const [estado, setEstado] = useState("");
+  const [busqueda, setBusqueda] = useState("");
   const [prioridad, setPrioridad] = useState("");
   const [modo, elegirModo] = useState<Modo>("tabla");
 
@@ -143,26 +141,63 @@ export function VistaDeFeatures() {
       ...columna,
       tarjetas: filtrarTarjetas(columna.tarjetas, {
         area: area === "" ? null : area === SIN_AREA ? "" : area,
-        repo: repo === "" ? null : repo === SIN_REPO ? "" : repo,
+        repo: null,
         prioridad: prioridad === "" ? null : (prioridad as Prioridad),
+      }).filter((tarjeta) => {
+        const buscado = busqueda.trim().toLowerCase();
+        return !buscado || `${tarjeta.codigo} ${tarjeta.titulo}`.toLowerCase().includes(buscado);
       }),
     }));
-  }, [tablero, area, repo, prioridad]);
+  }, [tablero, area, prioridad, busqueda]);
 
   // La tabla: todas en una lista, en el orden de las columnas (por estado), con el nombre de su columna.
   const filas = useMemo(() => {
     const todas = columnas.flatMap((columna) => columna.tarjetas.map((tarjeta) => ({ ...tarjeta, estadoDeLaTabla: estadoDeLaTabla(columna.clave) })));
     // En el orden de los 5 estados (sort estable: dentro de cada uno, el orden de siempre).
     const lugar = (clave: string) => ESTADOS_DE_LA_TABLA.findIndex((estado) => estado.clave === clave);
-    return todas.sort((a, b) => lugar(a.estadoDeLaTabla.clave) - lugar(b.estadoDeLaTabla.clave));
-  }, [columnas]);
+    return todas
+      .filter((fila) => !estado || fila.estadoDeLaTabla.clave === estado)
+      .sort((a, b) => lugar(a.estadoDeLaTabla.clave) - lugar(b.estadoDeLaTabla.clave));
+  }, [columnas, estado]);
 
-  const hayFiltros = area !== "" || repo !== "" || prioridad !== "";
+  const hayFiltros = area !== "" || prioridad !== "" || estado !== "" || busqueda.trim() !== "";
   const limpiar = () => {
     setArea("");
-    setRepo("");
     setPrioridad("");
+    setEstado("");
+    setBusqueda("");
   };
+
+  // Lo que se puede filtrar (el botón «Filtros»): el Estado solo en la Tabla (en el Tablero ya son las columnas).
+  const atributos: AtributoDeFiltro[] = [
+    ...(modo === "tabla"
+      ? [{ clave: "estado", nombre: "Estado", icono: CircleDot, opciones: ESTADOS_DE_LA_TABLA.map((uno) => ({ valor: uno.clave, nombre: uno.nombre })) }]
+      : []),
+    {
+      clave: "area",
+      nombre: "Área",
+      icono: Layers,
+      opciones: [...(tablero?.areas ?? []).map((nombre) => ({ valor: nombre, nombre })), { valor: SIN_AREA, nombre: "Sin área" }],
+    },
+    { clave: "prioridad", nombre: "Prioridad", icono: Flag, opciones: PRIORIDADES.map((clave) => ({ valor: clave, nombre: NOMBRE_DE_PRIORIDAD[clave] })) },
+  ];
+  const valores: Record<string, string> = { estado, area, prioridad };
+  const elegirFiltro = (clave: string, valor: string) => {
+    if (clave === "estado") setEstado(valor);
+    if (clave === "area") setArea(valor);
+    if (clave === "prioridad") setPrioridad(valor);
+  };
+  const barraDeFiltros = (
+    <FiltrosDeDesarrollos
+      atributos={atributos}
+      valores={valores}
+      alElegir={elegirFiltro}
+      busqueda={busqueda}
+      alBuscar={setBusqueda}
+      hayFiltros={hayFiltros}
+      alLimpiar={limpiar}
+    />
+  );
 
   const verComoMapa = () => {
     if (!tablero?.areaFeaturesId) return;
@@ -233,44 +268,12 @@ export function VistaDeFeatures() {
         </DropdownMenu>
       </div>
 
-      {/* Los filtros se acomodan en varias líneas en el celular. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <NativeSelect aria-label="Filtrar por área" value={area} onChange={(evento) => setArea(evento.target.value)}>
-          <NativeSelectOption value="">Área: todas</NativeSelectOption>
-          {(tablero?.areas ?? []).map((nombre) => (
-            <NativeSelectOption key={nombre} value={nombre}>
-              {nombre}
-            </NativeSelectOption>
-          ))}
-          <NativeSelectOption value={SIN_AREA}>Sin área</NativeSelectOption>
-        </NativeSelect>
-        <NativeSelect aria-label="Filtrar por repo" value={repo} onChange={(evento) => setRepo(evento.target.value)}>
-          <NativeSelectOption value="">Repo: todos</NativeSelectOption>
-          {REPOS.map(({ valor, nombre }) => (
-            <NativeSelectOption key={valor} value={valor}>
-              {nombre}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect aria-label="Filtrar por prioridad" value={prioridad} onChange={(evento) => setPrioridad(evento.target.value)}>
-          <NativeSelectOption value="">Prioridad: todas</NativeSelectOption>
-          {PRIORIDADES.map((clave) => (
-            <NativeSelectOption key={clave} value={clave}>
-              {NOMBRE_DE_PRIORIDAD[clave]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        {hayFiltros ? (
-          <Button type="button" variant="ghost" onClick={limpiar}>
-            Limpiar
-          </Button>
-        ) : null}
-      </div>
-
       {!tablero ? (
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
-        <div className="max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm dark:bg-card">
+        <div className="overflow-hidden rounded-xl border bg-white shadow-sm dark:bg-card">
+          <div className="border-b p-3">{barraDeFiltros}</div>
+          <div className="max-w-full overflow-x-auto">
           <table className="w-full min-w-[38rem] table-fixed border-collapse text-xs">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
@@ -335,9 +338,12 @@ export function VistaDeFeatures() {
               ) : null}
             </tbody>
           </table>
+          </div>
         </div>
       ) : (
-        // Columnas de ancho fijo en una fila que se desliza a los lados: no ensanchan la página en el celular.
+        <>
+        <div className="rounded-xl border bg-white p-3 shadow-sm dark:bg-card">{barraDeFiltros}</div>
+        {/* Columnas de ancho fijo en una fila que se desliza a los lados: no ensanchan la página en el celular. */}
         <div className="flex max-w-full items-start gap-3 overflow-x-auto pb-2">
           {columnas.map((columna) => (
             <section
@@ -388,6 +394,7 @@ export function VistaDeFeatures() {
             </section>
           ))}
         </div>
+        </>
       )}
     </section>
   );

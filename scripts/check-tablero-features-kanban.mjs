@@ -333,10 +333,13 @@ await prueba("la acción usa personaPuedeAprobar, la sesión del negocio y no im
 await prueba("VistaDeFeatures: scroll lateral, filtros, mapa, Urgente, la clave y el link de la ficha", async () => {
   const texto = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/VistaDeFeatures.tsx"), "utf8");
   assert.match(texto, /^"use client";/);
-  for (const pieza of ["overflow-x-auto", "Limpiar", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "linkDeLaTarjetaEnPantalla", "tableroDeFeaturesAction", "line-clamp-2", "Desarrollos"]) {
+  for (const pieza of ["overflow-x-auto", "FiltrosDeDesarrollos", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "linkDeLaTarjetaEnPantalla", "tableroDeFeaturesAction", "line-clamp-2", "Desarrollos"]) {
     assert.ok(texto.includes(pieza), `VistaDeFeatures.tsx debe tener ${pieza}`);
   }
   assert.doesNotMatch(texto, /import \{[^}]*\} from "[^"]*services\/tablero-de-features"/, "la pantalla no importa tablero-de-features (trae prisma): solo sus tipos o -filtros");
+  // 28-nov-2026: los filtros (buscador, «Filtros» y Limpiar) viven en su propio componente.
+  const filtros = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/FiltrosDeDesarrollos.tsx"), "utf8");
+  assert.ok(filtros.includes("Limpiar") && filtros.includes("Filtros"), "FiltrosDeDesarrollos tiene Filtros y Limpiar");
 });
 
 await prueba("InicioDeTableros: el botón Desarrollos (antes Features) solo para el dueño o el ADMIN", async () => {
