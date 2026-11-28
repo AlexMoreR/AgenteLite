@@ -59,6 +59,9 @@ const guardarVista = (valor: "tablero" | "mapa") => {
 // Los filtros (valor "" = sin filtro). El de repo se quitó el 28-nov-2026 con la columna Sistema.
 const SIN_AREA = "sin";
 
+/** La ficha de siempre, marcada para que al cerrarla vuelva a Desarrollos (no se quede en el espacio). */
+const fichaDesdeDesarrollos = (id: string) => `${linkDeLaTarjetaEnPantalla(id)}&desde=desarrollos`;
+
 /** Tabla (siempre abre así) o tablero (columnas por estado). */
 type Modo = "tabla" | "tablero";
 
@@ -298,9 +301,9 @@ export function VistaDeFeatures() {
                 <tr
                   key={fila.id}
                   tabIndex={0}
-                  onClick={() => router.push(linkDeLaTarjetaEnPantalla(fila.id))}
+                  onClick={() => router.push(fichaDesdeDesarrollos(fila.id))}
                   onKeyDown={(evento) => {
-                    if (evento.key === "Enter") router.push(linkDeLaTarjetaEnPantalla(fila.id));
+                    if (evento.key === "Enter") router.push(fichaDesdeDesarrollos(fila.id));
                   }}
                   className="cursor-pointer border-t hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
                 >
@@ -369,7 +372,7 @@ export function VistaDeFeatures() {
                   <li key={tarjeta.id}>
                     <button
                       type="button"
-                      onClick={() => router.push(linkDeLaTarjetaEnPantalla(tarjeta.id))}
+                      onClick={() => router.push(fichaDesdeDesarrollos(tarjeta.id))}
                       className="block w-full rounded-lg border bg-card p-2.5 text-left text-sm shadow-xs transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">

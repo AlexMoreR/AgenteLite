@@ -423,6 +423,11 @@ export function TablerosInteligentesVista({
   );
 
   const cerrarFicha = () => {
+    // Abierta desde la tabla Desarrollos (28-nov-2026): al cerrarla se vuelve ahí, no al espacio de la tarjeta.
+    if (new URLSearchParams(window.location.search).get("desde") === "desarrollos") {
+      window.location.assign("/cliente/tablero-ia?vista=features");
+      return;
+    }
     if (vista === "mapa") {
       setAbierta(null);
       return;

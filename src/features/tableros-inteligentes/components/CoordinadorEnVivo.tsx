@@ -256,9 +256,6 @@ function MetaTrabajando({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelC
           <p className="text-base font-semibold text-red-600 dark:text-red-400">
             Trabajando {vista.trabajando} de {vista.meta}
           </p>
-          <p className="text-sm break-words text-muted-foreground">
-            Por debajo de la meta desde las {horaDeBogotaTexto(vista.bajoMetaDesde)} ({haceTexto(ahora - desde)}): {causa}.
-          </p>
         </div>
       ) : (
         <div className="rounded-xl border bg-card px-3 py-2 text-sm">
@@ -266,7 +263,6 @@ function MetaTrabajando({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelC
             Trabajando {vista.trabajando} de {vista.meta}
             {causa ? null : <span className="font-normal text-muted-foreground"> · meta cumplida</span>}
           </p>
-          {causa ? <p className="break-words text-muted-foreground">{causa}</p> : null}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-3 py-2 text-sm">
@@ -452,7 +448,6 @@ export function CoordinadorEnVivo() {
         <h1 id="titulo-coordinador" className="text-lg font-semibold">
           Coordinador en vivo
         </h1>
-        <p className="text-sm text-muted-foreground">Cómo trabaja el Coordinador ahora. Se actualiza solo; aquí no hay nada que aprobar.</p>
       </div>
       {error ? (
         <p role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
