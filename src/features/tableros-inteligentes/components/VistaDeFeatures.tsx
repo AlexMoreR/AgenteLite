@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Columns3, Loader2, Map as IconoMapa, RefreshCw, Table2 } from "lucide-react";
+import { Check, Columns3, LayoutGrid, Loader2, Map as IconoMapa, RefreshCw, Table2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useCadaTantoVisible } from "@/hooks/use-cada-tanto-visible";
 import { cn } from "@/lib/utils";
@@ -163,42 +164,46 @@ export function VistaDeFeatures() {
   return (
     <section aria-labelledby="titulo-features" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto min-w-0">
-          <h2 id="titulo-features" className="text-lg font-semibold">
-            Desarrollos
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Todo lo que se pidió desarrollar, en un solo lugar. Toca uno para ver lo pedido, el plan y el resultado.
-          </p>
-        </div>
-        <div className="flex overflow-hidden rounded-lg border" role="group" aria-label="Cómo ver los desarrollos">
-          <button
-            type="button"
-            onClick={() => elegirModo("tabla")}
-            aria-pressed={modo === "tabla"}
-            className={cn("flex h-9 items-center gap-1.5 px-3 text-sm", modo === "tabla" ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60")}
+        <h2 id="titulo-features" className="mr-auto text-lg font-semibold">
+          Desarrollos
+        </h2>
+        {/* Un solo cuadrito con todo (28-nov-2026, pedido de Alex): la vista, el mapa y Actualizar. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-10 shrink-0 bg-white md:size-9 dark:bg-card"
+                aria-label="Vista y opciones"
+                title="Vista y opciones"
+              />
+            }
           >
-            <Table2 className="size-4" />
-            Tabla
-          </button>
-          <button
-            type="button"
-            onClick={() => elegirModo("tablero")}
-            aria-pressed={modo === "tablero"}
-            className={cn("flex h-9 items-center gap-1.5 border-l px-3 text-sm", modo === "tablero" ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60")}
-          >
-            <Columns3 className="size-4" />
-            Tablero
-          </button>
-        </div>
-        <Button type="button" variant="outline" className="gap-1.5" onClick={verComoMapa} disabled={!tablero?.areaFeaturesId}>
-          <IconoMapa className="size-4" />
-          Ver como mapa
-        </Button>
-        <Button type="button" variant="outline" className="gap-1.5" onClick={() => void leer()} disabled={leyendo}>
-          <RefreshCw className={cn("size-4", leyendo && "animate-spin")} />
-          Actualizar
-        </Button>
+            {leyendo ? <Loader2 className="size-4 animate-spin" /> : <LayoutGrid className="size-4" />}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => elegirModo("tabla")}>
+              <Table2 />
+              Tabla
+              {modo === "tabla" ? <Check className="ml-auto" /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => elegirModo("tablero")}>
+              <Columns3 />
+              Tablero
+              {modo === "tablero" ? <Check className="ml-auto" /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!tablero?.areaFeaturesId} onClick={verComoMapa}>
+              <IconoMapa />
+              Ver como mapa
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={leyendo} onClick={() => void leer()}>
+              <RefreshCw />
+              Actualizar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* Los filtros se acomodan en varias líneas en el celular. */}
