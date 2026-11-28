@@ -19,7 +19,7 @@ import { RUTA_DEL_INICIO } from "./DialogoDeTablero";
 
 /*
   DESARROLLOS (28-nov-2026, pedido de Alex: «todos los desarrollos en un solo lugar, en una tabla»): esta vista se llama
-  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre, estado, sistema, área, prioridad y fecha; sin «Creado por», pedido de Alex);
+  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre en una línea, estado, sistema, área y prioridad, a 12 px; sin «Creado por» ni fecha, pedido de Alex);
   «Tablero» deja las columnas por estado de antes. Tocar un desarrollo abre su documento (PanelDeDesarrollo): lo pedido,
   el plan y el resultado. Todo sale de lo que cuelga del Área Features, que es donde cae todo pedido de desarrollo.
 
@@ -65,9 +65,6 @@ const COLOR_DE_COLUMNA: Record<string, string> = {
   hecho: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100",
   fallido: "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200",
 };
-
-const FECHA_CORTA = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", timeZone: "America/Bogota" });
-const fechaCorta = (iso: string | null) => (iso ? FECHA_CORTA.format(new Date(iso)) : "—");
 
 export function VistaDeFeatures() {
   const router = useRouter();
@@ -244,16 +241,15 @@ export function VistaDeFeatures() {
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
         <div className="max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm dark:bg-card">
-          <table className="w-full min-w-[48rem] border-collapse text-sm">
+          <table className="w-full min-w-[44rem] table-fixed border-collapse text-xs">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="w-20 px-3 py-2 font-medium">Código</th>
-                <th className="px-3 py-2 font-medium">Desarrollo</th>
+                <th className="w-[45%] px-3 py-2 font-medium">Desarrollo</th>
                 <th className="w-36 px-3 py-2 font-medium">Estado</th>
                 <th className="w-24 px-3 py-2 font-medium">Sistema</th>
                 <th className="w-40 px-3 py-2 font-medium">Área</th>
                 <th className="w-24 px-3 py-2 font-medium">Prioridad</th>
-                <th className="w-20 px-3 py-2 font-medium">Fecha</th>
               </tr>
             </thead>
             <tbody>
@@ -268,8 +264,11 @@ export function VistaDeFeatures() {
                   className="cursor-pointer border-t hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
                 >
                   <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{fila.codigo}</td>
-                  <td className="px-3 py-2.5 font-medium">
-                    <span className="line-clamp-2">{fila.titulo}</span>
+                  {/* Una sola línea con «…» al final; el nombre entero, al pasar el mouse. */}
+                  <td className="max-w-0 px-3 py-2.5 font-medium">
+                    <span className="block truncate" title={fila.titulo}>
+                      {fila.titulo}
+                    </span>
                   </td>
                   <td className="px-3 py-2.5">
                     <span className={cn("inline-block rounded px-1.5 py-0.5 text-xs", COLOR_DE_COLUMNA[fila.columna])}>
@@ -289,12 +288,11 @@ export function VistaDeFeatures() {
                       <span className="text-muted-foreground">Media</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{fechaCorta(fila.creadaEn)}</td>
                 </tr>
               ))}
               {filas.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                  <td colSpan={6} className="px-3 py-10 text-center text-sm text-muted-foreground">
                     {hayFiltros ? "Ningún desarrollo con estos filtros." : "Todavía no hay desarrollos."}
                   </td>
                 </tr>
