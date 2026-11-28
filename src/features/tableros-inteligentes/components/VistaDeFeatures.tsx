@@ -18,7 +18,7 @@ import { RUTA_DEL_INICIO, linkDeLaTarjetaEnPantalla } from "./DialogoDeTablero";
 
 /*
   DESARROLLOS (28-nov-2026, pedido de Alex: «todos los desarrollos en un solo lugar, en una tabla»): esta vista se llama
-  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre en una línea, estado, sistema, área y prioridad, a 12 px; sin «Creado por» ni fecha, pedido de Alex);
+  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre en una línea, estado, área y prioridad, a 12 px; sin «Creado por», fecha ni sistema, pedido de Alex);
   «Tablero» deja las columnas por estado de antes. Tocar un desarrollo abre su ficha de siempre (con sus acciones: aprobar,
   reintentar, historial). Todo sale de lo que cuelga del Área Features, que es donde cae todo pedido de desarrollo.
 
@@ -239,13 +239,12 @@ export function VistaDeFeatures() {
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
         <div className="max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm dark:bg-card">
-          <table className="w-full min-w-[44rem] table-fixed border-collapse text-xs">
+          <table className="w-full min-w-[38rem] table-fixed border-collapse text-xs">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="w-20 px-3 py-2 font-medium">Código</th>
                 <th className="w-[45%] px-3 py-2 font-medium">Desarrollo</th>
                 <th className="w-36 px-3 py-2 font-medium">Estado</th>
-                <th className="w-24 px-3 py-2 font-medium">Sistema</th>
                 <th className="w-40 px-3 py-2 font-medium">Área</th>
                 <th className="w-24 px-3 py-2 font-medium">Prioridad</th>
               </tr>
@@ -273,7 +272,6 @@ export function VistaDeFeatures() {
                       {fila.esIdea ? "Idea" : fila.nombreDeColumna.replace(/ \(.*\)$/, "")}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-muted-foreground">{etiquetaDelRepo(fila.repo)}</td>
                   <td className="px-3 py-2.5 text-muted-foreground">
                     <span className="line-clamp-1">{fila.area || "—"}</span>
                   </td>
@@ -290,7 +288,7 @@ export function VistaDeFeatures() {
               ))}
               {filas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                  <td colSpan={5} className="px-3 py-10 text-center text-sm text-muted-foreground">
                     {hayFiltros ? "Ningún desarrollo con estos filtros." : "Todavía no hay desarrollos."}
                   </td>
                 </tr>
