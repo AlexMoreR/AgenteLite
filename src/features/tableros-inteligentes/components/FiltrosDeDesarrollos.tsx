@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Check, ChevronLeft, ListFilter, Search, X, type LucideIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /*
   Los filtros de Desarrollos (28-nov-2026, pedido de Alex, al estilo de las tablas de hoy): un buscador y un botón
@@ -53,12 +54,12 @@ export function FiltrosDeDesarrollos({
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative">
         <span className="sr-only">Buscar un desarrollo</span>
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
+        <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
           value={busqueda}
           onChange={(evento) => alBuscar(evento.target.value)}
           placeholder="Buscar"
-          className="h-9 w-48 rounded-lg border bg-white pr-3 pl-8 text-sm outline-none focus:ring-2 focus:ring-ring/40 dark:bg-card"
+          className="h-7 w-40 pl-7 text-[0.8rem] md:text-[0.8rem]"
         />
       </label>
 
@@ -69,13 +70,14 @@ export function FiltrosDeDesarrollos({
           else cerrar();
         }}
       >
-        <Popover.Trigger className="flex h-9 items-center gap-1.5 rounded-lg border bg-white px-3 text-sm hover:bg-muted data-[popup-open]:bg-muted dark:bg-card">
-          <ListFilter className="size-4" />
+        {/* El botón de shadcn, tamaño sm (28 px), como el resto de la app. */}
+        <Popover.Trigger render={<Button variant="outline" size="sm" className="data-[popup-open]:bg-muted" />}>
+          <ListFilter />
           Filtros
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner className="isolate z-50 outline-none" side="bottom" align="start" sideOffset={6}>
-            <Popover.Popup className="w-64 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none">
+            <Popover.Popup className="w-56 overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none">
               <div className="flex items-center gap-1 border-b px-2">
                 {elegido ? (
                   <button
@@ -84,7 +86,7 @@ export function FiltrosDeDesarrollos({
                       setAtributo(null);
                       setTexto("");
                     }}
-                    className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
+                    className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted"
                     aria-label="Volver"
                   >
                     <ChevronLeft className="size-4" />
@@ -96,7 +98,7 @@ export function FiltrosDeDesarrollos({
                   onChange={(evento) => setTexto(evento.target.value)}
                   placeholder={elegido ? `Buscar en ${elegido.nombre.toLowerCase()}…` : "Buscar un filtro…"}
                   aria-label="Buscar un filtro"
-                  className="h-10 min-w-0 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
+                  className="h-8 min-w-0 flex-1 bg-transparent px-1 text-[0.8rem] outline-none placeholder:text-muted-foreground"
                 />
               </div>
               <div className="max-h-72 overflow-y-auto p-1">
@@ -111,9 +113,9 @@ export function FiltrosDeDesarrollos({
                             setAtributo(candidato.clave);
                             setTexto("");
                           }}
-                          className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm hover:bg-muted"
+                          className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[0.8rem] hover:bg-muted"
                         >
-                          <candidato.icono className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                          <candidato.icono className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                           {candidato.nombre}
                         </button>
                       ))
@@ -129,10 +131,10 @@ export function FiltrosDeDesarrollos({
                               alElegir(elegido.clave, activo ? "" : opcion.valor);
                               cerrar();
                             }}
-                            className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted"
+                            className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[0.8rem] hover:bg-muted"
                           >
                             <span className="min-w-0 flex-1 truncate">{opcion.nombre}</span>
-                            {activo ? <Check className="size-4 shrink-0" /> : null}
+                            {activo ? <Check className="size-3.5 shrink-0" /> : null}
                           </button>
                         );
                       })}
@@ -143,7 +145,7 @@ export function FiltrosDeDesarrollos({
       </Popover.Root>
 
       {puestos.map((candidato) => (
-        <span key={candidato.clave} className="flex h-8 items-center gap-1 rounded-full border bg-muted/50 pr-1 pl-2.5 text-xs">
+        <span key={candidato.clave} className="flex h-7 items-center gap-1 rounded-full border bg-muted/50 pr-1 pl-2.5 text-xs">
           <candidato.icono className="size-3.5 text-muted-foreground" aria-hidden />
           <span className="text-muted-foreground">{candidato.nombre}:</span>
           <span className="font-medium">
@@ -161,13 +163,9 @@ export function FiltrosDeDesarrollos({
       ))}
 
       {hayFiltros ? (
-        <button
-          type="button"
-          onClick={alLimpiar}
-          className={cn("ml-auto flex h-9 items-center rounded-lg border bg-white px-3 text-sm hover:bg-muted dark:bg-card")}
-        >
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={alLimpiar}>
           Limpiar
-        </button>
+        </Button>
       ) : null}
     </div>
   );

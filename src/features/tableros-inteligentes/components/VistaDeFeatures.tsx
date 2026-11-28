@@ -272,7 +272,7 @@ export function VistaDeFeatures() {
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
         <div className="overflow-hidden rounded-xl border bg-white shadow-sm dark:bg-card">
-          <div className="border-b p-3">{barraDeFiltros}</div>
+          <div className="border-b px-3 py-2">{barraDeFiltros}</div>
           <div className="max-w-full overflow-x-auto">
           <table className="w-full min-w-[38rem] table-fixed border-collapse text-xs">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
@@ -342,7 +342,7 @@ export function VistaDeFeatures() {
         </div>
       ) : (
         <>
-        <div className="rounded-xl border bg-white p-3 shadow-sm dark:bg-card">{barraDeFiltros}</div>
+        <div className="rounded-xl border bg-white px-3 py-2 shadow-sm dark:bg-card">{barraDeFiltros}</div>
         {/* Columnas de ancho fijo en una fila que se desliza a los lados: no ensanchan la página en el celular. */}
         <div className="flex max-w-full items-start gap-3 overflow-x-auto pb-2">
           {columnas.map((columna) => (
