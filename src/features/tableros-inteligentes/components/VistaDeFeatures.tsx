@@ -2,7 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Columns3, LayoutGrid, Loader2, Map as IconoMapa, RefreshCw, Table2 } from "lucide-react";
+import {
+  Check,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  Columns3,
+  Eye,
+  LayoutGrid,
+  Loader,
+  Loader2,
+  Map as IconoMapa,
+  RefreshCw,
+  Table2,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -56,13 +69,16 @@ type Modo = "tabla" | "tablero";
   aquí se juntan: En fila (Idea, Por aprobar, Aprobado), En curso (Planeando, Plan listo, En curso, Subiendo), Por revisar,
   Hecho y Error (Error y Fallido). El modo Tablero sigue con las 10 columnas.
 */
+// Como etiqueta con ícono (estilo Notion): el de En curso es naranja y gira solo si se está trabajando de verdad.
 const ESTADOS_DE_LA_TABLA = [
-  { clave: "en_fila", nombre: "En fila", color: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100" },
-  { clave: "en_curso", nombre: "En curso", color: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100" },
-  { clave: "por_revisar", nombre: "Por revisar", color: "bg-orange-100 text-orange-900 dark:bg-orange-900/50 dark:text-orange-100" },
-  { clave: "hecho", nombre: "Hecho", color: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100" },
-  { clave: "error", nombre: "Error", color: "bg-rose-100 text-rose-900 dark:bg-rose-900/50 dark:text-rose-100" },
+  { clave: "en_fila", nombre: "En fila", icono: CircleDashed, colorDelIcono: "text-zinc-400" },
+  { clave: "en_curso", nombre: "En curso", icono: Loader, colorDelIcono: "text-orange-500" },
+  { clave: "por_revisar", nombre: "Por revisar", icono: Eye, colorDelIcono: "text-sky-500" },
+  { clave: "hecho", nombre: "Hecho", icono: CircleCheck, colorDelIcono: "fill-emerald-500 text-white dark:text-card" },
+  { clave: "error", nombre: "Error", icono: CircleX, colorDelIcono: "fill-rose-500 text-white dark:text-card" },
 ] as const;
+/** Estados en que el Coordinador está trabajando ahora (no esperando a nadie): ahí el ícono gira. */
+const TRABAJANDO = new Set(["PLANEANDO", "EN_CURSO", "SUBIENDO"]);
 const ESTADO_DE_LA_COLUMNA: Record<string, (typeof ESTADOS_DE_LA_TABLA)[number]["clave"]> = {
   por_aprobar: "en_fila",
   aprobado: "en_fila",
@@ -284,7 +300,15 @@ export function VistaDeFeatures() {
                     </span>
                   </td>
                   <td className="px-3 py-2.5">
-                    <span className={cn("inline-block rounded px-1.5 py-0.5 text-xs", fila.estadoDeLaTabla.color)}>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border bg-white px-2 py-0.5 text-xs text-foreground dark:bg-card">
+                      <fila.estadoDeLaTabla.icono
+                        className={cn(
+                          "size-3.5 shrink-0",
+                          fila.estadoDeLaTabla.colorDelIcono,
+                          TRABAJANDO.has(fila.estado) && "animate-spin [animation-duration:2.5s] motion-reduce:animate-none",
+                        )}
+                        aria-hidden
+                      />
                       {fila.estadoDeLaTabla.nombre}
                     </span>
                   </td>
