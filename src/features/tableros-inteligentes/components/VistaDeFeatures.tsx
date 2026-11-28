@@ -51,19 +51,33 @@ const SIN_AREA = "sin";
 /** Tabla (siempre abre así) o tablero (columnas por estado). */
 type Modo = "tabla" | "tablero";
 
-/** El color de la etiqueta de estado en la tabla, por su columna. */
-const COLOR_DE_COLUMNA: Record<string, string> = {
-  por_aprobar: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100",
-  aprobado: "bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100",
-  planeando: "bg-violet-100 text-violet-900 dark:bg-violet-900/50 dark:text-violet-100",
-  plan_listo: "bg-violet-100 text-violet-900 dark:bg-violet-900/50 dark:text-violet-100",
-  en_curso: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100",
-  por_revisar: "bg-orange-100 text-orange-900 dark:bg-orange-900/50 dark:text-orange-100",
-  subiendo: "bg-orange-100 text-orange-900 dark:bg-orange-900/50 dark:text-orange-100",
-  error: "bg-rose-100 text-rose-900 dark:bg-rose-900/50 dark:text-rose-100",
-  hecho: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100",
-  fallido: "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200",
+/*
+  La tabla muestra solo 5 estados (28-nov-2026, Alex: «¿por qué tantas?»). El Coordinador sigue con sus 12 por dentro;
+  aquí se juntan: En fila (Idea, Por aprobar, Aprobado), En curso (Planeando, Plan listo, En curso, Subiendo), Por revisar,
+  Hecho y Error (Error y Fallido). El modo Tablero sigue con las 10 columnas.
+*/
+const ESTADOS_DE_LA_TABLA = [
+  { clave: "en_fila", nombre: "En fila", color: "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100" },
+  { clave: "en_curso", nombre: "En curso", color: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100" },
+  { clave: "por_revisar", nombre: "Por revisar", color: "bg-orange-100 text-orange-900 dark:bg-orange-900/50 dark:text-orange-100" },
+  { clave: "hecho", nombre: "Hecho", color: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100" },
+  { clave: "error", nombre: "Error", color: "bg-rose-100 text-rose-900 dark:bg-rose-900/50 dark:text-rose-100" },
+] as const;
+const ESTADO_DE_LA_COLUMNA: Record<string, (typeof ESTADOS_DE_LA_TABLA)[number]["clave"]> = {
+  por_aprobar: "en_fila",
+  aprobado: "en_fila",
+  planeando: "en_curso",
+  plan_listo: "en_curso",
+  en_curso: "en_curso",
+  subiendo: "en_curso",
+  por_revisar: "por_revisar",
+  hecho: "hecho",
+  error: "error",
+  fallido: "error",
 };
+const estadoDeLaTabla = (columna: string) =>
+  ESTADOS_DE_LA_TABLA.find((estado) => estado.clave === ESTADO_DE_LA_COLUMNA[columna]) ?? ESTADOS_DE_LA_TABLA[0];
+
 
 export function VistaDeFeatures() {
   const router = useRouter();
@@ -120,10 +134,12 @@ export function VistaDeFeatures() {
   }, [tablero, area, repo, prioridad]);
 
   // La tabla: todas en una lista, en el orden de las columnas (por estado), con el nombre de su columna.
-  const filas = useMemo(
-    () => columnas.flatMap((columna) => columna.tarjetas.map((tarjeta) => ({ ...tarjeta, columna: columna.clave, nombreDeColumna: columna.nombre }))),
-    [columnas],
-  );
+  const filas = useMemo(() => {
+    const todas = columnas.flatMap((columna) => columna.tarjetas.map((tarjeta) => ({ ...tarjeta, estadoDeLaTabla: estadoDeLaTabla(columna.clave) })));
+    // En el orden de los 5 estados (sort estable: dentro de cada uno, el orden de siempre).
+    const lugar = (clave: string) => ESTADOS_DE_LA_TABLA.findIndex((estado) => estado.clave === clave);
+    return todas.sort((a, b) => lugar(a.estadoDeLaTabla.clave) - lugar(b.estadoDeLaTabla.clave));
+  }, [columnas]);
 
   const hayFiltros = area !== "" || repo !== "" || prioridad !== "";
   const limpiar = () => {
@@ -268,8 +284,8 @@ export function VistaDeFeatures() {
                     </span>
                   </td>
                   <td className="px-3 py-2.5">
-                    <span className={cn("inline-block rounded px-1.5 py-0.5 text-xs", COLOR_DE_COLUMNA[fila.columna])}>
-                      {fila.esIdea ? "Idea" : fila.nombreDeColumna.replace(/ \(.*\)$/, "")}
+                    <span className={cn("inline-block rounded px-1.5 py-0.5 text-xs", fila.estadoDeLaTabla.color)}>
+                      {fila.estadoDeLaTabla.nombre}
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-muted-foreground">
