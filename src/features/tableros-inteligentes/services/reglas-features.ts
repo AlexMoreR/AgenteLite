@@ -55,7 +55,7 @@ export function esDeFeatures(
 
 /** La regla, escrita en un solo lugar: va en la descripción de crear_tarjeta y en las instrucciones del servidor MCP. */
 export const REGLA_TAREAS_EN_FEATURES =
-  "Si es un desarrollo nuevo o una corrección en Gestión o en el CRM, créala como Tarea dentro de Features (T-736), con repo y con el área que corresponda. Si el dueño pide otra área y no es desarrollo, respétala. Las Ideas no van a Features.";
+  "Todo pedido de desarrollo nuevo o corrección en Gestión o en el CRM, venga del área o de la persona que venga (SEO, ventas, marketing, Ingrid, otro agente), se crea como Tarea dentro de Features (T-736), con repo y con el área de donde vino: ahí queda en la tabla Desarrollos y el Coordinador lo construye solo. No lo dejes como Idea en otra área. Lo que no es de código (una idea de negocio, un trámite) queda donde se pidió.";
 
 /** Lo que devuelve crear_tarjeta (aviso_features) cuando la Tarea no queda dentro de Features. */
 export const AVISO_TAREA_FUERA_DE_FEATURES = "Esta Tarea no la va a tomar el Coordinador; muévela a Features (T-736).";
@@ -69,6 +69,12 @@ export function esTipoTarea(tipo: { nombre: string } | string | null | undefined
   return typeof nombre === "string" && claveDeNombre(nombre) === claveDeNombre("Tarea");
 }
 
+/** ¿Es el tipo Idea? Por su nombre, como esTipoTarea. */
+export function esTipoIdea(tipo: { nombre: string } | string | null | undefined): boolean {
+  const nombre = typeof tipo === "string" ? tipo : tipo?.nombre;
+  return typeof nombre === "string" && claveDeNombre(nombre) === claveDeNombre("Idea");
+}
+
 /** Los repos de desarrollo: una Tarea con uno de estos es trabajo del Coordinador y va a Features. */
 export const REPOS_DE_DESARROLLO = ["gestion", "aizencrm"] as const;
 
@@ -80,9 +86,10 @@ export function esRepoDeDesarrollo(repo: string | null | undefined): boolean {
 }
 
 /**
- * El padre de una tarjeta nueva: Features (TARJETA_AREA_FEATURES_ID) solo si es del tablero de Features, de tipo Tarea y con
- * repo de desarrollo, traiga o no padre (si la madre pedida ya está en Features, quien llama la deja). En cualquier otro caso
- * (Tarea sin repo, Idea, Área, otro tablero o sin tipo) devuelve el padre que venía, tal cual, o null.
+ * El padre de una tarjeta nueva: Features (TARJETA_AREA_FEATURES_ID) solo si es del tablero de Features, de tipo Tarea o Idea y
+ * con repo de desarrollo, traiga o no padre (si la madre pedida ya está en Features, quien llama la deja). Desde el 28-nov-2026
+ * (Alex: «todo pedido de desarrollo cae en un solo lugar, Desarrollos») también la Idea con repo: Features Solas la vuelve
+ * Tarea y sigue sola. En cualquier otro caso (sin repo, Área, otro tablero o sin tipo) devuelve el padre que venía, o null.
  */
 export function padreParaTareaNueva(datos: {
   tableroId: string;
@@ -91,7 +98,8 @@ export function padreParaTareaNueva(datos: {
   repo: string | null | undefined;
 }): string | null {
   const padre = datos.padreId || null;
-  if (datos.tableroId !== TABLERO_DE_FEATURES_ID || !esTipoTarea(datos.tipo) || !esRepoDeDesarrollo(datos.repo)) return padre;
+  const esDeDesarrollo = esTipoTarea(datos.tipo) || esTipoIdea(datos.tipo);
+  if (datos.tableroId !== TABLERO_DE_FEATURES_ID || !esDeDesarrollo || !esRepoDeDesarrollo(datos.repo)) return padre;
   return TARJETA_AREA_FEATURES_ID;
 }
 

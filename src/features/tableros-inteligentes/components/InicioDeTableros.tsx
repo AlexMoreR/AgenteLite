@@ -126,7 +126,7 @@ export function InicioDeTableros({ tableros: iniciales, firma, puedeAdministrar,
         </Button>
         {puedeAdministrar ? (
           <Button type="button" variant="outline" className="shrink-0" onClick={abrirFeatures}>
-            Features
+            Desarrollos
           </Button>
         ) : null}
         {puedeAdministrar ? (

@@ -273,7 +273,10 @@ await prueba("tableroDeFeatures: sin id guardado usa la T-736 y reparte en las 1
     repo: "gestion",
     archivada: false,
     estado: "PLAN_APROBADO",
+    creadaEn: nieta.creadaEn,
+    creadaPor: "dueno@x.co",
   });
+  assert.ok(nieta.creadaEn?.startsWith("2026-11-2"), "la fecha de creación sale en ISO");
   assert.equal(todas.find((t) => t.id === "k-idea").esIdea, true);
   assert.equal(todas.find((t) => t.id === "k-idea").area, "Features", "la que cuelga directo de Features hereda «Features»");
   assert.equal(todas.find((t) => t.id === "k-hecho-3").archivada, true);
@@ -320,6 +323,8 @@ await prueba("la acción usa personaPuedeAprobar, la sesión del negocio y no im
   assert.deepEqual(importes.sort(), [
     "@/features/tableros-inteligentes/services/reglas",
     "@/features/tableros-inteligentes/services/tablero-de-features",
+    // 28-nov-2026: el documento de un desarrollo (documentoDeDesarrolloAction) lee la tarjeta con historialDeTarjeta.
+    "@/features/tableros-inteligentes/services/tableros",
     "@/lib/client-workspace-access",
   ]);
   assert.doesNotMatch(texto, /cambiarEstado|aprobarTarjeta|editarTarjeta|borrarTarjeta|marcarHecho|archivar|-actions"/);
@@ -330,15 +335,18 @@ await prueba("la acción usa personaPuedeAprobar, la sesión del negocio y no im
 await prueba("VistaDeFeatures: scroll lateral, filtros, mapa, Urgente, la clave y el link de la ficha", async () => {
   const texto = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/VistaDeFeatures.tsx"), "utf8");
   assert.match(texto, /^"use client";/);
-  for (const pieza of ["overflow-x-auto", "Limpiar", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "linkDeLaTarjetaEnPantalla", "tableroDeFeaturesAction", "line-clamp-2"]) {
+  for (const pieza of ["overflow-x-auto", "Limpiar", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "PanelDeDesarrollo", "tableroDeFeaturesAction", "line-clamp-2", "Desarrollos"]) {
     assert.ok(texto.includes(pieza), `VistaDeFeatures.tsx debe tener ${pieza}`);
   }
   assert.doesNotMatch(texto, /import \{[^}]*\} from "[^"]*services\/tablero-de-features"/, "la pantalla no importa tablero-de-features (trae prisma): solo sus tipos o -filtros");
+  // 28-nov-2026: tocar un desarrollo abre su documento; el panel trae el link a la ficha de siempre.
+  const panel = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/PanelDeDesarrollo.tsx"), "utf8");
+  assert.ok(panel.includes("linkDeLaTarjetaEnPantalla"), "el panel abre la ficha");
 });
 
-await prueba("InicioDeTableros: el botón Features solo para el dueño o el ADMIN", async () => {
+await prueba("InicioDeTableros: el botón Desarrollos (antes Features) solo para el dueño o el ADMIN", async () => {
   const texto = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/InicioDeTableros.tsx"), "utf8");
-  assert.match(texto, /\{puedeAdministrar \? \(\s*<Button[^>]*onClick=\{abrirFeatures\}[^>]*>\s*Features\s*<\/Button>/);
+  assert.match(texto, /\{puedeAdministrar \? \(\s*<Button[^>]*onClick=\{abrirFeatures\}[^>]*>\s*Desarrollos\s*<\/Button>/);
   assert.match(texto, /enFeatures = puedeAdministrar && vista === "features"/);
   assert.match(texto, /<VistaDeFeatures \/>/);
   assert.match(texto, /areaFeaturesId/);

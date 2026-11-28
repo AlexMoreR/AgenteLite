@@ -84,11 +84,13 @@ WITH RECURSIVE baja AS (
   WHERE s."nivel" < 50
 )
 SELECT c."id", c."numero", c."titulo", c."area", c."estado"::text AS "estado", c."tipoId", c."padreId", c."repo",
-  c."urgente", c."prioridad", c."archivadaEn", c."terminadaEn", c."actualizadoEn",
+  c."urgente", c."prioridad", c."archivadaEn", c."terminadaEn", c."actualizadoEn", c."creadoEn",
+  COALESCE(NULLIF(btrim(u."name"), ''), u."email") AS "creadaPor",
   k."nombre" AS "tipoNombre", k."orden" AS "tipoOrden", k."requiereAprobacion", k."usaEstados"
 FROM "TarjetaTablero" c
 JOIN "TableroInteligente" b ON b."id" = c."tableroId"
 JOIN "TipoTarjeta" k ON k."id" = c."tipoId"
+LEFT JOIN "User" u ON u."id" = c."creadoPor"
 WHERE c."id" IN (SELECT "id" FROM baja)
   AND b."workspaceId" = $2::text
   AND c."borradoEn" IS NULL
@@ -115,6 +117,9 @@ export type FilaDeFeatures = {
   archivadaEn: Date | string | null;
   terminadaEn: Date | string | null;
   actualizadoEn: Date | string | null;
+  /** Cuándo se creó y quién (el nombre o el email de la persona; null si la creó el sistema). Para la tabla Desarrollos (28-nov-2026). */
+  creadoEn?: Date | string | null;
+  creadaPor?: string | null;
   tipoNombre: string;
   tipoOrden: number;
   requiereAprobacion: boolean;
@@ -138,6 +143,9 @@ export type TarjetaDeFeatures = {
   repo: string | null;
   archivada: boolean;
   estado: EstadoTarjetaTablero;
+  /** ISO; null si no se sabe. */
+  creadaEn: string | null;
+  creadaPor: string | null;
 };
 
 export type ColumnaConTarjetas = { clave: ClaveDeColumnaDeFeatures; nombre: string; tarjetas: TarjetaDeFeatures[] };
@@ -199,7 +207,15 @@ export function tarjetasDeLasFilas(filas: readonly FilaDeFeatures[]): TarjetaDeF
       repo: tarjeta.repo?.trim() || null,
       archivada: Boolean(porId.get(tarjeta.id)?.archivadaEn),
       estado: tarjeta.estado,
+      creadaEn: fechaIso(porId.get(tarjeta.id)?.creadoEn),
+      creadaPor: porId.get(tarjeta.id)?.creadaPor ?? null,
     }));
+}
+
+function fechaIso(valor: Date | string | null | undefined): string | null {
+  if (!valor) return null;
+  const fecha = valor instanceof Date ? valor : new Date(valor);
+  return Number.isNaN(fecha.getTime()) ? null : fecha.toISOString();
 }
 
 /** Reparte las tarjetas en las 10 columnas, en el orden fijo (las vacías salen igual, sin tarjetas). */
