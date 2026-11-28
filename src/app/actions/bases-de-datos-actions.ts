@@ -15,6 +15,7 @@ import {
   crearBaseDeDatos,
   duplicarColumnaDeBase,
   duplicarFilas,
+  editarContenidoDeFila,
   editarFila,
   leerBaseDeDatos,
   moverFila,
@@ -153,6 +154,16 @@ export async function duplicarFilasAction(tarjetaId: string, filaIds: string[]):
 export async function moverFilaAction(tarjetaId: string, filaId: string, destinoId: string, lado: "antes" | "despues"): Promise<ConBase> {
   const contexto = await contextoDePantalla();
   return conLaBase(contexto, tarjetaId, () => moverFila(contexto, tarjetaId, filaId, destinoId, lado), "No se pudo mover la fila");
+}
+
+/** Guarda el documento de una fila (al salir del campo). */
+export async function editarContenidoDeFilaAction(tarjetaId: string, filaId: string, contenido: string): Promise<{ ok: true; contenido: string } | Fallo> {
+  const contexto = await contextoDePantalla();
+  try {
+    return { ok: true, contenido: (await editarContenidoDeFila(contexto, tarjetaId, { id: filaId }, contenido)).contenido };
+  } catch (fallo) {
+    return mensaje(fallo, "No se pudo guardar el documento");
+  }
 }
 
 /** Guarda una celda. Devuelve el texto como quedó (un número o una fecha se normalizan) y, si una lista sumó una opción, las columnas. */

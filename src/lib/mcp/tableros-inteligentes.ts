@@ -31,6 +31,7 @@ import {
 import {
   agregarColumnaABase,
   agregarFilas,
+  editarContenidoDeFila,
   editarFila,
   leerBaseDeDatos,
 } from "@/features/tableros-inteligentes/services/bases-de-datos";
@@ -609,8 +610,9 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
             properties: {
               numero: { type: "number", description: "El # de la fila" },
               valores: { type: "object", additionalProperties: { type: "string" }, description: "{ columna: texto nuevo }" },
+              documento: { type: "string", description: "El documento de la fila (el texto largo que se ve al abrirla). Reemplaza el que tenía. Opcional." },
             },
-            required: ["numero", "valores"],
+            required: ["numero"],
             additionalProperties: false,
           },
           description: "Celdas a cambiar: [{ numero: 3, valores: { 'Ciudad': 'Cali' } }]. Opcional.",
@@ -1328,6 +1330,8 @@ export async function ejecutarHerramientaMcpTableros(
         filas: base.filas.map((fila) => ({
           "#": fila.numero,
           ...Object.fromEntries(base.columnas.map((columna) => [columna.nombre, fila.valores[columna.id] ?? ""])),
+          // El documento de la fila (lo que se escribe al abrirla), solo si tiene algo.
+          ...(fila.contenido ? { documento: fila.contenido } : {}),
         })),
         total: base.total,
         ...(base.total > base.filas.length ? { aviso: `Vienen ${base.filas.length} de ${base.total} filas: pide más con limite.` } : {}),
@@ -1346,8 +1350,12 @@ export async function ejecutarHerramientaMcpTableros(
       }
       const filas = filasNuevas.length ? await agregarFilas(contexto, args.tarjeta_id, filasNuevas) : [];
       const editadas: number[] = [];
-      for (const edicion of ediciones as { numero?: unknown; valores?: unknown }[]) {
-        editadas.push((await editarFila(contexto, args.tarjeta_id, { numero: edicion.numero }, edicion.valores)).numero);
+      for (const edicion of ediciones as { numero?: unknown; valores?: unknown; documento?: unknown }[]) {
+        if (edicion.valores !== undefined) await editarFila(contexto, args.tarjeta_id, { numero: edicion.numero }, edicion.valores);
+        if (typeof edicion.documento === "string") {
+          await editarContenidoDeFila(contexto, args.tarjeta_id, { numero: edicion.numero }, edicion.documento);
+        }
+        if (typeof edicion.numero === "number") editadas.push(edicion.numero);
       }
       return {
         ok: true,

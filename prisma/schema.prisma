@@ -2245,6 +2245,8 @@ model FilaBaseDeDatos {
   baseId        String
   numero        Int
   valores       Json               @default("{}")
+  /// El documento de la fila (28-nov-2026): lo que se escribe al «Abrir» la fila, debajo de sus columnas. No sale en la tabla.
+  contenido     String             @default("")
   creadoEn      DateTime           @default(now())
   actualizadoEn DateTime           @default(now()) @updatedAt
   base          BaseDeDatosTarjeta @relation(fields: [baseId], references: [tarjetaId], onDelete: Cascade)

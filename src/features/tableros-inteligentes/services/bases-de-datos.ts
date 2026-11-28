@@ -36,7 +36,10 @@ import {
 } from "./reglas-base-de-datos";
 import { crearTarjeta, dondeTablero, tableroDelNegocio, type Alcance, type ContextoTablero } from "./tableros";
 
-export type FilaDeBaseVista = { id: string; numero: number; valores: ValoresDeFila };
+/** `contenido`: el documento de la fila (lo que se escribe al abrirla). */
+export type FilaDeBaseVista = { id: string; numero: number; valores: ValoresDeFila; contenido: string };
+
+export const MAX_CONTENIDO_DE_FILA = 20000;
 export type BaseDeDatosVista = {
   tarjetaId: string;
   titulo: string;
@@ -147,7 +150,7 @@ export async function leerBaseDeDatos(
       where: { baseId: tarjeta.id },
       orderBy: { numero: "asc" },
       take: limite,
-      select: { id: true, numero: true, valores: true },
+      select: { id: true, numero: true, valores: true, contenido: true },
     }),
     prisma.filaBaseDeDatos.count({ where: { baseId: tarjeta.id } }),
   ]);
@@ -156,7 +159,7 @@ export async function leerBaseDeDatos(
     titulo: tarjeta.titulo,
     tableroId: tarjeta.tableroId,
     columnas,
-    filas: filas.map((fila) => ({ id: fila.id, numero: fila.numero, valores: leerValores(fila.valores) })),
+    filas: filas.map((fila) => ({ id: fila.id, numero: fila.numero, valores: leerValores(fila.valores), contenido: fila.contenido })),
     total,
   };
 }
@@ -254,11 +257,16 @@ async function renumerar(tx: Tx, baseId: string, ids: string[]) {
 }
 
 /** Crea filas con un # provisional (negativo y lejos de los de renumerar) hasta que se renumere. */
-async function crearProvisionales(tx: Tx, baseId: string, valores: ValoresDeFila[]): Promise<string[]> {
+async function crearProvisionales(
+  tx: Tx,
+  baseId: string,
+  valores: ValoresDeFila[],
+  contenidos: readonly string[] = [],
+): Promise<string[]> {
   const ids: string[] = [];
   for (const [indice, fila] of valores.entries()) {
     const creada = await tx.filaBaseDeDatos.create({
-      data: { baseId, numero: -1_000_000 - indice, valores: fila },
+      data: { baseId, numero: -1_000_000 - indice, valores: fila, contenido: contenidos[indice] ?? "" },
       select: { id: true },
     });
     ids.push(creada.id);
@@ -292,7 +300,7 @@ export async function agregarFilas(
     const nuevas = await crearProvisionales(tx, base.tarjeta.id, valores);
     const orden = ordenConInsercion(ids, nuevas, opciones.despuesDe ?? null);
     await renumerar(tx, base.tarjeta.id, orden);
-    return nuevas.map((id, indice) => ({ id, numero: orden.indexOf(id) + 1, valores: valores[indice] }));
+    return nuevas.map((id, indice) => ({ id, numero: orden.indexOf(id) + 1, valores: valores[indice], contenido: "" }));
   });
 }
 
@@ -304,7 +312,7 @@ async function filaDeLaBase(baseId: string, fila: { id?: unknown; numero?: unkno
         ? { baseId, numero: fila.numero }
         : null;
   if (!where) throw new Error("La fila va por su número (#) o su id.");
-  const encontrada = await prisma.filaBaseDeDatos.findFirst({ where, select: { id: true, numero: true, valores: true } });
+  const encontrada = await prisma.filaBaseDeDatos.findFirst({ where, select: { id: true, numero: true, valores: true, contenido: true } });
   if (!encontrada) throw new Error("Esa fila ya no existe en la base de datos.");
   return encontrada;
 }
@@ -324,7 +332,22 @@ export async function editarFila(
     prisma.filaBaseDeDatos.update({ where: { id: actual.id }, data: { valores } }),
     ...(conOpciones ? [prisma.baseDeDatosTarjeta.update({ where: { tarjetaId: base.tarjeta.id }, data: { columnas: conOpciones } })] : []),
   ]);
-  return { id: actual.id, numero: actual.numero, valores, ...(conOpciones ? { columnas: conOpciones } : {}) };
+  return { id: actual.id, numero: actual.numero, valores, contenido: actual.contenido, ...(conOpciones ? { columnas: conOpciones } : {}) };
+}
+
+/** Guarda el documento de una fila (lo que se escribe debajo de sus columnas al abrirla). */
+export async function editarContenidoDeFila(
+  alcance: Alcance,
+  tarjetaId: unknown,
+  fila: { id?: unknown; numero?: unknown },
+  contenido: unknown,
+): Promise<{ numero: number; contenido: string }> {
+  const base = await baseDeLaTarjeta(alcance, tarjetaId);
+  const actual = await filaDeLaBase(base.tarjeta.id, fila);
+  const texto = typeof contenido === "string" ? contenido.replace(/\s+$/, "") : "";
+  if (texto.length > MAX_CONTENIDO_DE_FILA) throw new Error(`El documento de una fila puede tener hasta ${MAX_CONTENIDO_DE_FILA} letras.`);
+  await prisma.filaBaseDeDatos.update({ where: { id: actual.id }, data: { contenido: texto } });
+  return { numero: actual.numero, contenido: texto };
 }
 
 function idsPedidos(filaIds: unknown): string[] {
@@ -357,13 +380,18 @@ export async function duplicarFilas(alcance: Alcance, tarjetaId: unknown, filaId
     const originales = await tx.filaBaseDeDatos.findMany({
       where: { baseId: base.tarjeta.id, id: { in: pedidas } },
       orderBy: { numero: "asc" },
-      select: { id: true, valores: true },
+      select: { id: true, valores: true, contenido: true },
     });
     if (!originales.length) throw new Error("Esas filas ya no existen en la base de datos.");
     if (ids.length + originales.length > MAX_FILAS) {
       throw new Error(`Una base de datos puede tener hasta ${MAX_FILAS} filas (tiene ${ids.length}).`);
     }
-    const nuevas = await crearProvisionales(tx, base.tarjeta.id, originales.map((fila) => leerValores(fila.valores)));
+    const nuevas = await crearProvisionales(
+      tx,
+      base.tarjeta.id,
+      originales.map((fila) => leerValores(fila.valores)),
+      originales.map((fila) => fila.contenido),
+    );
     const copias = new Map(originales.map((fila, indice) => [fila.id, nuevas[indice]]));
     await renumerar(tx, base.tarjeta.id, ordenConDuplicadas(ids, copias));
     return { copias: nuevas.length };

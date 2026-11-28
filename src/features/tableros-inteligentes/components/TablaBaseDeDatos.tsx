@@ -17,6 +17,7 @@ import {
   Info,
   List,
   Loader2,
+  MoreHorizontal,
   PanelRight,
   Plus,
   Repeat,
@@ -34,6 +35,7 @@ import {
   duplicarColumnaAction,
   duplicarFilasAction,
   editarCeldaDeBaseAction,
+  editarContenidoDeFilaAction,
   leerBaseDeDatosAction,
   moverFilaAction,
   quitarColumnaAction,
@@ -275,11 +277,13 @@ function SelectorDeOpcion({
   valor,
   etiqueta,
   alGuardar,
+  compacta,
 }: {
   columna: ColumnaDeBase;
   valor: string;
   etiqueta: string;
   alGuardar: (texto: string) => void;
+  compacta?: boolean;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [busqueda, setBusqueda] = useState("");
@@ -302,7 +306,10 @@ function SelectorDeOpcion({
       }}
     >
       <Popover.Trigger
-        className="flex h-10 w-full min-w-0 items-center px-2 text-left hover:bg-muted/60 data-[popup-open]:bg-sky-50 dark:data-[popup-open]:bg-sky-950/40"
+        className={cn(
+          "flex w-full min-w-0 items-center px-2 text-left hover:bg-muted/60 data-[popup-open]:bg-sky-50 dark:data-[popup-open]:bg-sky-950/40",
+          compacta ? "h-8 rounded-md" : "h-10",
+        )}
         aria-label={etiqueta}
       >
         {valor ? <Etiqueta columna={columna} opcion={valor} /> : null}
@@ -376,15 +383,20 @@ function Celda({
   valor,
   etiqueta,
   alGuardar,
+  compacta,
 }: {
   columna: ColumnaDeBase;
   valor: string;
   etiqueta: string;
   /** Guarda y devuelve el texto como quedó, o null si falló. */
   alGuardar: (texto: string) => Promise<string | null>;
+  /** Más baja: en la página de la fila las columnas van pegadas. */
+  compacta?: boolean;
 }) {
   if (columna.tipo === "lista") {
-    return <SelectorDeOpcion columna={columna} valor={valor} etiqueta={etiqueta} alGuardar={(texto) => void alGuardar(texto)} />;
+    return (
+      <SelectorDeOpcion columna={columna} valor={valor} etiqueta={etiqueta} compacta={compacta} alGuardar={(texto) => void alGuardar(texto)} />
+    );
   }
   const calza = calzaConElTipo(columna, valor);
   const comun = {
@@ -402,7 +414,8 @@ function Celda({
       if (evento.key === "Enter") evento.currentTarget.blur();
     },
     className: cn(
-      "h-10 w-full bg-transparent px-2 text-sm outline-none focus:bg-sky-50 dark:focus:bg-sky-950/40",
+      "w-full bg-transparent px-2 text-sm outline-none focus:bg-sky-50 dark:focus:bg-sky-950/40",
+      compacta ? "h-8 rounded-md" : "h-10",
       columna.tipo === "numero" && "text-right tabular-nums",
       !calza && "text-destructive",
     ),
@@ -412,44 +425,115 @@ function Celda({
   return <input {...comun} />;
 }
 
-/** «Abrir» una fila: sus campos uno debajo del otro, en un panel a la derecha (como una página de Notion). */
+/** El menú ⋮ de la página de la fila (Duplicar y Borrar). */
+function MenuDeFila({ alDuplicar, alBorrar }: { alDuplicar: () => void; alBorrar: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  return (
+    <Popover.Root open={abierto} onOpenChange={setAbierto}>
+      <Popover.Trigger
+        className="ml-auto flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted data-[popup-open]:bg-muted md:size-8"
+        aria-label="Más opciones de la fila"
+      >
+        <MoreHorizontal className="size-4" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className="isolate z-[60] outline-none" side="bottom" align="end" sideOffset={4}>
+          <Popover.Popup className="w-48 rounded-lg bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none">
+            <ItemDeMenu
+              icono={Copy}
+              onClick={() => {
+                setAbierto(false);
+                alDuplicar();
+              }}
+            >
+              Duplicar fila
+            </ItemDeMenu>
+            <ItemDeMenu
+              icono={Trash2}
+              peligro
+              onClick={() => {
+                setAbierto(false);
+                alBorrar();
+              }}
+            >
+              Borrar fila
+            </ItemDeMenu>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** El documento de la fila: crece con lo que se escribe y se guarda al salir. */
+function DocumentoDeFila({ contenido, alGuardar }: { contenido: string; alGuardar: (texto: string) => Promise<boolean> }) {
+  const ajustar = (campo: HTMLTextAreaElement | null) => {
+    if (!campo) return;
+    campo.style.height = "auto";
+    campo.style.height = `${Math.max(campo.scrollHeight, 160)}px`;
+  };
+  return (
+    <textarea
+      ref={ajustar}
+      defaultValue={contenido}
+      onInput={(evento) => ajustar(evento.currentTarget)}
+      onBlur={async (evento) => {
+        const campo = evento.currentTarget;
+        if (campo.value === contenido) return;
+        if (!(await alGuardar(campo.value))) {
+          campo.value = contenido;
+          ajustar(campo);
+        }
+      }}
+      placeholder="Escribe aquí lo que quieras de esta fila…"
+      aria-label="Documento de la fila"
+      className="w-full resize-none bg-transparent text-[15px] leading-7 outline-none placeholder:text-muted-foreground/60"
+    />
+  );
+}
+
+/**
+ * «Abrir» una fila, como una página de Notion: el título (la primera columna) en grande, sus columnas
+ * pegadas una debajo de la otra y abajo su documento, para escribir lo que se quiera (no sale en la tabla).
+ */
 function PaginaDeFila({
   base,
   filaId,
   alCerrar,
   alGuardar,
+  alGuardarContenido,
+  alDuplicar,
   alBorrar,
 }: {
   base: BaseDeDatosVista;
   filaId: string;
   alCerrar: () => void;
   alGuardar: (columnaId: string, texto: string) => Promise<string | null>;
+  alGuardarContenido: (texto: string) => Promise<boolean>;
+  alDuplicar: () => void;
   alBorrar: () => void;
 }) {
   const fila = base.filas.find((candidata) => candidata.id === filaId);
   if (!fila) return null;
   const primera = base.columnas[0];
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l bg-popover shadow-xl sm:w-[26rem]">
+    <aside className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l bg-popover shadow-xl sm:w-[28rem]">
       <div className="flex shrink-0 items-center gap-1 px-3 py-2">
         <span className="text-xs tabular-nums text-muted-foreground">Fila {fila.numero}</span>
-        <Button variant="ghost" size="sm" className="ml-auto h-9 text-destructive md:h-8" onClick={alBorrar}>
-          <Trash2 />
-          Borrar fila
-        </Button>
+        <MenuDeFila alDuplicar={alDuplicar} alBorrar={alBorrar} />
         <Button variant="ghost" size="icon" className="size-10 md:size-8" onClick={alCerrar} aria-label="Cerrar la fila">
           <X />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-        <p className="mb-4 break-words text-2xl font-bold">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-10">
+        <p className="mb-3 break-words text-2xl font-bold">
           {primera ? fila.valores[primera.id] || <span className="text-muted-foreground/50">Sin {primera.nombre.toLowerCase()}</span> : null}
         </p>
-        <div className="grid gap-1">
+        <div className="grid">
           {base.columnas.map((columna) => {
             const Icono = ICONO_DEL_TIPO[columna.tipo];
             return (
-              <div key={columna.id} className="grid grid-cols-[9rem_1fr] items-center gap-2">
+              <div key={columna.id} className="grid grid-cols-[8.5rem_1fr] items-center gap-1">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
                   <Icono className="size-4 shrink-0" aria-hidden />
                   <span className="truncate">{columna.nombre}</span>
@@ -457,6 +541,7 @@ function PaginaDeFila({
                 <div className="min-w-0 rounded-md hover:bg-muted/50">
                   <Celda
                     key={`${columna.tipo}-${fila.valores[columna.id] ?? ""}`}
+                    compacta
                     columna={columna}
                     valor={fila.valores[columna.id] ?? ""}
                     etiqueta={columna.nombre}
@@ -466,6 +551,9 @@ function PaginaDeFila({
               </div>
             );
           })}
+        </div>
+        <div className="mt-4 border-t pt-4">
+          <DocumentoDeFila key={fila.id} contenido={fila.contenido} alGuardar={alGuardarContenido} />
         </div>
       </div>
     </aside>
@@ -913,6 +1001,19 @@ export function TablaBaseDeDatos({
                 filaId={filaAbierta}
                 alCerrar={() => setFilaAbierta(null)}
                 alGuardar={(columnaId, texto) => guardarCelda(filaAbierta, columnaId, texto)}
+                alGuardarContenido={async (texto) => {
+                  const resultado = await editarContenidoDeFilaAction(base.tarjetaId, filaAbierta, texto).catch(() => SIN_CONEXION);
+                  if (!resultado.ok) {
+                    toast.error(resultado.error);
+                    return false;
+                  }
+                  setBase((actual) => ({
+                    ...actual,
+                    filas: actual.filas.map((fila) => (fila.id === filaAbierta ? { ...fila, contenido: resultado.contenido } : fila)),
+                  }));
+                  return true;
+                }}
+                alDuplicar={() => void duplicarFilas([filaAbierta])}
                 alBorrar={() => void borrarFilas([filaAbierta])}
               />
             ) : null}
