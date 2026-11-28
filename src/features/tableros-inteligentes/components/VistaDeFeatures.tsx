@@ -238,7 +238,7 @@ export function VistaDeFeatures() {
       {!tablero ? (
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
-        <div className="max-w-full overflow-x-auto rounded-xl border">
+        <div className="max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm dark:bg-card">
           <table className="w-full min-w-[48rem] border-collapse text-sm">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
