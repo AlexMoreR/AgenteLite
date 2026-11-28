@@ -18,7 +18,7 @@ import { RUTA_DEL_INICIO } from "./DialogoDeTablero";
 
 /*
   DESARROLLOS (28-nov-2026, pedido de Alex: «todos los desarrollos en un solo lugar, en una tabla»): esta vista se llama
-  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre, estado, sistema, área, prioridad, quién y cuándo);
+  Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre, estado, sistema, área, prioridad y fecha; sin «Creado por», pedido de Alex);
   «Tablero» deja las columnas por estado de antes. Tocar un desarrollo abre su documento (PanelDeDesarrollo): lo pedido,
   el plan y el resultado. Todo sale de lo que cuelga del Área Features, que es donde cae todo pedido de desarrollo.
 
@@ -239,7 +239,7 @@ export function VistaDeFeatures() {
         <Loader2 className="mx-auto animate-spin text-muted-foreground" aria-label="Cargando" />
       ) : modo === "tabla" ? (
         <div className="max-w-full overflow-x-auto rounded-xl border">
-          <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <table className="w-full min-w-[48rem] border-collapse text-sm">
             <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
               <tr>
                 <th className="w-20 px-3 py-2 font-medium">Código</th>
@@ -248,7 +248,6 @@ export function VistaDeFeatures() {
                 <th className="w-24 px-3 py-2 font-medium">Sistema</th>
                 <th className="w-40 px-3 py-2 font-medium">Área</th>
                 <th className="w-24 px-3 py-2 font-medium">Prioridad</th>
-                <th className="w-36 px-3 py-2 font-medium">Creado por</th>
                 <th className="w-20 px-3 py-2 font-medium">Fecha</th>
               </tr>
             </thead>
@@ -285,15 +284,12 @@ export function VistaDeFeatures() {
                       <span className="text-muted-foreground">Media</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-muted-foreground">
-                    <span className="line-clamp-1">{fila.creadaPor || "Sistema"}</span>
-                  </td>
                   <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{fechaCorta(fila.creadaEn)}</td>
                 </tr>
               ))}
               {filas.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-10 text-center text-sm text-muted-foreground">
                     {hayFiltros ? "Ningún desarrollo con estos filtros." : "Todavía no hay desarrollos."}
                   </td>
                 </tr>
