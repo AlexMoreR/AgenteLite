@@ -323,8 +323,6 @@ await prueba("la acción usa personaPuedeAprobar, la sesión del negocio y no im
   assert.deepEqual(importes.sort(), [
     "@/features/tableros-inteligentes/services/reglas",
     "@/features/tableros-inteligentes/services/tablero-de-features",
-    // 28-nov-2026: el documento de un desarrollo (documentoDeDesarrolloAction) lee la tarjeta con historialDeTarjeta.
-    "@/features/tableros-inteligentes/services/tableros",
     "@/lib/client-workspace-access",
   ]);
   assert.doesNotMatch(texto, /cambiarEstado|aprobarTarjeta|editarTarjeta|borrarTarjeta|marcarHecho|archivar|-actions"/);
@@ -335,13 +333,10 @@ await prueba("la acción usa personaPuedeAprobar, la sesión del negocio y no im
 await prueba("VistaDeFeatures: scroll lateral, filtros, mapa, Urgente, la clave y el link de la ficha", async () => {
   const texto = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/VistaDeFeatures.tsx"), "utf8");
   assert.match(texto, /^"use client";/);
-  for (const pieza of ["overflow-x-auto", "Limpiar", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "PanelDeDesarrollo", "tableroDeFeaturesAction", "line-clamp-2", "Desarrollos"]) {
+  for (const pieza of ["overflow-x-auto", "Limpiar", "Ver como mapa", "Urgente", "tablero-ia:features:vista", "linkDeLaTarjetaEnPantalla", "tableroDeFeaturesAction", "line-clamp-2", "Desarrollos"]) {
     assert.ok(texto.includes(pieza), `VistaDeFeatures.tsx debe tener ${pieza}`);
   }
   assert.doesNotMatch(texto, /import \{[^}]*\} from "[^"]*services\/tablero-de-features"/, "la pantalla no importa tablero-de-features (trae prisma): solo sus tipos o -filtros");
-  // 28-nov-2026: tocar un desarrollo abre su documento; el panel trae el link a la ficha de siempre.
-  const panel = fs.readFileSync(path.join(RAIZ, "src/features/tableros-inteligentes/components/PanelDeDesarrollo.tsx"), "utf8");
-  assert.ok(panel.includes("linkDeLaTarjetaEnPantalla"), "el panel abre la ficha");
 });
 
 await prueba("InicioDeTableros: el botón Desarrollos (antes Features) solo para el dueño o el ADMIN", async () => {

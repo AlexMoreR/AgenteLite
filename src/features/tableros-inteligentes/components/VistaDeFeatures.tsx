@@ -14,14 +14,13 @@ import { NOMBRE_DE_PRIORIDAD, PRIORIDADES, type Prioridad } from "../services/re
 import type { TableroDeFeatures } from "../services/tablero-de-features";
 import { etiquetaDelRepo, filtrarTarjetas } from "../services/tablero-de-features-filtros";
 import { COLOR_DE_PRIORIDAD } from "./colores";
-import { PanelDeDesarrollo } from "./PanelDeDesarrollo";
-import { RUTA_DEL_INICIO } from "./DialogoDeTablero";
+import { RUTA_DEL_INICIO, linkDeLaTarjetaEnPantalla } from "./DialogoDeTablero";
 
 /*
   DESARROLLOS (28-nov-2026, pedido de Alex: «todos los desarrollos en un solo lugar, en una tabla»): esta vista se llama
   Desarrollos y abre como TABLA (una fila por desarrollo: código, nombre en una línea, estado, sistema, área y prioridad, a 12 px; sin «Creado por» ni fecha, pedido de Alex);
-  «Tablero» deja las columnas por estado de antes. Tocar un desarrollo abre su documento (PanelDeDesarrollo): lo pedido,
-  el plan y el resultado. Todo sale de lo que cuelga del Área Features, que es donde cae todo pedido de desarrollo.
+  «Tablero» deja las columnas por estado de antes. Tocar un desarrollo abre su ficha de siempre (con sus acciones: aprobar,
+  reintentar, historial). Todo sale de lo que cuelga del Área Features, que es donde cae todo pedido de desarrollo.
 
   Tablero IA, vista tipo tablero de Features (27-nov-2026, parte 2 de 3): una columna por estado de lo que cuelga del Área
   Features (?vista=features). Solo lectura: no mueve ninguna tarjeta. Se refresca sola cada 30 s con la pestaña a la vista.
@@ -75,7 +74,6 @@ export function VistaDeFeatures() {
   const [repo, setRepo] = useState("");
   const [prioridad, setPrioridad] = useState("");
   const [modo, elegirModo] = useState<Modo>("tabla");
-  const [abierto, setAbierto] = useState<string | null>(null);
 
   // Evita escribir el estado si la respuesta llega cuando la vista ya no está en pantalla.
   const vigente = useRef(true);
@@ -257,9 +255,9 @@ export function VistaDeFeatures() {
                 <tr
                   key={fila.id}
                   tabIndex={0}
-                  onClick={() => setAbierto(fila.id)}
+                  onClick={() => router.push(linkDeLaTarjetaEnPantalla(fila.id))}
                   onKeyDown={(evento) => {
-                    if (evento.key === "Enter") setAbierto(fila.id);
+                    if (evento.key === "Enter") router.push(linkDeLaTarjetaEnPantalla(fila.id));
                   }}
                   className="cursor-pointer border-t hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
                 >
@@ -318,7 +316,7 @@ export function VistaDeFeatures() {
                   <li key={tarjeta.id}>
                     <button
                       type="button"
-                      onClick={() => setAbierto(tarjeta.id)}
+                      onClick={() => router.push(linkDeLaTarjetaEnPantalla(tarjeta.id))}
                       className="block w-full rounded-lg border bg-card p-2.5 text-left text-sm shadow-xs transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -353,7 +351,6 @@ export function VistaDeFeatures() {
           ))}
         </div>
       )}
-      <PanelDeDesarrollo tarjetaId={abierto} alCerrar={() => setAbierto(null)} />
     </section>
   );
 }
