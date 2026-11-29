@@ -2177,29 +2177,63 @@ async function anotarEnLaOtra(tx: Tx, contexto: ContextoTrabajador, otra: OtraTa
   });
 }
 
+/** Cuántos niveles sube hacia la tarjeta raíz y cuántos baja desde ella al recorrer la familia de una tarea partida. */
+const NIVELES_DE_FAMILIA = 5;
+
 /**
- * Las tarjetas que nunca cuentan como parecidas ni como repetidas de esta: ella misma; su madre, sus hijas y sus hermanas de la
- * misma tarea partida (resultado.partida y padreId); y las unidas a ella por una flecha de dependencia, en cualquier dirección.
+ * Las tarjetas que nunca cuentan como parecidas ni como repetidas de esta: ella misma; toda la familia de la tarea partida
+ * (madre, abuela, hermanas, primas, hijas y nietas: se sube hasta la raíz y se baja por todas sus partes, con un tope de
+ * NIVELES_DE_FAMILIA niveles hacia cada lado, siguiendo padreId y resultado.partida.hijas); y las unidas a ella por una flecha
+ * de dependencia, en cualquier dirección (solo las de esta tarjeta).
  */
 async function vecinasDe(tx: Tx, actual: FilaParaTrabajar): Promise<Set<string>> {
   const fuera = new Set<string>([actual.id]);
-  for (const id of partidaDelResultado(actual.resultado)?.hijas ?? []) fuera.add(id);
-  const [propia, hijasPorPadre, madres, flechas] = await Promise.all([
-    tx.tarjetaTablero.findUnique({ where: { id: actual.id }, select: { padreId: true } }),
-    tx.tarjetaTablero.findMany({ where: { padreId: actual.id }, select: { id: true } }),
-    tx.$queryRawUnsafe<{ id: string }[]>(SQL_ES_PARTE, actual.tableroId, actual.id),
-    tx.conexionTarjeta.findMany({ where: { esDependencia: true, OR: [{ origenId: actual.id }, { destinoId: actual.id }] }, select: { origenId: true, destinoId: true } }),
-  ]);
-  if (propia?.padreId) fuera.add(propia.padreId);
-  for (const hija of hijasPorPadre) fuera.add(hija.id);
+
+  // Hacia arriba: en cada nivel, la madre por padreId y la que la tiene como parte (SQL_ES_PARTE). Las vistas evitan los ciclos.
+  const vistas = new Set<string>([actual.id]);
+  let nivel = [actual.id];
+  let raices = [actual.id];
+  for (let i = 0; i < NIVELES_DE_FAMILIA && nivel.length; i++) {
+    const [conPadre, porParte] = await Promise.all([
+      tx.tarjetaTablero.findMany({ where: { id: { in: nivel } }, select: { padreId: true } }),
+      Promise.all(nivel.map((id) => tx.$queryRawUnsafe<{ id: string }[]>(SQL_ES_PARTE, actual.tableroId, id))),
+    ]);
+    const madres = new Set<string>();
+    for (const fila of conPadre) if (fila.padreId) madres.add(fila.padreId);
+    for (const lista of porParte) for (const madre of lista) madres.add(madre.id);
+    nivel = [...madres].filter((id) => !vistas.has(id));
+    for (const id of nivel) {
+      vistas.add(id);
+      fuera.add(id);
+    }
+    if (nivel.length) raices = nivel;
+  }
+
+  // Hacia abajo desde la raíz: las hijas por padreId y por resultado.partida.hijas, un nivel entero por consulta.
+  const bajadas = new Set<string>(raices);
+  let abajo = raices;
+  for (let i = 0; i < NIVELES_DE_FAMILIA && abajo.length; i++) {
+    const [porPadre, filas] = await Promise.all([
+      tx.tarjetaTablero.findMany({ where: { padreId: { in: abajo } }, select: { id: true } }),
+      tx.tarjetaTablero.findMany({ where: { id: { in: abajo } }, select: { resultado: true } }),
+    ]);
+    const hijas = new Set<string>(porPadre.map((fila) => fila.id));
+    for (const fila of filas) for (const id of partidaDelResultado(fila.resultado)?.hijas ?? []) hijas.add(id);
+    abajo = [...hijas].filter((id) => !bajadas.has(id));
+    for (const id of abajo) {
+      bajadas.add(id);
+      fuera.add(id);
+    }
+  }
+  for (const id of raices) fuera.add(id);
+
+  const flechas = await tx.conexionTarjeta.findMany({
+    where: { esDependencia: true, OR: [{ origenId: actual.id }, { destinoId: actual.id }] },
+    select: { origenId: true, destinoId: true },
+  });
   for (const flecha of flechas) {
     fuera.add(flecha.origenId);
     fuera.add(flecha.destinoId);
-  }
-  for (const madre of madres) {
-    fuera.add(madre.id);
-    const fila = await tx.tarjetaTablero.findUnique({ where: { id: madre.id }, select: { resultado: true } });
-    for (const hermana of partidaDelResultado(fila?.resultado)?.hijas ?? []) fuera.add(hermana);
   }
   return fuera;
 }
@@ -2216,11 +2250,11 @@ const numerosDe = (valor: unknown): number[] =>
  * a esta. Entran las activas y las terminadas (HECHO, FALLIDO o ERROR) en los últimos DIAS_DE_PARECIDAS días, aunque estén
  * archivadas. Quedan fuera las vecinas (vecinasDe) y las parejas que el dueño ya revisó (parejasRevisadas, en las dos direcciones):
  * sus números quedan en resultado.repetidasRevisadas. No cambia el estado.
- * -> { tarjetas: [{ id, numero, codigo, titulo, detalle, estado, plan, commit, creadaEn }], repetidasRevisadas }
+ * -> { tarjetas: [{ id, numero, codigo, titulo, detalle, estado, plan, commit, creadaEn }], repetidasRevisadas, yaMarcada }
  */
 async function tarjetasParecidas(contexto: ContextoTrabajador, actual: FilaParaTrabajar, ahora: Date) {
   void contexto;
-  if (!actual.repo) return { ok: true, estado: actual.estado, tarjetas: [], repetidasRevisadas: [], link: linkDeLaTarjeta(actual.id) };
+  if (!actual.repo) return { ok: true, estado: actual.estado, tarjetas: [], repetidasRevisadas: [], yaMarcada: false, link: linkDeLaTarjeta(actual.id) };
   const desde = new Date(ahora.getTime() - DIAS_DE_PARECIDAS * 24 * 60 * 60_000);
   const terminados = [...ESTADOS_TERMINADOS_DE_PARECIDAS];
   return prisma.$transaction(async (tx) => {
@@ -2262,6 +2296,8 @@ async function tarjetasParecidas(contexto: ContextoTrabajador, actual: FilaParaT
         })
       : [];
     const revisadasDe = (id: string) => parejasRevisadas(historial.filter((fila) => fila.tarjetaId === id), resultados.get(id));
+    // Ya marcada: esta tarjeta tuvo alguna vez la marca de posible repetida (historial, error.categoria o resultado.posibleRepetida).
+    const yaMarcada = conMarca.has(actual.id) || resultadoComoObjeto(fresca.resultado).posibleRepetida != null;
     const revisadas = new Set<number>([...numerosDe(resultadoComoObjeto(fresca.resultado).repetidasRevisadas), ...(conMarca.has(actual.id) ? revisadasDe(actual.id) : [])]);
     for (const fila of filas) if (conMarca.has(fila.id) && revisadasDe(fila.id).includes(actual.numero)) revisadas.add(fila.numero);
     const repetidasRevisadas = [...revisadas].sort((a, b) => a - b);
@@ -2289,7 +2325,7 @@ async function tarjetasParecidas(contexto: ContextoTrabajador, actual: FilaParaT
         commit: commitDelResultado(fila.resultado),
         creadaEn: fila.creadoEn.toISOString(),
       }));
-    return { ok: true, estado: actual.estado, tarjetas, repetidasRevisadas, link: linkDeLaTarjeta(actual.id) };
+    return { ok: true, estado: actual.estado, tarjetas, repetidasRevisadas, yaMarcada, link: linkDeLaTarjeta(actual.id) };
   });
 }
 

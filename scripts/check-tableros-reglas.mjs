@@ -2980,6 +2980,27 @@ prueba("commitDelResultado: el de la subida, el de ya estaba hecho o el de la co
   assert.equal(trabajo.commitDelResultado({ subida: { commit: "" } }), null);
 });
 
+prueba("trabajador.ts: vecinasDe recorre toda la familia de la tarea partida con un tope de niveles", () => {
+  const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
+  assert.match(codigo, /const NIVELES_DE_FAMILIA = 5;/);
+  const inicio = codigo.indexOf("async function vecinasDe(");
+  const vecinas = codigo.slice(inicio, codigo.indexOf("const MAXIMO_DE_PARECIDAS", inicio));
+  assert.match(vecinas, /new Set<string>/);
+  assert.match(vecinas, /SQL_ES_PARTE/);
+  assert.match(vecinas, /padreId: \{ in:/);
+  assert.match(vecinas, /partidaDelResultado/);
+  assert.equal((vecinas.match(/i < NIVELES_DE_FAMILIA/g) ?? []).length, 2, "sube y baja con el mismo tope");
+});
+
+prueba("trabajador.ts: tarjetasParecidas devuelve yaMarcada", () => {
+  const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
+  const inicio = codigo.indexOf("async function tarjetasParecidas(");
+  const parecidas = codigo.slice(inicio, codigo.indexOf("async function marcarRepetida(", inicio));
+  assert.match(parecidas, /yaMarcada: false/);
+  assert.match(parecidas, /tarjetas, repetidasRevisadas, yaMarcada, link/);
+  assert.match(codigo, /-> \{ tarjetas: .*repetidasRevisadas, yaMarcada \}/);
+});
+
 prueba("trabajador.ts: parecidas y repetida en la misma transacción, con historial en las dos tarjetas", () => {
   const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
   assert.match(codigo, /if \(accion === "parecidas"\) return tarjetasParecidas\(/);
