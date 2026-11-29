@@ -2365,3 +2365,84 @@ export function registroDeCierreComoFallida(datos: {
 export function estadoAlPonerRepo(estado: EstadoTarjetaTablero, repoAntes: string | null, repoFinal: string | null): EstadoTarjetaTablero {
   return !repoAntes && repoFinal && estado === "EN_CURSO" ? "POR_APROBAR" : estado;
 }
+
+/* ─────────────────────────────── responder las preguntas del Coordinador (parte 1: reglas puras) ── */
+
+/** Lo que el dueño contesta en la tarjeta: el texto (1 a 4000 letras) y quién lo escribió (máximo 100; sin nombre, «dueño»). */
+export function respuestaDelDuenoDeEntrada(cuerpo: Record<string, unknown>): { texto: string; quien: string } | string {
+  const texto = typeof cuerpo?.texto === "string" ? cuerpo.texto.trim() : "";
+  if (!texto) return "Falta la respuesta: escribe qué le contestas al Coordinador.";
+  if (texto.length > 4000) return "La respuesta es muy larga (máximo 4000 letras).";
+  const quienBruto = cuerpo.quien;
+  if (quienBruto !== undefined && quienBruto !== null && typeof quienBruto !== "string") return "Quién responde tiene que ser un texto (máximo 100 letras).";
+  const quien = typeof quienBruto === "string" ? quienBruto.trim() : "";
+  if (quien.length > 100) return "Quién responde es muy largo (máximo 100 letras).";
+  return { texto, quien: quien || "dueño" };
+}
+
+// Los textos con que el Coordinador marca una pregunta al dueño (trabajador-tablero/lib/etapas.mjs).
+const INICIO_PLAN_CON_PREGUNTA = "APROBAR PLAN: ESPERA TU SÍ — el agente necesita";
+const INICIO_RESUMEN_NECESITA = "El agente necesita";
+const RESUMEN_DE_SESION_CON_PREGUNTA = /^La sesión de .+ hizo una pregunta/;
+
+type TarjetaConPregunta = { estado: string; plan?: string | null; resultado?: unknown };
+
+function objetoDe(valor: unknown): Record<string, unknown> {
+  return valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
+}
+
+function planConPregunta(plan: string | null | undefined): boolean {
+  return (plan ?? "").trimStart().startsWith(INICIO_PLAN_CON_PREGUNTA);
+}
+
+function resumenConPregunta(resultado: unknown): boolean {
+  const resumen = objetoDe(resultado).resumen;
+  if (typeof resumen !== "string") return false;
+  const texto = resumen.trimStart();
+  return texto.startsWith(INICIO_RESUMEN_NECESITA) || RESUMEN_DE_SESION_CON_PREGUNTA.test(texto);
+}
+
+/** ¿La tarjeta está esperando que el dueño conteste? ERROR (cualquier motivo), PLAN_LISTO o POR_REVISAR con pregunta. */
+export function esperaRespuestaDelDueno({ estado, plan, resultado }: TarjetaConPregunta): boolean {
+  if (estado === "ERROR") return true;
+  if (estado === "PLAN_LISTO") return planConPregunta(plan);
+  if (estado === "POR_REVISAR") return resumenConPregunta(resultado);
+  return false;
+}
+
+/** A qué estado vuelve la tarjeta al contestar: APROBADO si se paró al planear, PLAN_APROBADO si se paró al construir o subir. Nunca POR_APROBAR. */
+export function estadoTrasResponder({ estado, plan, resultado }: TarjetaConPregunta): EstadoTarjetaTablero {
+  if (estado === "PLAN_LISTO" && planConPregunta(plan)) return "APROBADO";
+  if (estado === "POR_REVISAR" && resumenConPregunta(resultado)) return "PLAN_APROBADO";
+  if (estado === "ERROR") {
+    const en = objetoDe(objetoDe(resultado).error).en;
+    if (en === "PLANEANDO") return "APROBADO";
+    if ((en === "EN_CURSO" || en === "SUBIENDO") && plan && plan.trim()) return "PLAN_APROBADO";
+  }
+  return estadoTrasRecoger(plan);
+}
+
+/** La pregunta que se le hizo al dueño, en una sola línea de máximo 500 letras; null si no hay. */
+export function preguntaDeLaTarjeta({ estado, plan, resultado }: TarjetaConPregunta): string | null {
+  const unaLinea = (texto: string) => texto.replace(/\s+/g, " ").trim().slice(0, 500) || null;
+  if (estado === "ERROR") {
+    const motivo = objetoDe(objetoDe(resultado).error).motivo;
+    return typeof motivo === "string" ? unaLinea(motivo) : null;
+  }
+  if (estado === "PLAN_LISTO" && planConPregunta(plan)) {
+    const primera = (plan ?? "").trimStart().split("\n")[0].slice(INICIO_PLAN_CON_PREGUNTA.length);
+    return unaLinea(primera);
+  }
+  if (estado === "POR_REVISAR" && resumenConPregunta(resultado)) {
+    const resumen = String(objetoDe(resultado).resumen).trimStart().split("\n")[0];
+    return unaLinea(resumen);
+  }
+  return null;
+}
+
+/** Con la respuesta del dueño la tarjeta tiene un solo intento más de reparar: si falla, el Coordinador escala con /error. */
+export const REPARACIONES_TRAS_RESPONDER = TOPE_DE_REPARACIONES;
+
+export function reparacionesTrasResponder(actuales: number): number {
+  return Math.max(actuales, REPARACIONES_TRAS_RESPONDER);
+}

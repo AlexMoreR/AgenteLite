@@ -1278,7 +1278,8 @@ export async function accionDelTrabajador(
       const plan = planDeEntrada(cuerpo.plan);
       datos.plan = plan;
       // Un plan nuevo deja atrás el resultado (y el error) de un intento anterior.
-      datos.resultado = Prisma.DbNull;
+      // Salvo la respuesta del dueño a una pregunta del Coordinador: esa se conserva.
+      datos.resultado = previo.respuestaDelDueno ? ({ respuestaDelDueno: previo.respuestaDelDueno } as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
       despues.plan = plan;
       // Segunda revisión de riesgo: el CRM lee el plan (su línea RIESGO, la zona, la migración y los archivos).
       // Una tarjeta BAJO sigue BAJO solo si el plan lo confirma; si no, sube a ALTO y espera al dueño.
@@ -1457,7 +1458,8 @@ export async function accionDelTrabajador(
       }
       resultado.subeSolo = subeSolo;
       // Mismo formato que deja /error: { motivo, en, cuando }.
-      const resultadoGuardado = motivoDeError ? { ...resultado, error: { motivo: motivoDeError, en: estado, cuando: ahora.toISOString() } } : resultado;
+      const conRespuesta = previo.respuestaDelDueno ? { ...resultado, respuestaDelDueno: previo.respuestaDelDueno } : resultado;
+      const resultadoGuardado = motivoDeError ? { ...conRespuesta, error: { motivo: motivoDeError, en: estado, cuando: ahora.toISOString() } } : conRespuesta;
       datos.resultado = resultadoGuardado as unknown as Prisma.InputJsonValue;
       despues.resultado = resultadoGuardado;
       const zonasQueSuben = zonas.filter((zona) => !zonasQuePidenTuSi([zona]).length);
