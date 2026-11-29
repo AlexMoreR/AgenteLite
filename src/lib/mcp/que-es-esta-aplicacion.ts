@@ -943,6 +943,8 @@ async function automatizaciones(
     aprobar_planes_solo_tablero: await estadoDeAprobarPlanesSolo(workspaceId).catch(() => "no se pudo leer"),
     features_solas_tablero: await estadoDeFeaturesSolas(workspaceId).catch(() => "no se pudo leer"),
     resumen_diario_tablero: await estadoDelResumenDiario(),
+    // Revisión previa del Coordinador (29-nov-2026): una lectura corta con Sonnet antes de cada plan; no tiene interruptor.
+    revision_previa_del_coordinador: "activa: antes de planear, el Coordinador lee los manuales con Sonnet y, si al dueño le falta una decisión de plata, política, caso raro o lo que ve la clienta, le pregunta por WhatsApp (máximo 3 rondas por tarjeta). No tiene interruptor: corre siempre",
     avisos_al_dueno_tablero: await estadoDeAvisosAlDueno(workspaceId).catch(() => "no se pudo leer"),
     avisos_al_equipo_tablero: await estadoDeAvisosAlEquipo(workspaceId).catch(() => "no se pudo leer"),
     avisos_de_terminadas_tablero: await estadoDeAvisosDeTerminadas(workspaceId).catch(() => "no se pudo leer"),

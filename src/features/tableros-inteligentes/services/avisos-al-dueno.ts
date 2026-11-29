@@ -20,6 +20,7 @@ import {
   soloUrgentesPrendido,
 } from "@/features/alertas/servicios/alertas";
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 import { leerAreaFeatures, ultimoLatido, vistaDelCoordinador, type VistaDelCoordinador } from "./coordinador-en-vivo";
@@ -36,7 +37,7 @@ import { avanzarEstadoDeMeta, decidirAvisoDeMeta, guardarEstadoDeMeta, leerEstad
 import { tareaAprobadaPorElDueno } from "./aprobacion-automatica";
 import { estaParada, marcaDeLaParada, textoDelAvisoDeParada } from "./aviso-de-parada";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, esperaPreguntaPrevia, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
@@ -453,6 +454,8 @@ export type SituacionDeSistemas = {
   enFila: number;
   /** Las que esperan una decisión del dueño. */
   esperando: TarjetaEsperando[];
+  /** Las APROBADO que esperan una pregunta previa del Coordinador (29-nov-2026): solo las lee el aviso de parada. */
+  preguntasPrevias?: TarjetaEsperando[];
   /** Aprobadas (y SUBIENDO pendientes, 31-oct) que el Coordinador no toma solo por la vía de su aprobación (28-oct-2026). */
   fueraPorLaVia?: TarjetaFueraPorLaVia[];
   /** Las de Features que esperan arrancar (24-nov-2026): sin id de Features, vacía. */
@@ -882,10 +885,40 @@ export async function leerQuietasDeFeatures(workspaceId: string, tablero: Awaite
   }
 }
 
+/**
+ * Las APROBADO con repo, en un tablero vivo, que esperan una pregunta previa del Coordinador (29-nov-2026). No están en
+ * `pendientesDelDueno` (solo mira POR_APROBAR, PLAN_LISTO, POR_REVISAR y ERROR), por eso se leen aparte. Nunca lanza: si falla, [].
+ */
+async function leerPreguntasPrevias(alcance: { borradoEn: null; tablero: Awaited<ReturnType<typeof dondeTableroVivo>> }): Promise<TarjetaEsperando[]> {
+  try {
+    const filas = await prisma.tarjetaTablero.findMany({
+      where: { ...alcance, repo: { not: null }, estado: "APROBADO", resultado: { path: ["preguntaPrevia"], not: Prisma.DbNull } },
+      take: 50,
+      select: { id: true, numero: true, titulo: true, detalle: true, estado: true, plan: true, zonaProtegida: true, resultado: true },
+    });
+    return filas
+      .filter((fila) => esperaPreguntaPrevia({ estado: fila.estado, resultado: fila.resultado }))
+      .map((fila) => ({
+        id: fila.id,
+        numero: fila.numero,
+        resultado: fila.resultado,
+        titulo: fila.titulo,
+        detalle: fila.detalle,
+        estado: fila.estado,
+        plan: fila.plan,
+        zonaProtegida: fila.zonaProtegida,
+        error: null,
+      }));
+  } catch (error) {
+    console.warn("[avisos-al-dueno] no se pudo leer las preguntas previas", error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
+
 export async function leerSituacion(workspaceId: string): Promise<SituacionDeSistemas> {
   // Lo de un tablero archivado no avisa (tableros-archivados.ts).
   const alcance = { borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }) };
-  const [latido, enCursoFilas, enFila, pendientes, fueraPorLaVia, quietasDeFeatures] = await Promise.all([
+  const [latido, enCursoFilas, enFila, pendientes, fueraPorLaVia, quietasDeFeatures, preguntasPrevias] = await Promise.all([
     ultimoLatido(workspaceId),
     prisma.tarjetaTablero.findMany({
       // Solo las que ejecuta el Coordinador (con repo): una tarea humana que alguien dejó en EN_CURSO a mano no es
@@ -899,6 +932,8 @@ export async function leerSituacion(workspaceId: string): Promise<SituacionDeSis
     aprobadasFueraPorLaVia(workspaceId),
     // Las de Features que esperan arrancar (nunca lanza).
     leerQuietasDeFeatures(workspaceId, alcance.tablero),
+    // Las que esperan una pregunta previa del Coordinador (nunca lanza).
+    leerPreguntasPrevias(alcance),
   ]);
   // El latido NO cuenta como avance: se mide con el último cambio del historial, no con actualizadoEn.
   const ultimos = enCursoFilas.length
@@ -944,6 +979,7 @@ export async function leerSituacion(workspaceId: string): Promise<SituacionDeSis
     })),
     fueraPorLaVia,
     quietasDeFeatures,
+    preguntasPrevias,
   };
 }
 
@@ -1035,7 +1071,7 @@ const LINEAS_DEL_AVISO_DE_PARADA = 3;
  * una parada nueva avise. Devuelve cuántos WhatsApp salieron. Guarda el estado solo si algo cambió.
  */
 export async function revisarParadas(workspaceId: string, ahora: Date, situacion: SituacionDeSistemas, estado: EstadoDeAvisos): Promise<number> {
-  const paradas = situacion.esperando.filter((tarjeta) => estaParada(tarjeta));
+  const paradas = [...situacion.esperando, ...(situacion.preguntasPrevias ?? [])].filter((tarjeta) => estaParada(tarjeta));
   const idsParadas = new Set(paradas.map((tarjeta) => tarjeta.id));
   let cambio = false;
   for (const id of Object.keys(estado.paradas)) {

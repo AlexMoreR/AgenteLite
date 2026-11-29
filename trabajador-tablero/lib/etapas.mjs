@@ -51,7 +51,8 @@ import {
   urlDelRemoto,
   webDeGithub,
 } from "./git.mjs";
-import { dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
+import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
+import { decidirAntesDePlanear, promptDeRevisionPrevia } from "./decisiones-del-dueno.mjs";
 import { dependenciasDeLaRespuesta, esSoloLoDeMain, firmasDeFalla, yaEstaHechoDe } from "./revision-previa.mjs";
 import { evidenciaDeCriterios, instruccionDeEvidencia } from "./criterios.mjs";
 import {
@@ -874,6 +875,16 @@ function instruccionDeOtroRepo(repo) {
   return `Si lo pedido vive en el OTRO repo (los archivos, pantallas o tablas que hay que cambiar están en "${otro}" y no en "${repo.clave}"), no planees aquí: escribe en una línea sola, al principio de la línea, "OTRO_REPO: ${otro} — <motivo en una frase>". El Coordinador le cambia el repo a la tarjeta y la vuelve a planear allá. No lo pidas con NECESITO ni como pregunta abierta.`;
 }
 
+/** Las decisiones del dueño que faltaban y el plan debe dejar escritas como supuesto (3.ª ronda de preguntas previas); vacío sin ellas. */
+function bloqueDeLoQueAsumi(asumido) {
+  const lista = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
+  if (!lista.length) return "";
+  return [
+    "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:",
+    ...lista.map((decision) => `- (${decision.categoria}) ${decision.pregunta}`),
+  ].join("\n");
+}
+
 export function promptDelPlan(tarjeta, repo, motor = "claude", { lecciones = "", incidentes = "" } = {}) {
   return [
     `${identidadDelAgente(repo)} Eres parte del Coordinador de Sistemas de Magilus. Tienes que escribir un PLAN para esta tarea del repositorio "${repo.clave}". ${
@@ -902,6 +913,7 @@ export function promptDelPlan(tarjeta, repo, motor = "claude", { lecciones = "",
     "En la parte 5 escribe cada archivo con su ruta completa desde la raíz del repo (por ejemplo src/features/coach/servicio.ts): el Coordinador la usa para no construir a la vez dos tareas que tocan lo mismo. Marca con \"(nuevo)\" cada archivo que se crea (por ejemplo src/features/coach/nuevo.ts (nuevo)): antes de construir, el Coordinador mira que los demás ya existan en este repo y, si son de otro repo, cambia la tarjeta de repo.",
     fraseAlTerminar(repo),
     instruccionDeRiesgo(Boolean(repo.featuresAuto)),
+    bloqueDeLoQueAsumi(tarjeta.decisionesAsumidas),
     INSTRUCCION_NECESITO,
     instruccionDeOtroRepo(repo),
     `Antes de planear revisa que se pueda hacer. ${INSTRUCCION_DEPENDE_DE} ${INSTRUCCION_YA_HECHO} En esos dos casos contesta SOLO esa línea, sin plan.`,
@@ -1627,7 +1639,10 @@ async function verificar(contexto, repo, cwd, reloj, prioridad = PRIORIDAD.verif
 /** PLANEANDO -> el texto del plan. */
 export async function planear(contexto, tarjetaOriginal) {
   const { tarjeta, repoCambiado } = await corregirRepoAntesDePlanear(contexto, tarjetaOriginal);
-  const salida = await planearEnElRepo(contexto, tarjeta);
+  // Preguntar antes de planear (29-nov-2026): si al dueño le falta una decisión, se le pregunta y no se abre la sesión del plan.
+  const previa = await revisarDecisionesAntesDePlanear(contexto, tarjeta);
+  if (previa.esperandoRespuesta) return repoCambiado ? { ...previa, repoCambiado } : previa;
+  const salida = await planearEnElRepo(contexto, previa.asumido?.length ? { ...tarjeta, decisionesAsumidas: previa.asumido } : tarjeta);
   return repoCambiado ? { ...salida, repoCambiado } : salida;
 }
 
@@ -1670,6 +1685,85 @@ async function corregirRepoAntesDePlanear(contexto, tarjeta) {
   } catch (error) {
     contexto.registro?.aviso?.(`no se pudo revisar el repo de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
     return sinCambio;
+  }
+}
+
+/** Letras de cada manual y del total que se le dan a la revisión previa (que sea barata). El total lo recorta también promptDeRevisionPrevia. */
+const TOPE_DE_LETRAS_POR_MANUAL = 4000;
+const TOPE_DE_LETRAS_DE_MANUALES = 12000;
+const MINUTOS_DE_LA_REVISION_PREVIA = 2;
+
+/**
+ * Los manuales del repo que la revisión previa lee (git ls-tree + git show sobre la rama principal): los .md de docs/asesor y
+ * docs/politicas y CLAUDE.md, más lo que trae la tarjeta del cerebro. Cada uno recortado. Lo que no exista se salta. Nunca lanza.
+ */
+async function manualesParaLaRevisionPrevia(repo, tarjeta) {
+  const textos = [];
+  try {
+    const rama = `${repo.remoto ?? "origin"}/${repo.ramaBase ?? "main"}`;
+    const lista = await git(repo.ruta, ["ls-tree", "-r", "--name-only", rama, "--", "docs/asesor", "docs/politicas", "CLAUDE.md"], { permitirFallo: true, timeoutMs: 60_000 });
+    if (lista.codigo === 0) {
+      const archivos = lista.salida.split(/\r?\n/).map((linea) => linea.trim()).filter((archivo) => archivo.endsWith(".md"));
+      const orden = (archivo) => (archivo.startsWith("docs/asesor/") ? 0 : archivo.startsWith("docs/politicas/") ? 1 : 2);
+      archivos.sort((a, b) => orden(a) - orden(b) || a.localeCompare(b));
+      for (const archivo of archivos) {
+        const leido = await git(repo.ruta, ["show", `${rama}:${archivo}`], { permitirFallo: true, timeoutMs: 60_000 });
+        if (leido.codigo === 0 && leido.salida.trim()) textos.push(`### ${archivo}\n${leido.salida.trim().slice(0, TOPE_DE_LETRAS_POR_MANUAL)}`);
+      }
+    }
+  } catch {
+    // Sin manuales se revisa igual (solo con lo que trae la tarjeta).
+  }
+  if (typeof tarjeta?.cerebro === "string" && tarjeta.cerebro.trim()) textos.push(`### Cerebro del negocio\n${tarjeta.cerebro.trim().slice(0, TOPE_DE_LETRAS_POR_MANUAL)}`);
+  return textos;
+}
+
+/**
+ * REVISIÓN PREVIA DE DECISIONES (29-nov-2026, «Coordinador: preguntar ANTES de planear»). Una lectura corta con Sonnet (nunca Opus) mira si
+ * a la tarjeta le falta una decisión del dueño (plata, política, caso raro o lo que ve la clienta), que no esté ya escrita en los manuales.
+ * -> { esperandoRespuesta: true, pregunta, ronda } si se le preguntó al dueño (crm.preguntar: la tarjeta queda en APROBADO sin gastar
+ * intento y NO se planea), o { asumido } con lo que faltaba y se asume en la 3.ª ronda (el plan lo deja escrito en «Lo que asumí»).
+ * Nunca lanza: si Sonnet falla, llega al límite de uso, contesta algo que no se entiende, el CRM no tiene la acción (404), ya van 3 rondas
+ * (409) o falla la red, queda una línea en el registro y se planea como siempre.
+ */
+export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
+  const { config, registro, crm } = contexto;
+  try {
+    if (typeof crm?.preguntar !== "function") return { asumido: [] };
+    // Con Claude en pausa por el límite de uso (planea Codex) no se le pide la revisión a Claude: se planea como siempre.
+    if (motorDelPaso(contexto, "planear") !== "claude") return { asumido: [] };
+    const repo = configDelRepo(contexto, tarjeta);
+    const historial = Array.isArray(tarjeta.resultado?.preguntasPrevias) ? tarjeta.resultado.preguntasPrevias : [];
+    const rondasHechas = historial.length;
+    // Las respuestas ya dadas: la última (respuestaDelDueno) y las de las rondas viejas, para no volver a preguntar lo mismo.
+    const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn)].filter(Boolean);
+    const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
+    const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
+    fs.mkdirSync(carpeta, { recursive: true });
+    const prompt = promptDeRevisionPrevia({ tarjeta, manuales: manuales.join("\n\n").slice(0, TOPE_DE_LETRAS_DE_MANUALES) });
+    const argumentos = ["-p", "--model", MODELO_DE_LA_REVISION_PREVIA, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
+    const texto = await claude(contexto, argumentos, prompt, {
+      cwd: carpeta,
+      timeoutMs: MINUTOS_DE_LA_REVISION_PREVIA * MINUTO,
+      que: "revisar las decisiones antes de planear",
+      consumo: { tarjetaId: tarjeta.id, paso: "revision-previa", intento: tarjeta.intentos ?? 1 },
+    });
+    const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
+    if (decision.accion !== "preguntar") {
+      if (decision.asumido.length) registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
+      return { asumido: decision.asumido };
+    }
+    try {
+      await crm.preguntar(tarjeta.id, { pregunta: decision.pregunta, categoria: decision.categoria });
+    } catch (error) {
+      registro?.aviso?.(`no se pudo preguntar antes de planear "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+      return { asumido: [] };
+    }
+    registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${decision.categoria}); se le preguntó al dueño (ronda ${decision.ronda}) y no se planea todavía`);
+    return { esperandoRespuesta: true, pregunta: decision.pregunta, ronda: decision.ronda };
+  } catch (error) {
+    registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+    return { asumido: [] };
   }
 }
 

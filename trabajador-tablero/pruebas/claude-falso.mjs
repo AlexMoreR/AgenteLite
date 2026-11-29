@@ -260,6 +260,23 @@ if (argumentos.includes("--output-format") && argumentos[argumentos.indexOf("--o
   });
 }
 
+// La revisión previa de decisiones (29-nov-2026): "Eres el revisor previo del Coordinador…" (modo plan, solo lee). Por defecto
+// contesta NADA_FALTA; con [falta-plata] en el título, FALTA de plata; con "DECISION-ESCRITA" en los manuales del prompt,
+// YA_DECIDIDO; [revision-falla] sale con error y [revision-basura] contesta algo que no se entiende.
+if (prompt.startsWith("Eres el revisor previo del Coordinador")) {
+  const tituloPrevio = (prompt.match(/^Título: (.*)$/m) ?? [])[1] ?? "";
+  if (tituloPrevio.includes("[revision-falla]")) {
+    console.error("fallo inventado de la revisión previa");
+    process.exit(1);
+  }
+  if (tituloPrevio.includes("[revision-basura]")) console.log("No sé qué decir.");
+  else if (tituloPrevio.includes("[falta-plata]")) {
+    if (prompt.includes("DECISION-ESCRITA")) console.log("YA_DECIDIDO: plata | docs/asesor/precios.md");
+    else console.log("FALTA: plata | 3 | ¿Cuánto es el abono mínimo?");
+  } else console.log("NADA_FALTA");
+  process.exit(0);
+}
+
 // Resolver el choque con main (31-oct-2026, resolver-choque.mjs): "Eres el RESOLVEDOR DE CHOQUES…" con los archivos en conflicto.
 //   [choque-simple]  borra las marcas conservando las dos versiones y contesta CHOQUE_SIMPLE: OK.
 //   [choque-logica]  no toca nada y contesta CHOQUE_DE_LOGICA: <motivo>.

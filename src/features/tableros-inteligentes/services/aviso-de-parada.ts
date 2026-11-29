@@ -5,7 +5,7 @@
 // (encabezado, «T-número: pregunta» y el link) y por eso NO pasa por `conVerDeLaTarjeta` ni por
 // `aTresLineas`, que arman los demás avisos al dueño.
 import { codigoDeTarjeta } from "./reglas";
-import { esperaRespuestaDelDueno, preguntaDeLaTarjeta } from "./reglas-trabajador";
+import { esperaPreguntaPrevia, esperaRespuestaDelDueno, preguntaDeLaTarjeta } from "./reglas-trabajador";
 import { tituloCorto } from "./resumen-corto";
 import { linkDeLaTarjeta } from "./tableros";
 
@@ -42,7 +42,10 @@ export function estaParada(tarjeta: TarjetaParada): boolean {
 /** La pregunta del aviso, en una sola línea de máximo 200 letras. */
 export function preguntaDeLaParada(tarjeta: TarjetaParada): string {
   const resultado = objetoDe(tarjeta.resultado);
+  // Pregunta previa (29-nov-2026): gana sobre cualquier `resultado.pregunta` viejo de una parada anterior.
+  const previa = esperaPreguntaPrevia({ estado: tarjeta.estado, resultado: tarjeta.resultado }) ? textoConAlgo(objetoDe(resultado.preguntaPrevia).pregunta) : null;
   const elegida =
+    previa ??
     textoConAlgo(objetoDe(resultado.error).pregunta) ??
     textoConAlgo(resultado.pregunta) ??
     preguntaDeLaTarjeta({ estado: tarjeta.estado, plan: tarjeta.plan, resultado: tarjeta.resultado }) ??
@@ -57,7 +60,14 @@ export function textoDelAvisoDeParada(tarjeta: TarjetaParada): string {
   return [ENCABEZADO, `*${nombre}:* ${preguntaDeLaParada(tarjeta)}`, linkDeLaTarjeta(tarjeta.id)].join("\n");
 }
 
-/** Texto estable `estado|pregunta`: sirve para no repetir el aviso por la misma parada. */
+/**
+ * Texto estable `estado|pregunta`: sirve para no repetir el aviso por la misma parada. Con una pregunta previa es
+ * `APROBADO|ronda N|pregunta`: un aviso nuevo por cada ronda y uno solo por pregunta.
+ */
 export function marcaDeLaParada(tarjeta: TarjetaParada): string {
+  if (esperaPreguntaPrevia({ estado: tarjeta.estado, resultado: tarjeta.resultado })) {
+    const ronda = Number(objetoDe(objetoDe(tarjeta.resultado).preguntaPrevia).ronda);
+    return `${tarjeta.estado}|ronda ${Number.isFinite(ronda) ? ronda : 1}|${preguntaDeLaParada(tarjeta)}`;
+  }
   return `${tarjeta.estado}|${preguntaDeLaParada(tarjeta)}`;
 }

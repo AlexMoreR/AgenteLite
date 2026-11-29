@@ -274,6 +274,12 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     if (hacer === "planear" && salida.repoCambiado) tarjeta = { ...tarjeta, repo: salida.repoCambiado };
     if (vencida) throw new ErrorDeEtapa("La tarjeta venció en el CRM mientras se trabajaba.");
     // La sesión descubrió que falta otra tarjeta, o que ya estaba hecho (commit comprobado en main): sin intento ni reparación.
+    // Preguntar antes de planear (29-nov-2026): la tarjeta ya quedó en APROBADO «Esperando respuesta» (crm.preguntar): no se manda plan,
+    // no es un error y no cuenta intento, igual que DEPENDE_DE. El WhatsApp de la pregunta lo manda el CRM.
+    if (hacer === "planear" && salida.esperandoRespuesta) {
+      registro.info(`"${tarjeta.titulo}": esperando la respuesta del dueño (ronda ${salida.ronda ?? "?"}); no la planeo todavía`);
+      return { ok: true, estado: "APROBADO", esperando: "Esperando respuesta" };
+    }
     if (salida.dependeDe?.length) return esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, salida.dependeDe);
     if (salida.yaHecho) return cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, salida.yaHecho);
     // El plan dice que lo pedido vive en el otro repo: /cambiar-repo y nada más (ni el plan ni el aviso «necesita»). Con 404 o 409 sigue como hoy.

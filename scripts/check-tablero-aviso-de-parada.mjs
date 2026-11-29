@@ -90,6 +90,7 @@ const reiniciar = () => {
     ],
     latido: new Date("2026-11-27T15:00:00Z").toISOString(),
     esperando: [],
+    previas: [],
     alertas: [],
     enviados: [],
     fallaElEnvio: false,
@@ -112,7 +113,7 @@ const falso = {
       ) ?? null,
   },
   workspaceMember: { findMany: async () => [] },
-  tarjetaTablero: { findMany: async () => [], count: async () => 0, findFirst: async () => null },
+  tarjetaTablero: { findMany: async ({ where } = {}) => (where?.estado === "APROBADO" ? estado.previas : []), count: async () => 0, findFirst: async () => null },
   historialTarjeta: { groupBy: async () => [] },
   alertaInterna: {
     findFirst: async ({ where }) => estado.alertas.find((a) => a.clave === where.clave && ["NUEVA", "VISTA"].includes(a.estado)) ?? null,
@@ -275,6 +276,40 @@ await pruebaAsync("POR_APROBAR y FALLIDO no mandan nada", async () => {
   assert.deepEqual(guardado().paradas ?? {}, {});
 });
 
+const previa = (ronda, pregunta, extra = {}) => ({
+  id: "pre1", numero: 77, titulo: "Abonos", detalle: "", estado: "APROBADO", plan: null, zonaProtegida: [],
+  resultado: { preguntaPrevia: { pregunta, categoria: "plata", ronda, cuando: "2026-11-29T10:00:00Z", ...extra } },
+});
+
+prueba("pregunta previa: formato fijo de 3 líneas, gana sobre un resultado.pregunta viejo y la marca lleva la ronda", () => {
+  const t = previa(1, "¿Cuánto es el abono mínimo?");
+  t.resultado.pregunta = "una pregunta vieja";
+  assert.equal(estaParada(t), true);
+  const lineas = textoDelAvisoDeParada(t).split("\n");
+  assert.deepEqual(lineas.slice(0, 2), ["👩‍💻 *COORDINADOR*", "*T-77:* ¿Cuánto es el abono mínimo?"]);
+  assert.ok(lineas[2].startsWith("https://"));
+  assert.equal(textoDelAvisoDeParada(t).split("\n").length, 3);
+  assert.equal(marcaDeLaParada(t), "APROBADO|ronda 1|¿Cuánto es el abono mínimo?");
+  assert.notEqual(marcaDeLaParada(t), marcaDeLaParada(previa(2, "¿Cuánto es el abono mínimo?")));
+  assert.equal(estaParada(previa(1, "¿x?", { respondidaEn: "2026-11-29T11:00:00Z" })), false, "ya respondida: no está parada");
+});
+
+await pruebaAsync("una tarjeta APROBADO con pregunta previa sí avisa, una sola vez por ronda y uno nuevo por la ronda siguiente", async () => {
+  guardarNumero();
+  estado.previas = [previa(1, "¿Cuánto es el abono mínimo?")];
+  await vuelta(DIA);
+  await vuelta(new Date(DIA.getTime() + MIN));
+  assert.equal(estado.enviados.length, 1);
+  assert.ok(estado.enviados[0].text.includes("*T-77:* ¿Cuánto es el abono mínimo?"));
+  assert.equal(guardado().paradas.pre1, "APROBADO|ronda 1|¿Cuánto es el abono mínimo?");
+  estado.previas = [previa(2, "¿Se devuelve el abono?")];
+  await vuelta(new Date(DIA.getTime() + 2 * MIN));
+  assert.equal(estado.enviados.length, 2);
+  estado.previas = [];
+  await vuelta(new Date(DIA.getTime() + 3 * MIN));
+  assert.equal(guardado().paradas?.pre1, undefined, "contestada: la marca se olvida");
+});
+
 await pruebaAsync("si falla la revisión de paradas, los demás avisos siguen", async () => {
   guardarNumero();
   estado.ajustes.set("alertas:solo-urgentes:ws1", "false");
@@ -289,5 +324,6 @@ await pruebaAsync("si falla la revisión de paradas, los demás avisos siguen", 
   assert.ok(estado.alertas.some((a) => a.clave === "auto:caido"), "el «caído» sigue su camino");
   assert.equal(guardado().paradas?.abc, undefined);
 });
+
 
 console.log("ok - aviso de parada, punta a punta");

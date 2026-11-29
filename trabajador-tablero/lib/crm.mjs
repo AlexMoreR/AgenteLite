@@ -120,6 +120,11 @@ export function crearCrm(config, { fetch: miFetch = globalThis.fetch, timeoutMs 
      * `tarjetas` (27-nov-2026) trae cada tarjeta nombrada que se encontró; `hechaAMano` es HECHO sin una subida del Coordinador. Un CRM viejo no la manda.
      */
     depender: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/depender`, limpio(datos)),
+    /**
+     * Preguntar ANTES de planear (29-nov-2026): al dueño le falta una decisión (plata, política, caso raro o lo que ve la clienta). La tarjeta
+     * vuelve a APROBADO («Esperando respuesta») sin ERROR ni intento. { pregunta, categoria } -> 409 si ya hizo las 3 rondas, 404 en un CRM viejo.
+     */
+    preguntar: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/preguntar`, limpio(datos)),
     /** Revisión previa (27-oct-2026): lo pedido ya estaba en main. { commit, motivo, nota, etapa } -> la tarjeta pasa a HECHO con la nota "ya estaba hecho (commit X)". */
     yaHecha: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/ya-hecha`, limpio(datos)),
     /** Tarjetas repetidas (27-nov-2026): las tarjetas parecidas del mismo tablero y repo. Solo lee. -> { tarjetas, repetidasRevisadas } */
