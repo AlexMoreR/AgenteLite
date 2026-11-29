@@ -78,6 +78,7 @@ import { migracionDestructiva } from "./riesgo.mjs";
 import { opcionDeLaPregunta, preguntasAbiertasDelPlan, repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
 import { motivoFrenaEnFeatures, repoParaLaTarjeta } from "./features-auto.mjs";
 import { MINUTOS_PARA_RESOLVER, resolverChoque } from "./resolver-choque.mjs";
+import { bloqueDeLaRespuesta, respuestaDeLaTarjeta } from "./respuesta-del-dueno.mjs";
 import {
   CONFIRMACION_BOT_VENTAS,
   CONFIRMACION_CHATS,
@@ -697,6 +698,8 @@ function contextoDeLaTarjeta(tarjeta) {
     `Tarea: ${tarjeta.titulo}`,
     `Tablero: ${tarjeta.tablero}`,
     `Detalle:\n${tarjeta.detalle || "(sin detalle)"}`,
+    // 29-nov-2026: lo que el dueño ya contestó a una pregunta del Coordinador; vacío (y se descarta) si no hay respuesta.
+    bloqueDeLaRespuesta(respuestaDeLaTarjeta(tarjeta)),
     tarjeta.intentos > 1 ? `Es el intento ${tarjeta.intentos}.${error ? ` El anterior falló así:\n${error}` : ""}` : "",
     // Lo que el cerebro del negocio (Google Drive) ya tiene decidido sobre esto: se respeta, no se vuelve a discutir.
     tarjeta.cerebro ? `Lo que el CEREBRO del negocio ya tiene decidido y toca esta tarea (respétalo al planear; si el plan lo contradice, dilo claro):\n${tarjeta.cerebro}` : "",
