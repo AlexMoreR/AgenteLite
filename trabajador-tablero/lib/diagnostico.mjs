@@ -87,7 +87,8 @@ export const TOPE_DE_FALLAS_IGUALES = 2;
  */
 export const ESTRATEGIAS_DE_LAS_FALLAS = {
   nube_sin_resultado: ["sesion_nueva", "opus", "plan_nuevo"],
-  no_cambio_nada: ["plan_nuevo", "opus", "nube"],
+  // 29-nov-2026: el primer paso corrige solo el error (arreglo); plan_nuevo solo con plan malo (elPlanEstabaMal).
+  no_cambio_nada: ["arreglo", "plan_nuevo", "opus", "nube"],
   fallan_pruebas: ["arreglo", "opus", "nube"],
 };
 
@@ -684,7 +685,7 @@ const QUE_CAMBIA_POR_ESTRATEGIA = {
   nube: "lo que verificó la nube cambió al subir: se vuelve a construir y verificar en la nube",
   partir: "la tarea se divide en partes más chicas",
   sesion_nueva: "la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)",
-  plan_nuevo: "no cambió nada y no está en main: se vuelve a planear con el main de hoy (el plan viejo queda en los intentos)",
+  plan_nuevo: "el plan estaba mal (archivo que no existe, repo equivocado o decisión que faltaba): se vuelve a planear con el main de hoy (el plan viejo queda en los intentos)",
   arreglo: "se corrige leyendo el log completo del intento anterior (su ruta y las últimas 30 líneas), no solo la primera línea",
 };
 
@@ -816,7 +817,7 @@ function reparacionesSeguidasCon(intentos, categoria) {
  *   cuenta      si cuenta como una de las 3 reparaciones (reparar y escalar sí; esperar y partir no)
  *   estrategia  "opus" cuando la 2ª reparación seguida con la misma categoría prueba otra forma (modelo de reparar); "nube" si se verifica otra vez en la nube;
  *               "sesion_nueva" cuando la nube no dio señal (el intento siguiente abre una sesión nueva de la nube);
- *               "plan_nuevo" cuando Claude no cambió nada y no está en main (se vuelve a planear con el main de hoy);
+ *               "plan_nuevo" solo cuando el plan estaba mal (elPlanEstabaMal: se vuelve a planear con el main de hoy);
  *               "arreglo" cuando fallaron las pruebas (el intento siguiente lee el log completo). Las fallas repetidas
  *               (ESTRATEGIAS_DE_LAS_FALLAS) prueban una estrategia distinta en cada reparación
  *   agotado     true cuando una falla repetida (o una subida deshecha) llegó a su tope: una sola alerta, solo en la página
@@ -844,7 +845,7 @@ export function decidir(entrada = {}) {
   // Lo que verificó la nube ya no es lo que se subiría: la reparación va a la NUBE (nunca a compilar en aizen1).
   if (entrada.verificarEnNube) decision.estrategia = "nube";
   // Antes de reparar: la causa en una frase y qué cambia frente al intento anterior (va al prompt del siguiente intento).
-  const causa = enUnaLinea(diagnostico?.causa) || sinCausa(etapa, tarjeta.intentos);
+  const causa = decision.causa ?? (enUnaLinea(diagnostico?.causa) || sinCausa(etapa, tarjeta.intentos));
   return { ...decision, causa, ...queCambiaYPorQue(decision, diagnostico, tarjeta.ultimosIntentos) };
 }
 
@@ -853,6 +854,30 @@ function conMotivoDeNoCambie(causa) {
   const texto = sinMarcaDeEstrategia(causa);
   return texto.startsWith(`${CAUSA_BASE.no_cambio_nada}:`) && texto.slice(CAUSA_BASE.no_cambio_nada.length + 1).trim().length > 0;
 }
+
+/**
+ * 29-nov-2026 (máximo 2 intentos): ¿el plan estaba mal? Solo entonces el segundo intento vuelve a planear (plan_nuevo); en
+ * cualquier otro caso se repara el mismo trabajo (arreglo). Plan malo es: (a) el error o el NO_CAMBIE nombra un archivo del plan
+ * que no existe; (b) la causa es de repo equivocado; (c) el NO_CAMBIE dice que faltaba una decisión del dueño o que algo no
+ * existe. Pura: { malo: true, porQue } o { malo: false }.
+ */
+const DICE_QUE_NO_EXISTE = /no existe|no such file|ENOENT|does not exist|doesn['’]t exist|no se encuentra el archivo/i;
+const FALTABA_UNA_DECISION = /(?:falta(?:ba|n)?|necesit\w+|requiere\w*|sin|pend\w+)\s+(?:de\s+)?(?:una\s+|la\s+|ninguna\s+)?decisi[oó]n|decisi[oó]n\s+(?:del\s+)?(?:due[ñn]o|alex)|no existe/i;
+export function elPlanEstabaMal({ diagnostico, tarjeta = {} } = {}) {
+  void tarjeta;
+  const categoria = diagnostico?.categoria ?? "otra";
+  const texto = `${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`;
+  if (categoria === "repo_equivocado") return { malo: true, porQue: "el plan nombra archivos de otro repo (repo equivocado)" };
+  const archivo = primerArchivoDelError(texto);
+  if (archivo && DICE_QUE_NO_EXISTE.test(texto)) return { malo: true, porQue: `el plan nombra un archivo que no existe (${archivo.replace(/(:\d+(?::\d+)?|\(\d+,\d+\))$/, "")})` };
+  if (categoria === "no_cambio_nada" && conMotivoDeNoCambie(diagnostico?.causa) && FALTABA_UNA_DECISION.test(sinMarcaDeEstrategia(diagnostico.causa))) {
+    return { malo: true, porQue: "Claude dice que faltaba una decisión del dueño o que algo no existe" };
+  }
+  return { malo: false };
+}
+
+/** Las fallas que en el primer intento real se reparan con el mismo plan y la misma rama (arreglo), salvo plan malo. */
+const REPARAN_EL_MISMO_TRABAJO = ["no_cambio_nada", "no_compila", "lint", "otra"];
 
 /**
  * Por qué el intento siguiente es distinto del anterior, en una frase (27-nov-2026). Va al historial de la tarjeta y a la
@@ -979,6 +1004,18 @@ function decidirSinCausa({ diagnostico, tarjeta = {}, etapa, config = {}, archiv
   // distinto. Se escala con mismaCausa, sin gastar otra reparación igual. Sin motivo, sigue con sus estrategias de siempre.
   if (mismaQueLaAnterior && categoria === "no_cambio_nada" && conMotivoDeNoCambie(diagnostico?.causa)) {
     return { accion: "escalar", cuenta: true, mismaCausa: true, reparaciones, motivo: `no cambió nada con el mismo motivo que el intento anterior: ${MISMA_CAUSA}` };
+  }
+  // 29-nov-2026 (máximo 2 intentos): el primer intento real que falla se repara sobre el mismo trabajo (estrategia arreglo, mismo
+  // plan y misma rama). Solo con plan malo se vuelve a planear (plan_nuevo), y la causa lo dice en una línea.
+  if (!verificarEnNube && reparaciones < tope && REPARAN_EL_MISMO_TRABAJO.includes(categoria) && !NO_CUENTAN_COMO_INTENTO.has(categoria)) {
+    const plan = elPlanEstabaMal({ diagnostico, tarjeta });
+    if (plan.malo) {
+      return { accion: "reparar", cuenta: true, estrategia: "plan_nuevo", causa: enUnaLinea(`Plan mal: ${plan.porQue}`, 200), motivo: `${categoria}: el plan estaba mal (${plan.porQue}): se vuelve a planear` };
+    }
+    // Con el tope de intentos reales subido en config (pruebas viejas) se conservan las estrategias de siempre.
+    if (categoria !== "no_cambio_nada" && topeReal <= TOPE_DE_INTENTOS_REALES) {
+      return { accion: "reparar", cuenta: true, estrategia: "arreglo", motivo: `${categoria}: se repara el mismo trabajo, solo el error exacto (${reparaciones + 1} de ${tope})` };
+    }
   }
   // 25-nov-2026 (parte 4): las fallas repetidas (nube sin señal, no cambió nada, pruebas) usan el tope de 3 reparaciones del
   // CRM y cambian de estrategia en cada una; la falla que llega tras 3 intentos distintos escala UNA vez, `agotado`.
@@ -1134,8 +1171,11 @@ function resumenDeTresLineas({ tarjeta = {}, lista = [], diagnostico, decision, 
   const probado = reparaciones ? `${reparaciones === 1 ? "1 reparación automática" : `${reparaciones} reparaciones automáticas`}` : "ningún arreglo automático todavía";
   const porQue = decision?.mismaCausa ? MISMA_CAUSA : `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos`;
   const necesita = NECESITA[categoria] ?? NECESITA.otra;
+  // 29-nov-2026: por el tope o por la misma causa, la primera línea es la pregunta al dueño (termina en «?»).
+  const corta = enUnaLinea(error.replace(/[.\s]+$/, ""), 90);
+  const veces = Math.max(2, reparaciones + 1);
   return [
-    enUnaLinea(`Error real: ${error}`, 280),
+    enUnaLinea(`Falló ${veces} veces (${corta}): ¿la reintento con otro plan, la parto o la cierro?`, 280),
     enUnaLinea(`Dónde falló: ${donde.replace(/\.$/, "")}.`, 280),
     enUnaLinea(`Qué faltó y qué propongo: ${necesita} Se probó: ${probado}; ${porQue}.`, 290),
   ].join("\n");
