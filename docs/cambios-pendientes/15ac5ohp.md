@@ -1,0 +1,5 @@
+## Automatizaciones
+- `avisos_al_dueno_tablero`: aviso de bloqueo (28-nov-2026). Si el Coordinador lleva más de 1 hora quieto (en línea, nada en marcha, nada que tomar en la fila) porque lo que queda espera a tarjetas en ERROR, manda UN WhatsApp al dueño por la línea Admin, también de 9 p. m. a 7 a. m., con 3 líneas fijas (`👩‍💻 *COORDINADOR*`, «T-XXXX: Estoy quieto: T-XXXX en ERROR traba N tarjetas. ¿La reintento, la parto o la cierro?» y el link de la tarjeta). Avisa una vez por tarjeta que traba (si cambia, avisa de nuevo), queda en el historial con el tipo `bloqueo` y respeta el interruptor general de avisos. El panel «Coordinador en vivo» y `ver_coordinador` muestran «Lo traba T-XXXX (en ERROR): esperan N tarjetas».
+
+## Advertencias de operación
+- `avisos_al_dueno_tablero`: el aviso de bloqueo sale también de noche y nunca se desvía a Emanuel; para silenciarlo hay que apagar el interruptor general de avisos (apaga todos). El dueño puede recibir el aviso de parada de una tarjeta y, 1 hora después, este: dicen cosas distintas (se paró / me tiene quieto).

@@ -22,7 +22,16 @@ import {
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { prisma } from "@/lib/prisma";
 
-import { leerAreaFeatures, ultimoLatido, vistaDelCoordinador } from "./coordinador-en-vivo";
+import { leerAreaFeatures, ultimoLatido, vistaDelCoordinador, type VistaDelCoordinador } from "./coordinador-en-vivo";
+import {
+  ESTADO_DE_BLOQUEO_VACIO,
+  avanzarBloqueo,
+  estaQuietoPorError,
+  estadoDeBloqueoDeValor,
+  textoDelAvisoDeBloqueo,
+  type EstadoDeBloqueo,
+  type QuienTraba,
+} from "./aviso-de-bloqueo";
 import { avanzarEstadoDeMeta, decidirAvisoDeMeta, guardarEstadoDeMeta, leerEstadoDeMeta } from "./meta-de-trabajo";
 import { tareaAprobadaPorElDueno } from "./aprobacion-automatica";
 import { estaParada, marcaDeLaParada, textoDelAvisoDeParada } from "./aviso-de-parada";
@@ -319,7 +328,8 @@ export async function destinoDeSistemas(workspaceId: string): Promise<{ numero: 
 
 export type AvisoAnotado = { cuando: string; tipo: string; texto: string; salio: boolean; motivo: string | null };
 /** `paradas`: tarjetaId → marca de la parada ya avisada (aviso-de-parada.ts). */
-type EstadoDeAvisos = { avisados: Record<string, string>; historial: AvisoAnotado[]; paradas: Record<string, string> };
+/** `bloqueo`: desde cuándo está quieto por tarjetas en ERROR y de cuál ya se avisó (aviso-de-bloqueo.ts). */
+type EstadoDeAvisos = { avisados: Record<string, string>; historial: AvisoAnotado[]; paradas: Record<string, string>; bloqueo: EstadoDeBloqueo };
 
 export async function leerEstadoDeAvisos(workspaceId: string): Promise<EstadoDeAvisos> {
   const fila = await prisma.appSetting.findUnique({ where: { key: claveEstadoDeAvisos(workspaceId) }, select: { value: true } });
@@ -329,9 +339,10 @@ export async function leerEstadoDeAvisos(workspaceId: string): Promise<EstadoDeA
       avisados: leido.avisados && typeof leido.avisados === "object" ? leido.avisados : {},
       historial: Array.isArray(leido.historial) ? leido.historial.slice(0, MAXIMO_HISTORIAL) : [],
       paradas: leido.paradas && typeof leido.paradas === "object" && !Array.isArray(leido.paradas) ? leido.paradas : {},
+      bloqueo: estadoDeBloqueoDeValor(leido.bloqueo),
     };
   } catch {
-    return { avisados: {}, historial: [], paradas: {} };
+    return { avisados: {}, historial: [], paradas: {}, bloqueo: { ...ESTADO_DE_BLOQUEO_VACIO } };
   }
 }
 
@@ -976,24 +987,42 @@ export async function revisarNegocio(workspaceId: string, ahora: Date): Promise<
     console.warn("[avisos-al-dueno] falló el barrido de alertas", error instanceof Error ? error.message : String(error));
   }
   // La meta de tareas trabajando: su propio try/catch, corre aunque los avisos estén apagados (guarda el estado del panel).
+  // La vista del Coordinador se arma UNA vez por vuelta y la comparten la meta y el bloqueo (así no se duplican las consultas).
+  let vista: VistaDelCoordinador | undefined;
+  try {
+    vista = await vistaDelCoordinador(workspaceId, ahora);
+  } catch (error) {
+    console.warn("[avisos-al-dueno] falló la vista del Coordinador", error instanceof Error ? error.message : String(error));
+  }
   let enviadosDeMeta = 0;
   try {
-    enviadosDeMeta = await revisarMetaTrabajando(workspaceId, ahora);
+    enviadosDeMeta = await revisarMetaTrabajando(workspaceId, ahora, vista);
   } catch (error) {
     console.warn("[avisos-al-dueno] falló la revisión de la meta de tareas trabajando", error instanceof Error ? error.message : String(error));
   }
   // Avisos de parada (27-nov-2026): su propio try/catch; si falla, los demás avisos siguen.
   let enviadosDeParadas = 0;
+  let estadoDeAvisos: EstadoDeAvisos | null = null;
   try {
     if (await avisosPrendidos(workspaceId)) {
       const [situacion, estado] = await Promise.all([leerSituacion(workspaceId), leerEstadoDeAvisos(workspaceId)]);
+      estadoDeAvisos = estado;
       enviadosDeParadas = await revisarParadas(workspaceId, ahora, situacion, estado);
     }
   } catch (error) {
     console.warn("[avisos-al-dueno] falló la revisión de las paradas", error instanceof Error ? error.message : String(error));
   }
+  // Aviso de bloqueo (28-nov-2026): después de las paradas, con el mismo objeto de estado y en su propio try/catch.
+  let enviadosDeBloqueo = 0;
+  try {
+    if (vista && (await avisosPrendidos(workspaceId))) {
+      enviadosDeBloqueo = await revisarBloqueo(workspaceId, ahora, vista, estadoDeAvisos ?? (await leerEstadoDeAvisos(workspaceId)));
+    }
+  } catch (error) {
+    console.warn("[avisos-al-dueno] falló la revisión del bloqueo", error instanceof Error ? error.message : String(error));
+  }
   const resultado = await revisarAvisosDelNegocio(workspaceId, ahora);
-  return { enviados: resultado.enviados + enviadosDeMeta + enviadosDeParadas };
+  return { enviados: resultado.enviados + enviadosDeMeta + enviadosDeParadas + enviadosDeBloqueo };
 }
 
 /** Tres líneas del aviso de parada: que `aTresLineas` no recorte el link (el máximo es 3 o más). */
@@ -1032,14 +1061,44 @@ export async function revisarParadas(workspaceId: string, ahora: Date, situacion
   return salieron;
 }
 
+/**
+ * Aviso de bloqueo (28-nov-2026): el Coordinador lleva más de 1 hora quieto (en línea, nada en marcha, nada que tomar) porque lo
+ * que queda espera a tarjetas en ERROR. Avisa UNA vez por la tarjeta que traba (si cambia, vuelve a avisar), siempre al dueño por
+ * la línea Admin y también de noche, como el aviso de parada. La marca solo se guarda si el mensaje salió. Si deja de estar quieto,
+ * la regla se reinicia. Devuelve cuántos WhatsApp salieron (0 o 1). El interruptor general lo mira quien llama.
+ */
+export async function revisarBloqueo(workspaceId: string, ahora: Date, vista: Pick<VistaDelCoordinador, "enLinea" | "tareas" | "fila" | "trabaMas">, estado: EstadoDeAvisos): Promise<number> {
+  // Sin `trabaMas` (vista sin datos de bloqueo) no hay nada que avisar: la regla se reinicia.
+  const traba: QuienTraba | null = vista.trabaMas
+    ? { id: vista.trabaMas.tarjetaId, numero: vista.trabaMas.numero, titulo: vista.trabaMas.titulo, esperan: vista.trabaMas.esperan }
+    : null;
+  const quieto = estaQuietoPorError({ enLinea: vista.enLinea, enMarcha: vista.tareas?.length ?? 0, paraTomar: vista.fila?.siguientes?.length ?? 0, traba });
+  const anterior = estado.bloqueo ?? { ...ESTADO_DE_BLOQUEO_VACIO };
+  const { estado: nuevo, avisar } = avanzarBloqueo(anterior, { quieto, trabaId: traba?.id ?? null, ahora });
+  let salio = 0;
+  if (avisar && traba) {
+    const texto = textoDelAvisoDeBloqueo(traba);
+    const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DEL_AVISO_DE_PARADA);
+    if (envio.salio) {
+      nuevo.avisadoDe = traba.id;
+      salio = 1;
+    }
+    anotarEnHistorial(estado, { cuando: ahora.toISOString(), tipo: "bloqueo", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
+  }
+  const cambio = salio === 1 || avisar || nuevo.desde !== anterior.desde || nuevo.avisadoDe !== anterior.avisadoDe;
+  estado.bloqueo = nuevo;
+  if (cambio) await guardarEstadoDeAvisos(workspaceId, estado);
+  return salio;
+}
+
 export const CLAVE_ALERTA_META_TRABAJANDO = "meta:trabajando";
 
 /**
  * La meta de tareas trabajando en la vuelta de cada minuto: avanza y guarda el estado y, si decidirAvisoDeMeta dice que sí,
  * deja la alerta y (sin "solo urgentes") manda el WhatsApp al dueño. Devuelve cuántos WhatsApp salieron (0 o 1).
  */
-export async function revisarMetaTrabajando(workspaceId: string, ahora: Date): Promise<number> {
-  const [vista, anterior] = await Promise.all([vistaDelCoordinador(workspaceId, ahora), leerEstadoDeMeta(workspaceId)]);
+export async function revisarMetaTrabajando(workspaceId: string, ahora: Date, vistaArmada?: VistaDelCoordinador): Promise<number> {
+  const [vista, anterior] = await Promise.all([vistaArmada ?? vistaDelCoordinador(workspaceId, ahora), leerEstadoDeMeta(workspaceId)]);
   const estado = avanzarEstadoDeMeta(anterior, { trabajando: vista.trabajando, meta: vista.meta, ahora });
   // Volvió a la meta: la alerta abierta ya no aplica.
   if (anterior.bajoMetaDesde && !estado.bajoMetaDesde) await resolverAlertasPorClave(workspaceId, CLAVE_ALERTA_META_TRABAJANDO, ahora);
