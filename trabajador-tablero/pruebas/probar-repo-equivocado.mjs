@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { manejarFalla, procesar } from "../lib/bucle.mjs";
+import { TOPE_DE_REPO_EQUIVOCADO, manejarFalla, procesar } from "../lib/bucle.mjs";
 import { COMO_SE_RESOLVIO, QUE_FALLO, reglaPara } from "../lib/bitacora.mjs";
 import { archivosExistentesDelPlan } from "../lib/choques.mjs";
 import { completarConfig } from "../lib/config.mjs";
@@ -236,13 +236,14 @@ try {
     const salidaDos = await procesar({ crm: dos.crm, config, registro: registroFalso() }, repetida, "construir");
     assert.ok(!dos.que().includes("cambiar-repo"), dos.que().join(","));
     assert.notEqual(salidaDos.accion, "replanear");
-    // Con otras faltantes, sí se pide.
+    // 29-nov-2026: el tope bajó a 1 cambio de repo. Aunque las faltantes sean otras, con un cambio ya hecho no se pide otro.
+    assert.equal(TOPE_DE_REPO_EQUIVOCADO, 1);
     const distinta = tarjetaCon("cmyjn7ul5gr333333333333", planCon("src/lib/otro-que-no-existe.ts"), {
       ultimosIntentos: [{ categoria: "repo_equivocado", causa: `faltan: ${faltante}` }],
     });
     const tres = crmFalso();
     await procesar({ crm: tres.crm, config, registro: registroFalso() }, distinta, "construir");
-    assert.ok(tres.que().includes("cambiar-repo"));
+    assert.ok(!tres.que().includes("cambiar-repo"), "con 1 cambio de repo ya hecho no se pide otro");
   });
 
   // Parte 3 (27-nov-2026): el aviso del plan sobre el otro repo cambia la tarjeta de verdad.

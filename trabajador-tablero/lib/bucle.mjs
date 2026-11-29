@@ -655,7 +655,7 @@ async function esperarDependenciasAntesDeConstruir({ crm, config, registro }, ta
 }
 
 /** Cuántas veces seguidas se mira el repo por la tarjeta: con estos intentos "repo_equivocado" ya hechos, se sigue como hoy. */
-const TOPE_DE_REPO_EQUIVOCADO = 2;
+export const TOPE_DE_REPO_EQUIVOCADO = 1;
 
 /** Cuántos intentos "repo_equivocado" (cambios de repo) ya tiene la tarjeta. */
 const vecesConRepoEquivocado = (tarjeta) => (tarjeta.ultimosIntentos ?? []).filter((intento) => intento?.categoria === "repo_equivocado").length;
@@ -1016,7 +1016,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
 
   // 2a. No cambió nada (25-nov-2026, parte 3 de «las 4 fallas repetidas»): antes de reparar, ¿ya está en main? Si el commit está
   // (comprobado con git), la tarjeta pasa a HECHO con la nota "ya estaba hecho (commit X)" y el motivo; si no, decidir() la repara
-  // con la estrategia plan_nuevo (se vuelve a planear con el main de hoy).
+  // con lo que diga decidir(): «arreglo» (corregir solo el error) salvo que el plan estuviera mal (entonces plan_nuevo).
   if (diagnostico.categoria === "no_cambio_nada" && !error?.reversion) {
     const yaHecho = await yaEstaEnMain(contexto, tarjeta);
     if (yaHecho) {
@@ -1025,11 +1025,11 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
       return { ...cerrada, motivo, zonas: error?.zonas ?? [], categoria: diagnostico.categoria, accion: cerrada.yaHecha ? "ya_en_main" : "esperar", commit: yaHecho.commit, decidido };
     }
     // 27-nov-2026 («nunca construir en el repo equivocado»): desde la primera vez que no cambió nada, ¿el plan es de otro repo? Si
-    // sí, se cambia de repo (o se vuelve a planear) en vez de gastar la reparación plan_nuevo u opus.
+    // sí, se cambia de repo (o se vuelve a planear) en vez de gastar otra reparación.
     const porRepo = await cambiarDeRepoSiHaceFalta({ crm, config, registro }, tarjeta, { origen: "no_cambio_nada", etapa: hacer });
     if (porRepo) return { ...porRepo, motivo, zonas: error?.zonas ?? [] };
     // 29-nov-2026: si el plan no basta, se mira la tarjeta misma (título y detalle): si nombra archivos del otro repo, se cambia el
-    // repo en vez de repetir el intento. Si nada aplica, decidir() elige plan_nuevo (nunca el mismo reintento).
+    // repo en vez de repetir el intento. Si nada aplica, manda decidir(): da «arreglo» salvo que el plan estuviera mal.
     const correcto = await repoCorrecto(contexto, tarjeta);
     if (correcto?.repo && correcto.repo !== tarjeta.repo) {
       const causaDeRepo = enUnaLinea(`${correcto.motivo}`);
@@ -1178,7 +1178,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
     registro.info(`CAUSA: ${intento.causa} | QUÉ CAMBIA: ${queCambia}`);
     // 25-nov-2026 (parte 4): las pruebas que fallaron. El intento siguiente recibe la ruta del log completo y sus últimas 30
     // líneas (antes solo veía la primera línea que falló, en la causa).
-    const errorParaElSiguiente = diagnostico.categoria === "fallan_pruebas" ? conElLogCompleto(intento.error, rutaLog, textoGuardado) : intento.error;
+    const errorParaElSiguiente = rutaLog && textoGuardado ? conElLogCompleto(intento.error, rutaLog, textoGuardado) : intento.error;
     try {
       const respuesta = await crm.reparar(tarjeta.id, { ...intento, causa, error: errorParaElSiguiente, estrategia: decision.estrategia, porQue: resultado.porQue });
       registro.info(`a reparar: la tarjeta vuelve a la fila${respuesta?.reparaciones ? ` (reparación ${respuesta.reparaciones} de ${tarjeta.topeReparaciones})` : ""}`);

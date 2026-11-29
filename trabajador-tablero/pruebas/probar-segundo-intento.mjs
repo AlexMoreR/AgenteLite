@@ -3,6 +3,7 @@
 // a mano, sin CRM, sin red y sin Claude.
 //   node trabajador-tablero/pruebas/probar-segundo-intento.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
+import { TOPE_DE_REPO_EQUIVOCADO, conElLogCompleto } from "../lib/bucle.mjs";
 import { decidir as decidirConTope, diagnosticar, elPlanEstabaMal, resumenDeEscalada, TOPE_DE_INTENTOS_REALES } from "../lib/diagnostico.mjs";
 
 let pruebas = 0;
@@ -87,6 +88,22 @@ await prueba("(d) la misma causa que el intento anterior escala con mismaCausa y
   const lineas = resumen.split("\n");
   assert.equal(lineas.length, 3, resumen);
   assert.match(lineas[0], /\?$/);
+});
+
+await prueba("(e) conElLogCompleto con un error de build lleva la ruta del log y sus últimas 30 líneas", () => {
+  const log = Array.from({ length: 50 }, (_, i) => `línea ${i + 1} del log`).join("\n");
+  const error = "src/a.ts(12,3): error TS2322: Type 'string' is not assignable to type 'number'.";
+  const ruta = "/aizen/intentos/abc/salida-build.log";
+  const texto = conElLogCompleto(error, ruta, log);
+  assert.match(texto, /Log completo del intento anterior \(en aizen1\): \/aizen\/intentos\/abc\/salida-build\.log/);
+  assert.match(texto, /Últimas 30 líneas del log:/);
+  assert.ok(texto.includes("línea 50 del log") && texto.includes("línea 21 del log"), "las últimas 30");
+  assert.ok(!texto.includes("línea 20 del log"), "y no más de 30");
+  assert.ok(texto.includes(error), "y el error de siempre");
+});
+
+await prueba("(f) TOPE_DE_REPO_EQUIVOCADO es 1: con un cambio de repo ya hecho no se pide otro", () => {
+  assert.equal(TOPE_DE_REPO_EQUIVOCADO, 1);
 });
 
 console.log(`\n${pruebas} pruebas OK`);
