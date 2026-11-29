@@ -222,12 +222,15 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       if (partida) return { ok: true, estado: "EN_CURSO", partes: partida };
     }
     // Medir ANTES de planear (26-oct-2026): dependencias sin terminar y tarjetas muy grandes no abren la sesión de plan.
+    let avisoDeRepetida = null;
     if (hacer === "planear" && conReparaciones) {
       // Tarjetas repetidas (27-nov-2026): antes de medir, se mira si otra igual ya la hizo o si es repetida de otra pendiente.
       // Si cierra la tarjeta no se abre ninguna sesión de plan. Cualquier error deja planear como siempre.
       try {
         const repetida = await revisarRepetidas({ crm, config, registro, repo: config.repos?.[tarjeta.repo] }, tarjeta);
         if (repetida?.cerrada) return { ok: true, estado: null, repetida: true };
+        // Posible o casi igual (29-nov-2026): nunca ERROR ni cierre. Se planea y el resultado se escribe al comienzo del plan (abajo).
+        if (repetida?.aviso || repetida?.preguntar) avisoDeRepetida = { aviso: repetida.aviso, preguntar: repetida.preguntar };
         if (repetida?.esperar) {
           // Misma flecha que usa medirAntesDePlanear; no se usa esperarPorDependencia (puede buscar en git y dejar la tarjeta en ERROR).
           const respuesta = await crm.depender(tarjeta.id, { referencias: [repetida.esperar], etapa: "planear" });
@@ -265,6 +268,16 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     if (hacer === "planear" && salida.otroRepo) {
       const porRepo = await cambiarDeRepoPorElPlan({ crm, config, registro }, tarjeta, { ...salida.otroRepo, origen: "plan", etapa: hacer });
       if (porRepo) return porRepo;
+    }
+    // Repetida dudosa (29-nov-2026): con aviso, el plan empieza con esa línea; con pregunta, queda en "Plan listo" esperando el sí
+    // con el aviso "necesita" de siempre (UN aviso). Si la sesión ya pidió algo con NECESITO, ese plan manda y no se toca.
+    if (hacer === "planear" && avisoDeRepetida && typeof salida.plan === "string" && !salida.necesita) {
+      if (avisoDeRepetida.preguntar) {
+        salida.plan = `APROBAR PLAN: ESPERA TU SÍ — el agente necesita decisión: ${avisoDeRepetida.preguntar}\n\n${salida.plan}`;
+        salida.necesita = { tipo: "decisión", detalle: avisoDeRepetida.preguntar };
+      } else if (avisoDeRepetida.aviso) {
+        salida.plan = `${avisoDeRepetida.aviso}\n\n${salida.plan}`;
+      }
     }
     let respuesta;
     if (hacer === "planear") respuesta = await crm.plan(tarjeta.id, salida.plan);

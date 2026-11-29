@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `tarjetas-repetidas`: el detector de repetidas del Coordinador ya no pone ERROR ni cierra tarjetas como FALLIDO. Si una tarjeta «posible repetida» se parece a otra, deja «Aviso: se parece a T-X (…); se siguió planeando.» al comienzo del plan y sigue; solo pregunta al dueño (plan en «Plan listo» con un aviso «necesita») cuando es casi igual a otra pendiente más vieja; ignora las partes de un mismo grupo («— parte N de M»). Las tarjetas que hoy están en ERROR por posible repetida se sueltan a mano con Reintentar.
