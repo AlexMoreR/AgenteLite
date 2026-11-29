@@ -82,9 +82,8 @@
   },
   "repetidas": {
     "igualPalabras": 0.8,
-    "igualConArchivo": 0.5,
-    "posibleSinArchivo": 0.5,
-    "posibleConArchivo": 0.3,
+    "posibleSinArchivo": 0.6,
+    "posibleConArchivo": 0.5,
     "dias": 30
   },
   "candadoDeBuild": {

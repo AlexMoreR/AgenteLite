@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { procesar } from "../lib/bucle.mjs";
 import { REPETIDAS_POR_DEFECTO, completarConfig } from "../lib/config.mjs";
 import { cargar } from "../../scripts/supervisor-cargar.mjs";
-import { compararTarjetas, decidirRepetida, normalizarTitulo, revisarRepetidas } from "../lib/repetidas.mjs";
+import { compararTarjetas, decidirRepetida, mismoGrupo, normalizarTitulo, revisarRepetidas } from "../lib/repetidas.mjs";
 import { decidirRecogida } from "../lib/recoger-errores.mjs";
 
 let pruebas = 0;
@@ -61,21 +61,53 @@ try {
   await prueba("compararTarjetas separa igual, posible y distinta", () => {
     const base = { titulo: "Coordinador: detectar tarjetas repetidas antes de planear", detalle: "", plan: "" };
     assert.equal(compararTarjetas(base, { titulo: "T-5 Coordinador: Detectar tarjetas repetidas antes de planear (parte 2 de 3)" }).nivel, "igual");
-    assert.equal(compararTarjetas(base, { titulo: "Detectar tarjetas repetidas antes de planear en el Coordinador" }).nivel, "igual");
+    // Sin los mismos archivos, ni 80 % del título basta para "igual": queda en "posible".
+    assert.equal(compararTarjetas(base, { titulo: "Detectar tarjetas repetidas antes de planear en el Coordinador" }).nivel, "posible");
+    const mismosArchivos = compararTarjetas(
+      { ...base, detalle: "Tocar trabajador-tablero/lib/repetidas.mjs" },
+      { titulo: "Detectar tarjetas repetidas antes de planear en el Coordinador", plan: "## 5. Archivos\n- trabajador-tablero/lib/repetidas.mjs" },
+    );
+    assert.equal(mismosArchivos.nivel, "igual", mismosArchivos.porque);
     const posible = compararTarjetas({ titulo: "Detectar tarjetas repetidas en el tablero" }, { titulo: "Detectar tarjetas repetidas antes de planear" });
     assert.equal(posible.nivel, "posible", posible.porque);
     assert.equal(compararTarjetas(base, { titulo: "Ajustar el color del botón de WhatsApp" }).nivel, "distinta");
-    // 50 % con un archivo en común: igual; con 30 % y archivo: posible.
+    // 75 % con un archivo en común (pero no los mismos archivos): posible; con 25 % y archivo: distinta.
     const conArchivo = compararTarjetas(
       { titulo: "Mejorar lista de clientes nuevos hoy", detalle: "Tocar src/app/cliente/clientes/page.tsx" },
       { titulo: "Mejorar lista de clientes", detalle: "", plan: "## 5. Archivos\n- src/app/cliente/clientes/page.tsx" },
     );
-    assert.equal(conArchivo.nivel, "igual", conArchivo.porque);
+    assert.equal(conArchivo.nivel, "posible", conArchivo.porque);
     const treinta = compararTarjetas(
       { titulo: "Pantalla de pagos pendientes semanales", detalle: "src/app/cliente/pagos/page.tsx" },
       { titulo: "Pantalla de reportes mensuales detallados", detalle: "src/app/cliente/pagos/page.tsx" },
     );
-    assert.notEqual(treinta.nivel, "igual");
+    assert.equal(treinta.nivel, "distinta");
+  });
+
+  await prueba("T-1081 contra T-1078 (los dos nombran trabajador.ts) no se marca", () => {
+    const t1081 = { titulo: "Reintentar al recoger errores viejos del tablero", detalle: "Cambiar src/features/tableros-inteligentes/services/trabajador.ts" };
+    const t1078 = { titulo: "Subir el aviso de límite de uso de Claude", detalle: "Tocar src/features/tableros-inteligentes/services/trabajador.ts" };
+    const r = compararTarjetas(t1081, t1078);
+    assert.equal(r.nivel, "distinta", r.porque);
+  });
+
+  await prueba("sin grupo, 38 % del título más un archivo en común da distinta", () => {
+    const a = { titulo: "Pantalla clientes filtros fechas ordenar etiquetas exportar reporte", detalle: "src/app/cliente/clientes/page.tsx" };
+    const b = { titulo: "Pantalla clientes filtros cobros pagos devoluciones envios mensajes", detalle: "src/app/cliente/clientes/page.tsx" };
+    const r = compararTarjetas(a, b);
+    assert.equal(r.nivel, "distinta", r.porque);
+    assert.equal(r.porque, "no se parecen");
+  });
+
+  await prueba("mismoGrupo: hijas y primas del mismo grupo se ignoran", async () => {
+    const h1 = { id: "h1", numero: 61, titulo: "Coordinador: detectar tarjetas repetidas — parte 1 de 2", estado: "APROBADO" };
+    const h2 = { id: "h2", numero: 62, titulo: "Coordinador: detectar tarjetas repetidas — parte 2 de 2", estado: "APROBADO" };
+    assert.equal(mismoGrupo(h1, h2), true);
+    assert.equal(mismoGrupo("Parte 1 de 3: Revisión nocturna", "Parte 3 de 3: Revisión nocturna"), true);
+    assert.equal(mismoGrupo(h1, { titulo: "Coordinador: detectar tarjetas repetidas" }), false, "sin marca de grupo no es del grupo");
+    assert.equal(mismoGrupo(h1, { titulo: "Otra cosa — parte 1 de 2" }), false);
+    const decision = await decidirRepetida({ tarjeta: h1, parecidas: [h2], repo, config });
+    assert.equal(decision.accion, "seguir");
   });
 
   const mia = { id: "mia", numero: 50, titulo: "Detectar tarjetas repetidas antes de planear", detalle: "", plan: null, estado: "PLANEANDO" };
@@ -89,34 +121,39 @@ try {
     assert.equal(mala.accion, "seguir", "un commit fuera de main no cuenta");
   });
 
-  await prueba("decidirRepetida: repetida de la más vieja; si la otra es la nueva, seguir", async () => {
+  await prueba("decidirRepetida: casi igual a una pendiente más vieja pregunta; si la otra es la nueva, seguir", async () => {
     const vieja = await decidirRepetida({ tarjeta: mia, parecidas: [otra()], repo, config });
-    assert.equal(vieja.accion, "repetida");
-    assert.equal(vieja.linea, "Repetida de T-40");
-    assert.equal(vieja.detalleParaLaOtra, "");
+    assert.equal(vieja.accion, "preguntar");
+    assert.equal(vieja.linea, "¿T-50 repite a T-40?");
     const nueva = await decidirRepetida({ tarjeta: mia, parecidas: [otra({ numero: 60 })], repo, config });
     assert.equal(nueva.accion, "seguir");
   });
 
-  await prueba("decidirRepetida: esperar, posible y parejas ya revisadas", async () => {
+  await prueba("decidirRepetida: esperar, aviso y parejas ya revisadas", async () => {
     for (const estado of ["EN_CURSO", "SUBIENDO"]) {
       assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra({ estado })], repo, config })).accion, "esperar", estado);
     }
     const conFalla = await decidirRepetida({ tarjeta: mia, parecidas: [otra({ estado: "ERROR" })], repo, config });
-    assert.equal(conFalla.accion, "posible");
-    assert.match(conFalla.linea, /^Posible repetida de T-40: /);
+    assert.equal(conFalla.accion, "aviso", "la otra en ERROR solo deja aviso");
+    assert.match(conFalla.linea, /^Aviso: se parece a T-40 \(.+\); se siguió planeando\.$/);
     const parecida = await decidirRepetida({ tarjeta: { ...mia, titulo: "Detectar tarjetas repetidas en el tablero" }, parecidas: [otra()], repo, config });
-    assert.equal(parecida.accion, "posible");
+    assert.equal(parecida.accion, "aviso");
     const revisada = await decidirRepetida({ tarjeta: { ...mia, resultado: { repetidasRevisadas: [40] } }, parecidas: [otra()], repo, config });
     assert.equal(revisada.accion, "seguir");
   });
 
-  await prueba("decidirRepetida: estado raro o sin número nunca cierra; un git roto no tumba a las demás", async () => {
-    assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra({ estado: "IDEA" })], repo, config })).accion, "posible");
-    assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra({ numero: undefined })], repo, config })).accion, "posible");
+  await prueba("decidirRepetida: yaMarcada o el aviso ya en el plan dan seguir", async () => {
+    assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra()], repo, config, yaMarcada: true })).accion, "seguir");
+    const conAviso = { ...mia, plan: "Aviso: se parece a T-40 (el título es el mismo); se siguió planeando.\n\n## 1. Qué" };
+    assert.equal((await decidirRepetida({ tarjeta: conAviso, parecidas: [otra()], repo, config })).accion, "seguir");
+  });
+
+  await prueba("decidirRepetida: estado raro o sin número solo avisa; un git roto no tumba a las demás", async () => {
+    assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra({ estado: "IDEA" })], repo, config })).accion, "aviso");
+    assert.equal((await decidirRepetida({ tarjeta: mia, parecidas: [otra({ numero: undefined })], repo, config })).accion, "aviso");
     const roto = { ruta: path.join(T, "no-existe"), remoto: "origin", ramaBase: "main" };
     const varias = await decidirRepetida({ tarjeta: mia, parecidas: [otra({ id: "h", estado: "HECHO", commit: enMain }), otra({ id: "p", estado: "ERROR" })], repo: roto, config });
-    assert.equal(varias.accion, "posible", "con git roto el HECHO no cuenta, pero la otra sí se evalúa");
+    assert.equal(varias.accion, "aviso", "con git roto el HECHO no cuenta, pero la otra sí se evalúa");
   });
 
   /** Un CRM falso: guarda las llamadas; `parecidas` es lo que contesta (o lanza si es un Error). */
@@ -132,29 +169,33 @@ try {
         },
         yaHecha: async (id, datos) => (llamadas.push(["yaHecha", id, datos]), { ok: true }),
         repetida: async (id, datos) => (llamadas.push(["repetida", id, datos]), { ok: true }),
+        error: async (id, datos) => (llamadas.push(["error", id, datos]), { ok: true }),
+        aviso: async (texto, tipo, id) => (llamadas.push(["aviso", texto, tipo, id]), { ok: true }),
       },
     };
   };
   const avisos = [];
   const registro = { info: () => {}, aviso: (m) => avisos.push(m), error: () => {} };
 
-  await prueba("revisarRepetidas llama a yaHecha con repetidaDe y a repetida con su tipo", async () => {
+  await prueba("revisarRepetidas solo cierra con yaHecha; lo demás devuelve aviso o pregunta sin tocar el CRM", async () => {
     const hecha = crmFalso({ tarjetas: [otra({ estado: "HECHO", commit: enMain })], repetidasRevisadas: [] });
     assert.deepEqual(await revisarRepetidas({ crm: hecha.crm, config, registro, repo }, mia), { cerrada: true });
     assert.equal(hecha.llamadas[1][0], "yaHecha");
     assert.equal(hecha.llamadas[1][2].repetidaDe, "otra");
     assert.equal(hecha.llamadas[1][2].commit, enMain);
 
-    const repetida = crmFalso({ tarjetas: [otra()], repetidasRevisadas: [] });
-    assert.deepEqual(await revisarRepetidas({ crm: repetida.crm, config, registro, repo }, mia), { cerrada: true });
-    assert.equal(repetida.llamadas[1][0], "repetida");
-    assert.equal(repetida.llamadas[1][2].tipo, "repetida");
-    assert.equal(repetida.llamadas[1][2].otraId, "otra");
-    assert.equal(repetida.llamadas[1][2].linea, "Repetida de T-40");
+    const casiIgual = crmFalso({ tarjetas: [otra()], repetidasRevisadas: [] });
+    assert.deepEqual(await revisarRepetidas({ crm: casiIgual.crm, config, registro, repo }, mia), { cerrada: false, preguntar: "¿T-50 repite a T-40?" });
+    assert.equal(casiIgual.llamadas.length, 1, "preguntar no cambia nada en el CRM");
 
     const posible = crmFalso({ tarjetas: [otra({ estado: "FALLIDO" })], repetidasRevisadas: [] });
-    assert.deepEqual(await revisarRepetidas({ crm: posible.crm, config, registro, repo }, mia), { cerrada: true });
-    assert.equal(posible.llamadas[1][2].tipo, "posible");
+    const r = await revisarRepetidas({ crm: posible.crm, config, registro, repo }, mia);
+    assert.equal(r.cerrada, false);
+    assert.match(r.aviso, /^Aviso: se parece a T-40 \(/);
+    assert.equal(posible.llamadas.length, 1);
+
+    const marcada = crmFalso({ tarjetas: [otra()], repetidasRevisadas: [], yaMarcada: true });
+    assert.deepEqual(await revisarRepetidas({ crm: marcada.crm, config, registro, repo }, mia), { cerrada: false });
 
     const espera = crmFalso({ tarjetas: [otra({ estado: "EN_CURSO" })], repetidasRevisadas: [] });
     assert.deepEqual(await revisarRepetidas({ crm: espera.crm, config, registro, repo }, mia), { cerrada: false, esperar: "otra" });
@@ -225,33 +266,57 @@ try {
     assert.ok(!nombresDe(llamadas).includes("repetida"));
   });
 
-  await prueba("de punta a punta: dos pendientes -> la nueva se cierra repetida; la vieja se planea sin llamar a repetida", async () => {
+  const sinCierres = (llamadas) => {
+    assert.ok(!nombresDe(llamadas).includes("error"), "ningún camino llama a crm.error");
+    assert.ok(!llamadas.some(([que, , datos]) => que === "repetida" && datos?.tipo === "posible"), "ningún camino llama a crm.repetida con tipo posible");
+    assert.ok(!nombresDe(llamadas).includes("repetida"), "ya no se cierra ninguna como repetida");
+  };
+
+  await prueba("de punta a punta: dos casi iguales pendientes -> el plan pide el sí con UN aviso necesita; la vieja se planea normal", async () => {
     const nueva = crmDePlanear({ tarjetas: [otra()], repetidasRevisadas: [] });
     const salida = await planear(nueva.crm, miTarjeta);
-    assert.equal(salida.repetida, true);
-    const cierres = nueva.llamadas.filter(([que]) => que === "repetida");
-    assert.equal(cierres.length, 1);
-    assert.equal(cierres[0][2].tipo, "repetida");
-    assert.equal(cierres[0][2].otraId, "otra");
-    assert.ok(cierres[0][2].linea.includes("Repetida de T-40"), cierres[0][2].linea);
-    assert.equal(llamadasAClaude().length, 0);
+    assert.ok(!salida.repetida, "no se cierra");
+    const planes = nueva.llamadas.filter(([que]) => que === "plan");
+    assert.equal(planes.length, 1);
+    assert.ok(planes[0][2].startsWith("APROBAR PLAN: ESPERA TU SÍ — el agente necesita decisión: ¿T-50 repite a T-40?"), planes[0][2].slice(0, 120));
+    const avisosNecesita = nueva.llamadas.filter(([que, , tipo]) => que === "aviso" && tipo === "necesita");
+    assert.equal(avisosNecesita.length, 1, JSON.stringify(nombresDe(nueva.llamadas)));
+    assert.equal(avisosNecesita[0][3], "mia");
+    assert.ok(llamadasAClaude().length > 0, "se planeó con el Claude falso");
+    sinCierres(nueva.llamadas);
 
-    // Al planear la vieja (T-40), la nueva (T-50) es la más reciente: sigue y se planea.
+    // Al planear la vieja (T-40), la nueva (T-50) es la más reciente: sigue y se planea, sin pregunta ni aviso.
     const vieja = crmDePlanear({ tarjetas: [{ ...mia, id: "mia" }].map((t) => ({ ...t, estado: "APROBADO", commit: null })), repetidasRevisadas: [] });
     await planear(vieja.crm, { ...miTarjeta, id: "otra", numero: 40, estado: "PLANEANDO" });
-    assert.ok(!nombresDe(vieja.llamadas).includes("repetida"));
-    assert.ok(llamadasAClaude().length > 0, "la vieja sí llama al Claude falso");
+    assert.ok(!vieja.llamadas.some(([que, , tipo]) => que === "aviso" && tipo === "necesita"));
+    assert.ok(!vieja.llamadas.find(([que]) => que === "plan")[2].startsWith("APROBAR PLAN"));
+    sinCierres(vieja.llamadas);
   });
 
-  await prueba("de punta a punta: parecido dudoso -> una llamada repetida con tipo posible", async () => {
-    const { crm, llamadas } = crmDePlanear({ tarjetas: [otra({ estado: "FALLIDO" })], repetidasRevisadas: [] });
-    const salida = await planear(crm, miTarjeta);
-    assert.equal(salida.repetida, true);
-    const cierres = llamadas.filter(([que]) => que === "repetida");
-    assert.equal(cierres.length, 1);
-    assert.equal(cierres[0][2].tipo, "posible");
-    assert.ok(cierres[0][2].linea.includes("Posible repetida de T-40"), cierres[0][2].linea);
-    assert.equal(llamadasAClaude().length, 0);
+  await prueba("de punta a punta: una posible -> el plan empieza con «Aviso: se parece a T-» y no sale ningún aviso", async () => {
+    for (const parecida of [otra({ estado: "FALLIDO" }), otra({ estado: "ERROR" }), otra({ titulo: "Detectar tarjetas repetidas en el tablero" })]) {
+      const { crm, llamadas } = crmDePlanear({ tarjetas: [parecida], repetidasRevisadas: [] });
+      const salida = await planear(crm, parecida.titulo === mia.titulo ? miTarjeta : { ...miTarjeta, titulo: "Detectar tarjetas repetidas antes de planear" });
+      assert.ok(!salida.repetida);
+      const plan = llamadas.find(([que]) => que === "plan")[2];
+      assert.ok(plan.startsWith("Aviso: se parece a T-40 ("), plan.slice(0, 120));
+      assert.ok(!llamadas.some(([que]) => que === "aviso"), "sin WhatsApp");
+      assert.ok(llamadasAClaude().length > 0);
+      sinCierres(llamadas);
+    }
+  });
+
+  await prueba("de punta a punta: con yaMarcada o el aviso ya en el plan, se planea sin avisar ni preguntar", async () => {
+    const marcada = crmDePlanear({ tarjetas: [otra()], repetidasRevisadas: [], yaMarcada: true });
+    await planear(marcada.crm, miTarjeta);
+    const plan = marcada.llamadas.find(([que]) => que === "plan")[2];
+    assert.ok(!plan.startsWith("APROBAR PLAN: ESPERA") && !plan.startsWith("Aviso: se parece"));
+    assert.ok(!marcada.llamadas.some(([que]) => que === "aviso"));
+    sinCierres(marcada.llamadas);
+    const conAviso = crmDePlanear({ tarjetas: [otra()], repetidasRevisadas: [] });
+    await planear(conAviso.crm, { ...miTarjeta, plan: "Aviso: se parece a T-40 (x); se siguió planeando.\n\nplan" });
+    assert.ok(!conAviso.llamadas.some(([que]) => que === "aviso"));
+    sinCierres(conAviso.llamadas);
   });
 
   await prueba("de punta a punta: si parecidas lanza un error, la tarjeta se planea igual", async () => {
