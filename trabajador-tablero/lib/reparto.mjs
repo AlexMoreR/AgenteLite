@@ -54,7 +54,7 @@ export function ordenarCandidatas(candidatas) {
 }
 
 /** Lo que viene por defecto en config.partir. */
-export const PARTIR_ANTES_POR_DEFECTO = { archivosAntes: 25, archivosConMigracion: 15 };
+export const PARTIR_ANTES_POR_DEFECTO = { archivosAntes: 8, archivosConMigracion: 15 };
 
 const tocaPantalla = (archivo) => /^(?:src\/)?(?:app\/(?!api\/)|components\/|features\/[^/]+\/components\/)/.test(archivo) || /\.tsx$/.test(archivo);
 

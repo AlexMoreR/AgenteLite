@@ -66,7 +66,7 @@ import {
 import { esLimiteDeCodex, nombreDelMotor } from "./motores.mjs";
 import { abreSesionNueva, esOrquestador, esperarResultado, lanzarSesionDeLaNube, nombreDelProyecto, sesionFijaDe } from "./nube.mjs";
 import { archivosDelPlan, archivosExistentesDelPlan, noChoca } from "./choques.mjs";
-import { repoCorrecto } from "./repo-correcto.mjs";
+import { archivosDelRepo, estaEn, repoCorrecto } from "./repo-correcto.mjs";
 import { vigilarSesion } from "./atasco.mjs";
 import { cerrarProcesosEn, comoTexto, correr, detalleDeFalla, lineasQueFallaron, ultimasLineas } from "./procesos.mjs";
 import { esperarRecursos, faltanRecursos, medirUnaVez } from "./recursos.mjs";
@@ -368,12 +368,6 @@ export const OTRO_REPO = { gestion: "aizencrm", aizencrm: "gestion" };
 /** Tope de rutas que se miran con git (un plan normal nombra menos de 30). */
 const MAX_RUTAS_POR_REVISAR = 80;
 
-/** ¿La ruta existe en la rama base del repo? `git cat-file -e <remoto>/<rama>:<ruta>` (archivo o carpeta). */
-async function existeEnLaBase(repo, ruta) {
-  const respuesta = await git(repo.ruta, ["cat-file", "-e", `${repo.remoto}/${repo.ramaBase}:${ruta}`], { permitirFallo: true, timeoutMs: 30_000 });
-  return respuesta.codigo === 0;
-}
-
 /**
  * NUNCA CONSTRUIR EN EL REPO EQUIVOCADO (27-nov-2026): ¿los archivos que el plan da por existentes (los de la parte 5 sin "(nuevo)")
  * están en la rama base del repo de la tarjeta? Los que faltan se buscan en el otro repo configurado (gestion ↔ aizencrm).
@@ -395,21 +389,17 @@ export async function revisarArchivosDelRepo({ tarjeta, plan, config, registro =
     const otro = claveDelOtro ? config.repos?.[claveDelOtro] : null;
     if (!otro || !fs.existsSync(otro.ruta)) return nada;
     const repo = configDelRepo({ config }, tarjeta);
-    // El main de hoy: un archivo que una dependencia acaba de subir no tiene que contar como faltante.
-    await git(repo.ruta, ["fetch", repo.remoto], { permitirFallo: true, timeoutMs: 2 * 60_000 });
-    const faltan = [];
-    for (const ruta of rutas) if (!(await existeEnLaBase(repo, ruta))) faltan.push(ruta);
+    // 29-nov-2026: se compara con el listado de git ls-tree (repo-correcto.mjs), por nombre o por final de ruta: un nombre suelto
+    // (quote-wizard-modal.tsx) o una ruta incompleta del plan que sí existe ya no se da por faltante. Siempre se miran los dos repos.
+    const archivosPropios = await archivosDelRepo(repo);
+    if (!archivosPropios) return nada;
+    const faltan = rutas.filter((ruta) => !estaEn(archivosPropios, ruta));
     if (!faltan.length) return nada;
-    await git(otro.ruta, ["fetch", otro.remoto], { permitirFallo: true, timeoutMs: 2 * 60_000 });
-    let todos = true;
-    for (const ruta of faltan) {
-      if (!(await existeEnLaBase(otro, ruta))) {
-        todos = false;
-        break;
-      }
-    }
-    if (todos) return { faltan, repoCorrecto: claveDelOtro, accion: "cambiar_repo" };
-    return { faltan, repoCorrecto: null, accion: "replanear" };
+    const archivosDelOtro = await archivosDelRepo(otro);
+    if (!archivosDelOtro) return nada;
+    const enNingunoDeLosDos = faltan.filter((ruta) => !estaEn(archivosDelOtro, ruta));
+    if (!enNingunoDeLosDos.length) return { faltan, repoCorrecto: claveDelOtro, accion: "cambiar_repo" };
+    return { faltan: enNingunoDeLosDos, repoCorrecto: null, accion: "replanear" };
   } catch (error) {
     registro?.aviso?.(`no se pudo mirar si los archivos del plan están en el repo (${String(error?.message ?? error).split("\n")[0]}): se sigue como siempre`);
     return nada;
@@ -1361,11 +1351,15 @@ async function construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, r
   }
 }
 
+/** Regla que se agrega a la consulta que parte cuando la tarea toca plata y manda mensajes a clientes (caso T-1064, 29-nov-2026). */
+export const REGLA_PLATA_Y_MENSAJES =
+  "- Esta tarea toca plata y manda mensajes a clientes: cada parte es de UN solo tema y van en este orden: 1) la lógica del servidor (cálculos y datos), sin pantalla; 2) la pantalla; 3) el envío del mensaje o el documento al cliente.";
+
 /**
  * La sesión de PARTIR (24-oct-2026): una tarea que se pasó del tiempo (o es muy grande) se divide en 2 a 4
  * partes pequeñas, en orden. Solo lee; contesta SOLO con un JSON { "partes": [{ "titulo", "detalle" }] }.
  */
-export function promptDePartir(tarjeta, repo, { causa, error, motor = "claude" } = {}) {
+export function promptDePartir(tarjeta, repo, { causa, error, motor = "claude", orden = null } = {}) {
   return [
     `Eres el Coordinador del Tablero IA de Magilus. Tienes que DIVIDIR en partes pequeñas esta tarea del repositorio "${repo.clave}", porque no se pudo hacer de una sola vez. ${
       motor === "codex" ? "Estás en modo de solo lectura" : "Estás en modo plan"
@@ -1381,8 +1375,11 @@ export function promptDePartir(tarjeta, repo, { causa, error, motor = "claude" }
       "- Cada parte es PEQUEÑA (ideal: menos de 6 archivos), tiene sentido por sí sola y deja el proyecto compilando y con las pruebas pasando.",
       "- Todas juntas cubren TODO el plan, sin repetir trabajo ni dejar huecos. No hagas partes que solo sean pruebas o solo documentación.",
       "- `titulo`: corto, qué logra esa parte. `detalle`: qué hay que hacer EXACTO en esa parte (archivos con su ruta desde la raíz, qué cambia, cómo se prueba), escrito para quien no vio el resto.",
+      orden === "plata_y_mensajes" ? REGLA_PLATA_Y_MENSAJES : null,
       REGLAS_DE_ZONAS,
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     'Contesta SOLO con un JSON válido, sin texto antes ni después: {"partes":[{"titulo":"...","detalle":"..."},{"titulo":"...","detalle":"..."}]}',
   ]
     .filter(Boolean)
@@ -3094,7 +3091,7 @@ export async function revisarDeNuevo(contexto, tarjeta) {
  * PARTIR (24-oct-2026): una sesión de SOLO LECTURA (worktree desde origin/main, modo plan / sandbox read-only)
  * divide la tarea en 2 a 4 partes pequeñas, en orden. Devuelve [{ titulo, detalle }]; el bucle llama /partir.
  */
-export async function partirTarea(contexto, tarjeta, { causa = "", error = "" } = {}) {
+export async function partirTarea(contexto, tarjeta, { causa = "", error = "", orden = null } = {}) {
   const repo = configDelRepo(contexto, tarjeta);
   const reloj = relojDeEtapa(Math.min(contexto.config.tiempos.planMinutos, 15), "dividir la tarea");
   const carpeta = carpetaDe(contexto, tarjeta, "partir");
@@ -3103,7 +3100,7 @@ export async function partirTarea(contexto, tarjeta, { causa = "", error = "" } 
     await crearWorktree(repo, carpeta, `${repo.remoto}/${repo.ramaBase}`, null);
     const motor = motorDelPaso(contexto, "planear");
     const modelo = motor === "claude" ? modeloDelPaso(contexto.config, "planear", { ...tarjeta, intentos: 2 }) : null;
-    const texto = await correrMotor(contexto, motor, "planear", promptDePartir(tarjeta, repo, { causa, error, motor }), {
+    const texto = await correrMotor(contexto, motor, "planear", promptDePartir(tarjeta, repo, { causa, error, motor, orden }), {
       cwd: carpeta,
       timeoutMs: reloj.resta(),
       que: "dividir la tarea",

@@ -55,6 +55,7 @@ const ARCHIVO_DE_GESTION = "src/modules/marketplace/presentation/marketplace-acc
 const REPO_CRM = repoDePrueba("aizencrm", {
   "package.json": '{ "name": "aizencrm-de-prueba", "private": true }\n',
   "src/app/cliente/chats/page.tsx": "export default function Pagina() { return null; }\n",
+  "src/components/quotes/quote-wizard-modal.tsx": "export function QuoteWizardModal() { return null; }\n",
 });
 const REPO_GESTION = repoDePrueba("gestion", {
   "package.json": '{ "name": "gestion-de-prueba", "private": true }\n',
@@ -204,6 +205,44 @@ try {
     const conTope = crmFalso();
     await manejarFalla({ crm: conTope.crm, config, registro, contexto: { config, registro }, bitacora: [] }, otra, "construir", error);
     assert.deepEqual(conTope.que(), ["reparar"]);
+  });
+
+  await prueba("un nombre suelto o una ruta incompleta del plan que sí existe en el repo de la tarjeta -> accion ninguna", async () => {
+    const config = configDe(fs.mkdtempSync(path.join(T, "trabajo-suelto-")));
+    const suelto = tarjetaCon("cmyjn7ul5gs111111111111", planCon("quote-wizard-modal.tsx"));
+    assert.deepEqual(await revisarArchivosDelRepo({ tarjeta: suelto, plan: suelto.plan, config }), { faltan: [], repoCorrecto: null, accion: "ninguna" });
+    const incompleta = tarjetaCon("cmyjn7ul5gs222222222222", planCon("components/quotes/quote-wizard-modal.tsx"));
+    assert.equal((await revisarArchivosDelRepo({ tarjeta: incompleta, plan: incompleta.plan, config })).accion, "ninguna");
+    // Si además hay uno que no está en ninguno, solo ese queda como faltante.
+    const mixta = tarjetaCon("cmyjn7ul5gs333333333333", planCon("quote-wizard-modal.tsx", "src/lib/no-existe-en-ninguno.ts"));
+    const revision = await revisarArchivosDelRepo({ tarjeta: mixta, plan: mixta.plan, config });
+    assert.equal(revision.accion, "replanear");
+    assert.deepEqual(revision.faltan, ["src/lib/no-existe-en-ninguno.ts"]);
+  });
+
+  await prueba("un segundo re-plan con las mismas faltantes no se pide: sigue como hoy", async () => {
+    const config = configDe(fs.mkdtempSync(path.join(T, "trabajo-repetido-")));
+    const faltante = "src/lib/no-existe-en-ninguno.ts";
+    const primera = tarjetaCon("cmyjn7ul5gr111111111111", planCon(faltante));
+    const uno = crmFalso();
+    const salidaUno = await procesar({ crm: uno.crm, config, registro: registroFalso() }, primera, "construir");
+    assert.equal(salidaUno.accion, "replanear");
+    assert.deepEqual(uno.que(), ["cambiar-repo"]);
+    // Ya hay un intento repo_equivocado con las mismas rutas faltantes (aunque la causa se escriba distinto): no se pide otra vez.
+    const repetida = tarjetaCon("cmyjn7ul5gr222222222222", planCon(faltante), {
+      ultimosIntentos: [{ categoria: "repo_equivocado", causa: `El plan nombra archivos que no están en aizencrm ni en el otro repo: ${faltante}` }],
+    });
+    const dos = crmFalso();
+    const salidaDos = await procesar({ crm: dos.crm, config, registro: registroFalso() }, repetida, "construir");
+    assert.ok(!dos.que().includes("cambiar-repo"), dos.que().join(","));
+    assert.notEqual(salidaDos.accion, "replanear");
+    // Con otras faltantes, sí se pide.
+    const distinta = tarjetaCon("cmyjn7ul5gr333333333333", planCon("src/lib/otro-que-no-existe.ts"), {
+      ultimosIntentos: [{ categoria: "repo_equivocado", causa: `faltan: ${faltante}` }],
+    });
+    const tres = crmFalso();
+    await procesar({ crm: tres.crm, config, registro: registroFalso() }, distinta, "construir");
+    assert.ok(tres.que().includes("cambiar-repo"));
   });
 
   // Parte 3 (27-nov-2026): el aviso del plan sobre el otro repo cambia la tarjeta de verdad.

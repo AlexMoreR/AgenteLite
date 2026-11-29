@@ -59,6 +59,45 @@ await prueba("medir: una tarjeta con texto largo, migración y pantalla nueva es
   assert.equal(medirTarjeta(tarjetaChica).tamano, "chica");
 });
 
+await prueba("medir: plata + mensajes a clientes (T-1064) es grande; solo plata no; 9 archivos es grande", async () => {
+  const t1064 = {
+    titulo: "Abonos y saldos de las órdenes",
+    detalle: "Calcular el abono y el saldo de cada orden y mandar el documento por WhatsApp al cliente.",
+  };
+  const medida = medirTarjeta(t1064);
+  assert.equal(medida.tamano, "grande", JSON.stringify(medida));
+  assert.equal(medida.regla, "plata_y_mensajes");
+  assert.ok(medida.motivos.includes("toca plata y manda mensajes a clientes"));
+  const soloPlata = medirTarjeta({ titulo: "Mostrar el saldo", detalle: "Mostrar el saldo y el total de cada orden en la pantalla de pagos." });
+  assert.equal(soloPlata.tamano, "chica");
+  assert.notEqual(soloPlata.regla, "plata_y_mensajes");
+  // Lo que dice "No tocar" no cuenta.
+  const noTocar = medirTarjeta({ titulo: "Cambiar un texto", detalle: "Cambiar un texto de la pantalla.\nNo tocar el envío por WhatsApp ni los abonos." });
+  assert.equal(noTocar.tamano, "chica");
+  // Las excepciones se respetan.
+  for (const extra of [{ esParte: true }, { resultado: { partida: { hijas: ["x"] } } }, { reparaciones: 1 }]) {
+    assert.equal(medirTarjeta({ ...t1064, ...extra }).tamano, "chica");
+  }
+  const nueve = Array.from({ length: 9 }, (_, i) => `src/lib/modulo${i}.ts`).join(", ");
+  const muchos = medirTarjeta({ titulo: "Ajustes", detalle: `Cambiar ${nueve}.` });
+  assert.equal(muchos.tamano, "grande", JSON.stringify(muchos));
+  assert.match(muchos.motivos[0], /9 archivos de código/);
+  const ocho = Array.from({ length: 8 }, (_, i) => `src/lib/modulo${i}.ts`).join(", ");
+  assert.equal(medirTarjeta({ titulo: "Ajustes", detalle: `Cambiar ${ocho}.` }).tamano, "chica");
+});
+
+await prueba("medir: con plata y mensajes la consulta que parte pide el orden servidor, pantalla, envío", async () => {
+  const crm = crmFalso();
+  const pedidos = [];
+  const partir = async (_contexto, _tarjeta, opciones) => (pedidos.push(opciones), PARTES);
+  await medirAntesDePlanear({ crm, config, registro: registro(), contexto: {}, partir }, { id: "cmyjn7ul5g0000000000001", titulo: "Abonos", detalle: "Abonos y saldos más un documento por WhatsApp al cliente." });
+  assert.equal(pedidos[0].orden, "plata_y_mensajes");
+  const { promptDePartir } = await import("../lib/etapas.mjs");
+  const prompt = promptDePartir({ titulo: "x", detalle: "y" }, { clave: "aizencrm" }, { causa: "c", error: "", orden: "plata_y_mensajes" });
+  assert.match(prompt, /UN solo tema y van en este orden: 1\) la lógica del servidor.*sin pantalla; 2\) la pantalla; 3\) el envío/);
+  assert.ok(!promptDePartir({ titulo: "x", detalle: "y" }, { clave: "aizencrm" }, { causa: "c", error: "" }).includes("UN solo tema"));
+});
+
 await prueba("medir: una parte, una ya partida o una que viene de reparación NO se vuelve a partir", async () => {
   for (const extra of [{ esParte: true }, { resultado: { partida: { hijas: ["x"] } } }, { reparaciones: 1 }]) {
     const medida = medirTarjeta({ ...tarjetaGrande, ...extra });

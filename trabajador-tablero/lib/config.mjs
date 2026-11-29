@@ -220,7 +220,7 @@ export const REPETIDAS_POR_DEFECTO = { igualPalabras: 0.8, posibleSinArchivo: 0.
 // Candado de build (candado-de-build.mjs): cuántas veces espera el aviso "another instance of next build" y cuánto entre una y otra.
 const CANDADO_DE_BUILD_POR_DEFECTO = { esperaSegundos: 60, maximoEsperas: 10 };
 
-const PARTIR_POR_DEFECTO = { archivosMinimos: 8, archivosAntes: 25, archivosConMigracion: 15 };
+const PARTIR_POR_DEFECTO = { archivosMinimos: 8, archivosAntes: 8, archivosConMigracion: 15 };
 
 /** Reparar solo (24-oct-2026). diagnosticoConClaude: si no se reconoce la causa, una sesión corta de Claude (solo lectura) lee el log. */
 const REPARAR_POR_DEFECTO = { diagnosticoConClaude: true, diagnosticoMinutos: 3 };

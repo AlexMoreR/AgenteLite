@@ -219,8 +219,11 @@ await prueba("reparto: se parte ANTES de construir solo una tarea muy grande que
   assert.equal(debePartirAntes({ plan: "sin archivos" }).partir, false);
   // Migración + pantalla con más de 15 archivos de código.
   const mixto = planCon("prisma/schema.prisma", "prisma/migrations/2026_x/migration.sql", "src/app/cliente/x/page.tsx", ...Array.from({ length: 14 }, (_, i) => `src/lib/y${i}.ts`));
-  assert.equal(debePartirAntes({ plan: mixto }).partir, true);
-  assert.match(debePartirAntes({ plan: mixto }).motivo, /migración y pantalla/);
+  // Con el tope de archivos más alto (el de antes, 25), la regla de migración y pantalla sigue funcionando.
+  const tope25 = { partir: { archivosAntes: 25 } };
+  assert.equal(debePartirAntes({ plan: mixto }, tope25).partir, true);
+  assert.match(debePartirAntes({ plan: mixto }, tope25).motivo, /migración y pantalla/);
+  assert.match(debePartirAntes({ plan: mixto }).motivo, /más de 8/);
 });
 
 await prueba("reparto: las partes heredan la aprobación solo si no agregan alcance (módulos que el plan no nombra)", async () => {
@@ -395,12 +398,12 @@ await prueba("configuración: repos.<clave>.agente se valida, sin tope propio qu
   assert.throws(() => completarConfig({ ...base, repos: { marketing: { activo: false } } }), /falta al menos un repositorio/);
 });
 
-await prueba("configuración: cola de pasos pesados de 1, CPU promedio de 3 min, partir antes con 25 archivos, .md sin choque", async () => {
+await prueba("configuración: cola de pasos pesados de 1, CPU promedio de 3 min, partir antes con 8 archivos, .md sin choque", async () => {
   const base = { urlCrm: "https://app.aizenbot.com", claveTrabajador: "aizen_trab_x", repos: { aizencrm: { ruta: ".", subirSolo: false } } };
   const config = completarConfig(base);
   assert.deepEqual(config.colaPesada, { maximo: 1, esperaMaximaMinutos: 20 });
   assert.equal(config.limites.cpuPromedioMinutos, 3);
-  assert.deepEqual(config.partir, { archivosMinimos: 8, archivosAntes: 25, archivosConMigracion: 15 });
+  assert.deepEqual(config.partir, { archivosMinimos: 8, archivosAntes: 8, archivosConMigracion: 15 });
   assert.deepEqual(config.repos.aizencrm.sinChoque, ["**/*.md"]);
   assert.deepEqual(completarConfig({ ...base, repos: { aizencrm: { ruta: ".", subirSolo: false, sinChoque: ["**/*.md", "CHANGELOG.txt"] } } }).repos.aizencrm.sinChoque, ["**/*.md", "CHANGELOG.txt"]);
   assert.equal(completarConfig({ ...base, colaPesada: { maximo: 0 } }).colaPesada.maximo, 0, "0 = sin cola");
