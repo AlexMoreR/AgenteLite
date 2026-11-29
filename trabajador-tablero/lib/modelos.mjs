@@ -29,6 +29,12 @@ export const MODELOS_POR_DEFECTO = {
   leer: "haiku",
 };
 
+/**
+ * Modelo de la revisión previa de decisiones del dueño (29-nov-2026): FIJO en código. No sale de la config ni de `modelos.desde`
+ * y no está en MODELOS_POR_DEFECTO, para que nadie lo pueda subir a Opus (es un paso corto y barato).
+ */
+export const MODELO_DE_LA_REVISION_PREVIA = "sonnet";
+
 /** Los pasos que acepta `modelos.desde` (los de MODELOS_POR_DEFECTO). */
 export const PASOS_CON_MODELO = Object.keys(MODELOS_POR_DEFECTO);
 
