@@ -11,7 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-import { manejarFalla, modeloDeLaSesion, procesar, conElLogDeLaSubida, referenciasDeLaCausa, resolverLaSubidaDeshecha } from "../lib/bucle.mjs";
+import { conLaCausaDeLaRevision, manejarFalla, modeloDeLaSesion, procesar, conElLogDeLaSubida, referenciasDeLaCausa, resolverLaSubidaDeshecha } from "../lib/bucle.mjs";
 import { LOG_ACTUALIZAR_POR_DEFECTO, PISO_VERSION_MINUTOS, completarConfig } from "../lib/config.mjs";
 import {
   FRASES_DE_LA_CAUSA,
@@ -993,6 +993,8 @@ try {
     assert.equal(llamadas.filter(([que]) => que === "error").length, 1);
     // La causa que viaja al CRM es la de la revisión (con la marca de estrategia aparte).
     assert.ok(reparaciones.every(([, , datos]) => sinMarcaDeEstrategia(datos.causa).startsWith(CAUSAS_DE_LA_NUBE.solo_inicio)), JSON.stringify(reparaciones.map((r) => r[2].causa)));
+    // El link de la sesión sigue llegando a la causa del intento (para no reusar esa sesión).
+    assert.ok(reparaciones.every(([, , datos], i) => linksDeIntentosAnteriores({ ultimosIntentos: [{ categoria: "nube_sin_resultado", causa: datos.causa }] }).includes(`https://claude.ai/code/session_0${i + 1}`)), JSON.stringify(reparaciones.map((r) => r[2].causa)));
   });
 
   await prueba("tope en el bucle: una vuelta de coordinador_cortado que llega al tope va a /error y no se suelta", async () => {

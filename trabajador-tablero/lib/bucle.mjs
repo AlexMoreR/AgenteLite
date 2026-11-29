@@ -843,9 +843,12 @@ async function soltar(crm, registro, tarjeta, motivo, extra) {
  * (esLaMismaCausa, estrategiaParaLaFalla). No cambia la categoría ni el formato que recibe el CRM.
  */
 export function conLaCausaDeLaRevision(diagnostico, error) {
-  const causa = enUnaLinea(error?.revision?.causa);
-  if (!causa || diagnostico?.categoria !== "nube_sin_resultado") return diagnostico;
-  return { ...diagnostico, causa };
+  const frase = enUnaLinea(error?.revision?.causa);
+  if (!frase || diagnostico?.categoria !== "nube_sin_resultado") return diagnostico;
+  // El link de la sesión se conserva al final ("<causa> — <link>"): linksDeIntentosAnteriores lo lee para no reusar esa sesión y
+  // el dueño la abre para ver dónde se quedó. causaParaComparar lo quita, así que la causa repetida se sigue reconociendo.
+  const link = `${diagnostico.causa ?? ""}\n${error?.message ?? ""}`.match(/https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]+/)?.[0];
+  return { ...diagnostico, causa: link ? `${frase} — ${link}` : frase };
 }
 
 /**
