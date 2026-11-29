@@ -350,6 +350,8 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     // 29-nov-2026: la sesión de la nube volvió a preguntar lo que el dueño ya respondió: el motivo lo dice (sin aviso «necesita»; escala).
     const repiteLaPregunta = error?.pregunta ? volvioAPreguntarLoRespondido(tarjeta, error.pregunta) : { repite: false };
     const motivo = repiteLaPregunta.repite ? repiteLaPregunta.motivo : error instanceof Error ? error.message : String(error);
+    // El motivo nuevo también va en el mensaje del error: de ahí lo lee el diagnóstico y sale en el ERROR de la tarjeta.
+    if (repiteLaPregunta.repite && error instanceof Error) error.message = motivo;
     if (vencida) {
       registro.error(`"${tarjeta.titulo}" venció en el CRM: ${motivo}`);
       return { ok: false, motivo, vencida: true };

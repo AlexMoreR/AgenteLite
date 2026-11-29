@@ -130,6 +130,8 @@ await prueba("(i) decidirRecogida: con la respuesta ya usada devuelve saltar; si
   assert.equal(salto.motivo, "ya falló siguiendo tu respuesta: solo Reintentar del dueño");
   const sinRespuesta = decidirRecogida({ ...enError, respuestaDelDueno: null, resultado: undefined });
   assert.notEqual(sinRespuesta.accion, "saltar", "sin respuesta no se salta por este motivo");
+  const pasajera = decidirRecogida({ ...enError, resultado: undefined, motivo: "La tarjeta venció en el CRM mientras se trabajaba." });
+  assert.equal(pasajera.accion, "reintentar", "sin saber cuándo falló, una falla pasajera sigue como hoy");
   const sinUsar = decidirRecogida({ ...enError, resultado: { error: { cuando: "2026-11-29T09:00:00.000Z" } } });
   assert.notEqual(sinUsar.motivo, salto.motivo, "error anterior a la respuesta: no es este salto");
 });

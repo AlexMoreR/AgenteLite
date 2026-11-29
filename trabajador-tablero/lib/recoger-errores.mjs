@@ -56,9 +56,12 @@ export function decidirRecogida(tarjeta, { maximoPorTarjeta = RECOGER_POR_DEFECT
   // 29-nov-2026: la respuesta del dueño da UN intento más. Si la tarjeta está en ERROR con esa respuesta y el error es posterior a ella
   // (resultado.error.cuando), ya falló siguiendo su respuesta: no se reintenta sola, solo con Reintentar del dueño. La lista de /errores
   // no trae `resultado`: una tarjeta en ERROR con respuesta y sin ese dato también se salta (responder borra el error anterior).
-  if (respuestaDeLaTarjeta(tarjeta) && (!respuestaSinUsar(tarjeta) || !tarjeta?.resultado)) {
+  if (respuestaDeLaTarjeta(tarjeta)) {
     const anterior = diagnosticar({ error: [tarjeta?.motivo, tarjeta?.ultimoError].filter(Boolean).join("\n"), etapa: tarjeta?.plan ? "construir" : "planear", tarjeta });
-    return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: "ya falló siguiendo tu respuesta: solo Reintentar del dueño" };
+    // Sin `resultado` no se sabe cuándo falló: salta salvo que la falla sea pasajera (límite de Claude, PC cargado…), que sigue como hoy.
+    if (!respuestaSinUsar(tarjeta) || (!tarjeta?.resultado && !PASAJERAS.has(anterior.categoria))) {
+      return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: "ya falló siguiendo tu respuesta: solo Reintentar del dueño" };
+    }
   }
   // 28-nov-2026: una tarjeta con 2 intentos reales ya la paró el tope: nunca se reintenta sola, solo con Reintentar del dueño.
   if (intentosRealesDeUnaTarjetaEnError(tarjeta?.ultimosIntentos) >= TOPE_DE_INTENTOS_REALES) {
