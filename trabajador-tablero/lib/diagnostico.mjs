@@ -861,7 +861,9 @@ function conMotivoDeNoCambie(causa) {
  * que no existe; (b) la causa es de repo equivocado; (c) el NO_CAMBIE dice que faltaba una decisión del dueño o que algo no
  * existe. Pura: { malo: true, porQue } o { malo: false }.
  */
-const DICE_QUE_NO_EXISTE = /no existe|no such file|ENOENT|does not exist|doesn['’]t exist|no se encuentra el archivo/i;
+const DICE_QUE_NO_EXISTE = /no existe|no such file|ENOENT|does not exist(?! on type)|doesn['’]t exist|no se encuentra el archivo/i;
+// Los errores del compilador ("Property 'x' does not exist on type") hablan del código, no del plan: solo ENOENT / no such file cuentan ahí.
+const DICE_QUE_NO_ESTA_EL_ARCHIVO = /no such file|ENOENT/i;
 const FALTABA_UNA_DECISION = /(?:falta(?:ba|n)?|necesit\w+|requiere\w*|sin|pend\w+)\s+(?:de\s+)?(?:una\s+|la\s+|ninguna\s+)?decisi[oó]n|decisi[oó]n\s+(?:del\s+)?(?:due[ñn]o|alex)|no existe/i;
 export function elPlanEstabaMal({ diagnostico, tarjeta = {} } = {}) {
   void tarjeta;
@@ -869,7 +871,8 @@ export function elPlanEstabaMal({ diagnostico, tarjeta = {} } = {}) {
   const texto = `${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`;
   if (categoria === "repo_equivocado") return { malo: true, porQue: "el plan nombra archivos de otro repo (repo equivocado)" };
   const archivo = primerArchivoDelError(texto);
-  if (archivo && DICE_QUE_NO_EXISTE.test(texto)) return { malo: true, porQue: `el plan nombra un archivo que no existe (${archivo.replace(/(:\d+(?::\d+)?|\(\d+,\d+\))$/, "")})` };
+  const esErrorDelCompilador = /\berror TS\d+|\bTS\d{4}\b/.test(texto);
+  if (archivo && (esErrorDelCompilador ? DICE_QUE_NO_ESTA_EL_ARCHIVO : DICE_QUE_NO_EXISTE).test(texto)) return { malo: true, porQue: `el plan nombra un archivo que no existe (${archivo.replace(/(:\d+(?::\d+)?|\(\d+,\d+\))$/, "")})` };
   if (categoria === "no_cambio_nada" && conMotivoDeNoCambie(diagnostico?.causa) && FALTABA_UNA_DECISION.test(sinMarcaDeEstrategia(diagnostico.causa))) {
     return { malo: true, porQue: "Claude dice que faltaba una decisión del dueño o que algo no existe" };
   }
