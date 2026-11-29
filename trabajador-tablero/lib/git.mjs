@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { archivosDelPlan, archivosNuevosDelPlan, funcionesDelPlan, noChoca } from "./choques.mjs";
+import { LINEA_DE_ARCHIVO_NUEVO, archivosDelPlan, archivosNuevosDelPlan, funcionesDelPlan, noChoca } from "./choques.mjs";
 import { correr, ultimasLineas } from "./procesos.mjs";
 
 export class ErrorDeGit extends Error {}
@@ -424,10 +424,22 @@ export function indicesDeSql(sql) {
   return firmas;
 }
 
-/** Los nombres de carpeta de prisma/migrations que nombra el plan. */
+/**
+ * Los nombres de carpeta de prisma/migrations que el plan CREA: las de una línea que dice "(nuevo)", "crear", "se crea" o
+ * "migración nueva". Una migración que el plan solo cita como referencia o como "no tocar" no cuenta.
+ */
 export function migracionesDelPlan(plan) {
-  return [...new Set([...String(plan ?? "").matchAll(RUTA_DE_MIGRACION)].map((m) => m[1]).filter((nombre) => /^\d{8,}_?\w*$/.test(nombre) || /^\d{6,}/.test(nombre)))];
+  const nombres = new Set();
+  for (const linea of String(plan ?? "").split(/\r?\n/)) {
+    if (!(LINEA_DE_ARCHIVO_NUEVO.test(linea) || /migraci[oó]n nueva|nueva migraci[oó]n/i.test(linea))) continue;
+    if (/\bno (?:se )?toca|sin cambios|ya existe/i.test(linea)) continue;
+    for (const m of linea.matchAll(RUTA_DE_MIGRACION)) if (/^\d{6,}/.test(m[1])) nombres.add(m[1]);
+  }
+  return [...nombres];
 }
+
+/** Otro SQL que no es un índice (tablas, columnas, borrados): con eso el plan pide más que índices y no se cierra solo por ellos. */
+const OTRO_DDL = /\b(?:ALTER\s+TABLE|DROP\s+(?:INDEX|TABLE|COLUMN|TYPE)|CREATE\s+(?:TABLE|TYPE|EXTENSION|FUNCTION|TRIGGER|VIEW)|ADD\s+COLUMN|UPDATE\s+"?\w+"?\s+SET|INSERT\s+INTO)\b/i;
 
 async function ultimoCommitDe(repo, rutas) {
   const respuesta = await git(repo.ruta, ["log", "-1", "--format=%H", `${repo.remoto}/${repo.ramaBase}`, "--", ...rutas], { permitirFallo: true, timeoutMs: 60_000 });
@@ -447,6 +459,7 @@ async function migracionRepetida(repo, plan) {
       !/(^|\/)(pruebas|tests?|__tests__|e2e)\/|\.(test|spec)\.[a-z]+$/i.test(ruta),
   );
   if (otros.length) return null;
+  if (OTRO_DDL.test(String(plan).replace(CREAR_INDICE, ""))) return null;
   const rama = `${repo.remoto}/${repo.ramaBase}`;
   const lista = await git(repo.ruta, ["ls-tree", "--name-only", `${rama}:prisma/migrations`], { permitirFallo: true, timeoutMs: 60_000 });
   if (lista.codigo !== 0) return null;
@@ -476,6 +489,11 @@ async function migracionRepetida(repo, plan) {
     rutas.push(igual.archivo);
     explicaciones.push(`la migración ${igual.archivo.split("/")[2]} de ${repo.ramaBase} ya trae los mismos índices que ${nombre}`);
   }
+  // Si una migración posterior borró algún índice, lo que trae main ya no es el estado que pide el plan: no se cierra.
+  const desde = rutas.map((ruta) => ruta.split("/")[2] ?? ruta.split("/").pop()).sort()[0];
+  const borra = await git(repo.ruta, ["grep", "-l", "-i", "-e", "drop index", rama, "--", "prisma/migrations/*/migration.sql"], { permitirFallo: true, timeoutMs: 60_000 });
+  const despues = String(borra.salida).split(/\r?\n/).map((l) => l.replace(`${rama}:`, "").split("/")[2]).filter((nombre) => nombre && nombre >= desde);
+  if (despues.length) return null;
   const commit = await ultimoCommitDe(repo, rutas);
   return commit ? { commit, motivo: `Migración repetida: ${explicaciones.join("; ")}` } : null;
 }

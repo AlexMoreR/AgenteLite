@@ -263,7 +263,8 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       const yaHecho = await yaEstaEnMainAntesDeConstruir(contexto, tarjeta);
       if (yaHecho) {
         const cerrada = await cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho);
-        if (cerrada.yaHecha) return cerrada;
+        // Si el CRM no la cerró, cerrarComoYaHecha ya la soltó: no se sigue con una tarjeta que ya no es nuestra.
+        return cerrada;
       }
     }
     const salida = await etapa(contexto, tarjeta);
@@ -294,7 +295,7 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       const yaHecho = await yaEstaEnMainAntesDeConstruir(contexto, tarjeta, salida.plan);
       if (yaHecho) {
         const cerrada = await cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho);
-        if (cerrada.yaHecha) return cerrada;
+        return cerrada;
       }
     }
     let respuesta;

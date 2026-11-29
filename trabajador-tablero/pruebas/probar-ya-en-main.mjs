@@ -152,6 +152,15 @@ try {
     assert.equal(await buscarEnMainPorElPlan(repo, "## 5. Archivos\n- src/a.ts\nNada de migraciones."), null);
   });
 
+  await prueba("(a) no cierra si la migración solo se cita como referencia, si el plan trae otro SQL o si una migración posterior borró índices", async () => {
+    const repo = { ruta: REPO, remoto: "origin", ramaBase: "main" };
+    const soloCita = PLAN_REAL.replace("(nuevo)", "(no se toca, solo de referencia)");
+    assert.equal(await buscarEnMainPorElPlan(repo, soloCita), null);
+    const conAlter = PLAN_REAL.replace("```\n## 5.", 'ALTER TABLE "Message" ADD COLUMN "x" int;\n```\n## 5.');
+    assert.notEqual(conAlter, PLAN_REAL);
+    assert.equal(await buscarEnMainPorElPlan(repo, conAlter), null);
+  });
+
   await prueba("(b) archivos nuevos que ya existen en main y funciones export que ya están -> commit del archivo", async () => {
     const repo = { ruta: REPO, remoto: "origin", ramaBase: "main" };
     const plan = "## 5. Archivos\n- trabajador-tablero/lib/nuevo-modulo.mjs (nuevo)\n\nexport function calcularAlgoNuevo()";
@@ -195,7 +204,7 @@ try {
     assert.ok(texto.includes(reglaPara("", "ya_en_main")));
   });
 
-  await prueba("construir: si el CRM no deja cerrarla como ya hecha, se construye como siempre (no se pierde la tarjeta)", async () => {
+  await prueba("construir: si el CRM no deja cerrarla como ya hecha, la tarjeta se suelta y no se construye", async () => {
     const config = configDe(fs.mkdtempSync(path.join(T, "trabajo-d-")));
     const tarjeta = tarjetaCon("cmyjn7ul5gd222222222222", PLAN_REAL);
     const { crm, que } = crmFalso();
@@ -203,8 +212,9 @@ try {
       throw new Error("el CRM contestó 409");
     };
     const salida = await procesar({ crm, config, registro: registroFalso() }, tarjeta, "construir");
-    assert.notEqual(salida.yaHecha, true);
-    assert.ok(!que().includes("ya-hecha"));
+    assert.equal(salida.yaHecha, false);
+    assert.ok(!que().includes("ya-hecha") && !que().includes("resultado") && !que().includes("reparar"), que().join());
+    assert.ok(que().includes("soltar"));
   });
 
   await prueba("la bitácora trae la clase ya_en_main y el caso «Índices de Message (URGENTE, parte 1)»", () => {
