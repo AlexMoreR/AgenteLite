@@ -9,7 +9,7 @@ import path from "node:path";
 
 import { conLaCausaDeLaRevision } from "../lib/bucle.mjs";
 import { causaParaComparar, diagnosticar, esLaMismaCausa } from "../lib/diagnostico.mjs";
-import { archivoDeDepuracion } from "../lib/nube.mjs";
+import { archivoDeDepuracion, linksDeIntentosAnteriores } from "../lib/nube.mjs";
 import { CAUSAS_DE_LA_NUBE, revisarLaNube } from "../lib/revision-de-la-nube.mjs";
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "revision-nube-"));
@@ -160,7 +160,15 @@ try {
     assert.equal(base.categoria, "nube_sin_resultado");
     const con = conLaCausaDeLaRevision(base, error);
     assert.equal(con.categoria, "nube_sin_resultado");
-    assert.equal(con.causa, CAUSAS_DE_LA_NUBE.sin_repo);
+    assert.equal(con.causa, CAUSAS_DE_LA_NUBE.sin_repo, "sin link en el error, la causa es la frase fija sola");
+    // Con el link de la sesión en el error, la causa lo conserva al final (linksDeIntentosAnteriores lo lee) y sigue siendo la misma causa.
+    const LINK = "https://claude.ai/code/session_01ABCdef";
+    const conLink = Object.assign(new Error(`${error.message} Mírala: ${LINK}`), { categoria: "nube_sin_resultado", revision: error.revision });
+    const causaConLink = conLaCausaDeLaRevision(diagnosticar({ error: conLink, etapa: "construir" }), conLink).causa;
+    assert.equal(causaConLink, `${CAUSAS_DE_LA_NUBE.sin_repo} — ${LINK}`);
+    assert.ok(causaConLink.length <= 200);
+    assert.deepEqual(linksDeIntentosAnteriores({ ultimosIntentos: [{ categoria: "nube_sin_resultado", causa: causaConLink }] }), [LINK]);
+    assert.ok(esLaMismaCausa({ categoria: "nube_sin_resultado", causa: causaConLink }, { categoria: "nube_sin_resultado", causa: con.causa }));
     // Sin revisión, o en otra categoría, queda igual.
     assert.equal(conLaCausaDeLaRevision(base, new Error("x")), base);
     const otra = { categoria: "lint", causa: "El lint falló" };
