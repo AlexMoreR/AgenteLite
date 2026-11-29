@@ -156,6 +156,8 @@ export function crearCrm(config, { fetch: miFetch = globalThis.fetch, timeoutMs 
     arranque: () => pedir("/api/trabajador/tablero/arranque"),
     /** El latido del Coordinador entero (POST /api/trabajador/latido, cada 15 s): el panel "Coordinador en vivo". No es el de una tarjeta. */
     latidoDelCoordinador: (datos) => pedir("/api/trabajador/latido", datos),
+    /** Las corridas de Claude anotadas en consumo-pendiente.jsonl (T-587), hasta 200 por envío. -> { guardadas, rechazadas } */
+    enviarConsumo: (filas) => pedir("/api/trabajador/consumo", { filas }),
     /** El latido de una tarjeta. Construyendo lleva { lugar: "aizen1" | "nube", sesion? }: en la nube el CRM da 180 min (no 90) y guarda el link. */
     latido: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/latido`, limpio(datos)),
     plan: (id, plan) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/plan`, { plan }),

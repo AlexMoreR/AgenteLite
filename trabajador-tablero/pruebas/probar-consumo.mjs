@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { ARCHIVO_DE_CONSUMO, PASOS_DE_CONSUMO, anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "../lib/consumo.mjs";
+import { ARCHIVO_DE_CONSUMO, PASOS_DE_CONSUMO, anotarCorrida, enviarPendientes, leerPendientes, quitarMandadas, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "../lib/consumo.mjs";
 
 const salida = {
   type: "result",
@@ -65,6 +65,95 @@ const archivo = path.join(carpeta, "archivo");
 fs.writeFileSync(archivo, "x");
 assert.equal(anotarCorrida(archivo, a, { aviso: (m) => avisos.push(m) }), false);
 assert.equal(avisos.length, 1);
+
+// ---- Envío al CRM (parte 2) ----
+const fila = (n) => registroDeCorrida({ tarjetaId: `t${n}`, paso: "construir", ok: true, costoUsd: 0.1 });
+const lineasDe = (dir) => {
+  try {
+    return fs.readFileSync(path.join(dir, ARCHIVO_DE_CONSUMO), "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+const nuevaCarpeta = () => fs.mkdtempSync(path.join(os.tmpdir(), "consumo-envio-"));
+const log = () => {
+  const avisos = [];
+  return { avisos, aviso: (m) => avisos.push(m), info: (m) => avisos.push(m) };
+};
+// Un CRM falso que cuenta los idCorrida como lo hace la base (único): lo repetido no suma.
+const crmFalso = () => {
+  const guardadas = new Set();
+  const lotes = [];
+  return { guardadas, lotes, enviar: async (filas) => { lotes.push(filas.length); filas.forEach((f) => guardadas.add(f.idCorrida)); return { ok: true }; } };
+};
+
+// Con un CRM que falla, todas las filas quedan y no lanza.
+{
+  const dir = nuevaCarpeta();
+  const filas = [fila(1), fila(2), fila(3)];
+  filas.forEach((f) => anotarCorrida(dir, f));
+  const l = log();
+  const r = await enviarPendientes(dir, async () => { throw Object.assign(new Error("CRM caído"), { status: 0 }); }, l);
+  assert.equal(r.falló, true);
+  assert.equal(lineasDe(dir).length, 3);
+  assert.equal(l.avisos.length, 1);
+
+  // Con el CRM OK, el archivo queda vacío; las reenviadas no se duplican.
+  const crm = crmFalso();
+  await enviarPendientes(dir, crm.enviar, l);
+  assert.equal(lineasDe(dir).length, 0);
+  assert.equal(crm.guardadas.size, 3);
+  filas.forEach((f) => anotarCorrida(dir, f)); // el mismo idCorrida otra vez (reenvío)
+  await enviarPendientes(dir, crm.enviar, l);
+  assert.equal(crm.guardadas.size, 3);
+  assert.equal(lineasDe(dir).length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Una fila agregada mientras se mandaba el lote sigue en el archivo.
+{
+  const dir = nuevaCarpeta();
+  const llegada = fila(9);
+  anotarCorrida(dir, fila(1));
+  anotarCorrida(dir, fila(2));
+  await enviarPendientes(dir, async () => { anotarCorrida(dir, llegada); return { ok: true }; }, log());
+  const quedan = lineasDe(dir).map((l) => JSON.parse(l).idCorrida);
+  assert.deepEqual(quedan, [llegada.idCorrida]);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Con más de 200 filas salen en varios lotes de 200 como máximo; si el 2.º lote falla, solo el 1.º se quita.
+{
+  const dir = nuevaCarpeta();
+  for (let n = 0; n < 450; n += 1) anotarCorrida(dir, fila(n));
+  const crm = crmFalso();
+  await enviarPendientes(dir, crm.enviar, log());
+  assert.deepEqual(crm.lotes, [200, 200, 50]);
+  assert.equal(lineasDe(dir).length, 0);
+  for (let n = 0; n < 450; n += 1) anotarCorrida(dir, fila(n));
+  let llamadas = 0;
+  await enviarPendientes(dir, async () => { llamadas += 1; if (llamadas === 2) throw new Error("falló"); return { ok: true }; }, log());
+  assert.equal(lineasDe(dir).length, 250);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Una línea dañada se descarta y se anota en el log; no traba el envío.
+{
+  const dir = nuevaCarpeta();
+  anotarCorrida(dir, fila(1));
+  fs.appendFileSync(path.join(dir, ARCHIVO_DE_CONSUMO), "esto no es json\n{\"sinId\":true}\n");
+  assert.deepEqual([leerPendientes(dir).filas.length, leerPendientes(dir).dañadas], [1, 2]);
+  const l = log();
+  const crm = crmFalso();
+  await enviarPendientes(dir, crm.enviar, l);
+  assert.equal(crm.guardadas.size, 1);
+  assert.equal(lineasDe(dir).length, 0);
+  assert.ok(l.avisos.some((m) => m.includes("dañada")));
+  // Sin archivo: no hace nada ni lanza.
+  assert.equal((await enviarPendientes(path.join(dir, "no-existe"), crm.enviar, l)).enviadas, 0);
+  assert.equal(quitarMandadas(path.join(dir, "no-existe"), []), 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 fs.rmSync(carpeta, { recursive: true, force: true });
 console.log("probar-consumo: OK");

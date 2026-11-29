@@ -89,6 +89,7 @@ import { commitsDeLaRama, esOrquestador, esTareaGrande, nombreDelProyecto, pregu
 import { datosDelLatidoDeConstruir } from "./latido.mjs";
 import { crearPausaPorUso } from "./pausa-uso.mjs";
 import { ultimasLineas } from "./procesos.mjs";
+import { enviarPendientes } from "./consumo.mjs";
 import { crearMedidor, faltanRecursos, leerCarga } from "./recursos.mjs";
 import { crearPausaPorSesion } from "./sesion-claude.mjs";
 import { crearGuardiaSinLatido } from "./sin-latido.mjs";
@@ -2069,11 +2070,18 @@ export function crearPlanificador({
     }
   }
 
+  /** Una vez por ciclo: manda al CRM las corridas de Claude anotadas (T-587). Nunca lanza ni retrasa el ciclo más que el tope del CRM. */
+  async function mandarConsumo() {
+    if (typeof crm.enviarConsumo !== "function") return;
+    await enviarPendientes(config.carpetaTrabajo, (filas) => crm.enviarConsumo(filas), registro);
+  }
+
   async function llenar(opciones = {}) {
     try {
       await llenarCupos(opciones);
     } finally {
       await avisarAjusteDeCupos();
+      await mandarConsumo();
       await revisarCuposSinUsar();
     }
   }

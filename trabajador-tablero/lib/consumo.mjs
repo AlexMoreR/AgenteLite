@@ -94,3 +94,106 @@ export function anotarCorrida(carpetaTrabajo, fila, registro = null) {
     return false;
   }
 }
+
+/** Cuántas filas salen por envío al CRM (el CRM acepta hasta 200). */
+export const FILAS_POR_LOTE = 200;
+
+/**
+ * Lo que hay en consumo-pendiente.jsonl: { filas, dañadas }. Una línea que no es JSON, o sin idCorrida, es "dañada":
+ * no se manda (trabaría el envío para siempre) y quitarMandadas la saca del archivo. Nunca lanza.
+ */
+export function leerPendientes(carpetaTrabajo) {
+  const filas = [];
+  let dañadas = 0;
+  let crudo = "";
+  try {
+    crudo = fs.readFileSync(path.join(carpetaTrabajo, ARCHIVO_DE_CONSUMO), "utf8");
+  } catch {
+    return { filas, dañadas };
+  }
+  for (const linea of crudo.split(/\r?\n/)) {
+    if (!linea.trim()) continue;
+    try {
+      const fila = JSON.parse(linea);
+      if (fila && typeof fila === "object" && !Array.isArray(fila) && typeof fila.idCorrida === "string" && fila.idCorrida) filas.push(fila);
+      else dañadas += 1;
+    } catch {
+      dañadas += 1;
+    }
+  }
+  return { filas, dañadas };
+}
+
+/**
+ * Saca del archivo las filas con esos idCorrida (y las líneas dañadas). Vuelve a LEER el archivo en este momento, y la
+ * lectura y la escritura son síncronas y van juntas: las filas que llegaron mientras se mandaba el lote se conservan.
+ * Escribe a un archivo temporal y lo renombra. -> cuántas líneas dañadas descartó.
+ */
+export function quitarMandadas(carpetaTrabajo, ids) {
+  const mandadas = new Set(ids);
+  const archivo = path.join(carpetaTrabajo, ARCHIVO_DE_CONSUMO);
+  let crudo = "";
+  try {
+    crudo = fs.readFileSync(archivo, "utf8");
+  } catch {
+    return 0;
+  }
+  const quedan = [];
+  let dañadas = 0;
+  for (const linea of crudo.split(/\r?\n/)) {
+    if (!linea.trim()) continue;
+    try {
+      const fila = JSON.parse(linea);
+      if (!fila || typeof fila !== "object" || Array.isArray(fila) || typeof fila.idCorrida !== "string" || !fila.idCorrida) {
+        dañadas += 1;
+      } else if (!mandadas.has(fila.idCorrida)) {
+        quedan.push(linea);
+      }
+    } catch {
+      dañadas += 1;
+    }
+  }
+  const temporal = `${archivo}.tmp`;
+  fs.writeFileSync(temporal, quedan.length ? `${quedan.join("\n")}\n` : "");
+  fs.renameSync(temporal, archivo);
+  return dañadas;
+}
+
+/**
+ * Manda al CRM lo pendiente, en lotes de hasta 200, y solo si el CRM respondió OK quita del archivo las filas de ese lote.
+ * `enviar(filas)` es crm.enviarConsumo. Si falla, las filas quedan para el próximo ciclo. NUNCA lanza.
+ * -> { enviadas, falló }
+ */
+export async function enviarPendientes(carpetaTrabajo, enviar, registro = null) {
+  const avisar = (texto) => {
+    try {
+      (registro?.aviso ?? registro?.info)?.call(registro, texto);
+    } catch {
+      // El log no responde: no pasa nada.
+    }
+  };
+  let enviadas = 0;
+  try {
+    const { filas, dañadas } = leerPendientes(carpetaTrabajo);
+    if (dañadas) avisar(`consumo: ${dañadas} línea(s) dañada(s) en ${ARCHIVO_DE_CONSUMO}, se descartan`);
+    if (!filas.length) {
+      if (dañadas) quitarMandadas(carpetaTrabajo, []);
+      return { enviadas, falló: false };
+    }
+    for (let i = 0; i < filas.length; i += FILAS_POR_LOTE) {
+      const lote = filas.slice(i, i + FILAS_POR_LOTE);
+      try {
+        await enviar(lote);
+      } catch (error) {
+        avisar(`consumo: no se pudo mandar al CRM (${error?.status ?? "sin respuesta"}): ${String(error?.message ?? error).split("\n")[0]}; ${filas.length - i} fila(s) quedan para el próximo ciclo`);
+        return { enviadas, falló: true };
+      }
+      quitarMandadas(carpetaTrabajo, lote.map((fila) => fila.idCorrida));
+      enviadas += lote.length;
+    }
+    return { enviadas, falló: false };
+  } catch (error) {
+    avisar(`consumo: falló el envío (${String(error?.message ?? error).split("\n")[0]})`);
+    return { enviadas, falló: true };
+  }
+}
