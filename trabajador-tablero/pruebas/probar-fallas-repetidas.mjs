@@ -23,6 +23,7 @@ import {
   causaExterna,
   causaParaComparar,
   causaDeLaSubidaFallida,
+  primerArchivoDelError,
   resumenDeEscalada,
   resumenDeFallaAgotada,
   decidir as decidirConTope,
@@ -1035,6 +1036,9 @@ try {
         if (decision.topeReal) assert.match(lineas[2], /tope de 2 intentos/);
       }
     }
+    // La extensión se lee entera (json no se corta en js) y "Next.js 15" no cuenta como archivo.
+    assert.equal(primerArchivoDelError("Next.js 15\nprisma/schema.json:4 mal"), "prisma/schema.json:4");
+    assert.equal(primerArchivoDelError("Next.js 15 falló"), "");
     // Sin tope ni misma causa el formato de siempre no cambia.
     const comun = resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: [], diagnostico: { categoria: "lint", causa: "El lint encontró errores nuevos" }, decision: { accion: "escalar" } });
     assert.match(comun, /^Qué falló: /);

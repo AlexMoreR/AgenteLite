@@ -1111,7 +1111,7 @@ const SIN_CAUSA = /^\s*$|no se pudo saber la causa|no se reconoci[oó] la causa|
 
 /** El primer archivo que nombra un error (`ruta/archivo.ext:línea` o `src/x.ts(12,3)`), o "" si no hay ninguno. */
 export function primerArchivoDelError(texto) {
-  const regla = /((?:[\w.@~-]+[\/\\])*[\w.@~-]+\.(?:mjs|cjs|jsx|js|tsx|ts|json|css|prisma|sql|sh|yml|yaml))(:\d+(?::\d+)?|\(\d+,\d+\))?/g;
+  const regla = /((?:[\w.@~-]+[\/\\])*[\w.@~-]+\.(?:json|mjs|cjs|jsx|js|tsx|ts|css|prisma|sql|sh|yml|yaml)(?![\w]))(:\d+(?::\d+)?|\(\d+,\d+\))?/g;
   for (const hallado of String(texto ?? "").matchAll(regla)) {
     // Solo cuenta si trae carpeta o número de línea (así "Next.js 15" no cuenta como archivo) y no es de node_modules.
     if (/node_modules/.test(hallado[1])) continue;
