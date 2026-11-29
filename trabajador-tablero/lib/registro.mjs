@@ -65,6 +65,8 @@ export function crearRegistro(carpetaTrabajo, { consola = true, ocultar = [] } =
   }
 
   return {
+    /** El texto sin las claves (lo mismo que se escribe en los logs): para lo que sale del equipo, como el error que va al CRM. */
+    limpiar,
     /**
      * Guarda el error completo y el log de un intento que falló en
      * <carpetaTrabajo>/intentos/<idCorto>/<fecha>-<etapa>.log (ANTES de diagnosticar). Devuelve la ruta (o null si no se pudo).
