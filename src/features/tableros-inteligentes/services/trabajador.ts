@@ -877,12 +877,6 @@ export async function porRevisarDelTrabajador(contexto: ContextoTrabajador) {
 }
 
 /**
- * POST /:id/rescatar (desde POR_REVISAR): el Coordinador volvió a mirar el cambio con el diff real. `sube: true` con su
- * `confirmacion` (la frase de la prueba extra que escribió él): pasa a SUBIENDO (pendiente), con la misma vigilancia de 30
- * minutos. `sube: false` con `motivo`: sigue POR_REVISAR y el motivo queda en el resultado (por ejemplo, un envío nuevo en chats).
- * El CRM vuelve a comprobar lo suyo: que haya pasado todo, que ninguna zona pida el sí, que no toque dinero ni gasto en Meta Ads.
- */
-/**
  * POST /:id/responder (28-nov-2026): el dueño contestó la pregunta del Coordinador. Guarda la respuesta en resultado.respuestaDelDueno
  * y devuelve la tarjeta a la fila en la etapa donde se paró (estadoTrasResponder: APROBADO o PLAN_APROBADO), con las reparaciones en
  * el tope de una sola más, sin tocar `intentos`, sin aprobaciones nuevas y sin pasar por POR_APROBAR. Si la tarjeta no espera
@@ -915,6 +909,12 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
   return respuesta;
 }
 
+/**
+ * POST /:id/rescatar (desde POR_REVISAR): el Coordinador volvió a mirar el cambio con el diff real. `sube: true` con su
+ * `confirmacion` (la frase de la prueba extra que escribió él): pasa a SUBIENDO (pendiente), con la misma vigilancia de 30
+ * minutos. `sube: false` con `motivo`: sigue POR_REVISAR y el motivo queda en el resultado (por ejemplo, un envío nuevo en chats).
+ * El CRM vuelve a comprobar lo suyo: que haya pasado todo, que ninguna zona pida el sí, que no toque dinero ni gasto en Meta Ads.
+ */
 async function rescatarTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
   const previo = resultadoComoObjeto(actual.resultado);
   if (previo.paso !== true) throw new ErrorDelTrabajador("Solo se rescata una tarjeta que pasó build y pruebas.", 409);
