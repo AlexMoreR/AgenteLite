@@ -1178,9 +1178,11 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
     registro.info(`CAUSA: ${intento.causa} | QUÉ CAMBIA: ${queCambia}`);
     // 25-nov-2026 (parte 4): las pruebas que fallaron. El intento siguiente recibe la ruta del log completo y sus últimas 30
     // líneas (antes solo veía la primera línea que falló, en la causa).
-    const errorParaElSiguiente = rutaLog && textoGuardado ? conElLogCompleto(intento.error, rutaLog, registro.limpiar ? registro.limpiar(textoGuardado) : textoGuardado) : intento.error;
+    const errorParaElSiguiente = rutaLog && textoGuardado ? conElLogCompleto(intento.error, rutaLog, textoGuardado) : intento.error;
+    // Sin claves: lo que sale hacia el CRM pasa por la misma limpieza que los logs (si el registro no la trae, queda igual).
+    const sinClaves = (texto) => (typeof registro.limpiar === "function" && typeof texto === "string" ? registro.limpiar(texto) : texto);
     try {
-      const respuesta = await crm.reparar(tarjeta.id, { ...intento, causa, error: errorParaElSiguiente, estrategia: decision.estrategia, porQue: resultado.porQue });
+      const respuesta = await crm.reparar(tarjeta.id, { ...intento, causa: sinClaves(causa), error: sinClaves(errorParaElSiguiente), estrategia: decision.estrategia, porQue: resultado.porQue });
       registro.info(`a reparar: la tarjeta vuelve a la fila${respuesta?.reparaciones ? ` (reparación ${respuesta.reparaciones} de ${tarjeta.topeReparaciones})` : ""}`);
       return resultado;
     } catch (otro) {
