@@ -111,12 +111,14 @@ const historial = [];
 const aprobaciones = [];
 const alertasCerradas = [];
 let escrituras = 0;
+let perderCarrera = false;
 const falso = {
   tarjetaTablero: {
     findFirst: async () => filaActual,
     findMany: async () => [],
     update: async ({ data }) => Object.assign(filaActual, data),
     updateMany: async ({ data }) => {
+      if (perderCarrera) return { count: 0 };
       escrituras += 1;
       Object.assign(filaActual, data);
       return { count: 1 };
@@ -269,6 +271,21 @@ await prueba("servicio responder: historial TRABAJADOR con la nota, sin aprobaci
   assert.ok(historial.every((h) => h.accion !== "aprobar"));
   assert.equal(aprobaciones.length, 0);
   assert.deepEqual(alertasCerradas, [["ws1", "t1", "RESPUESTA"]]);
+});
+
+await prueba("servicio responder: si la tarjeta cambió mientras tanto (0 filas) da 409, sin historial ni cerrar alertas", async () => {
+  perderCarrera = true;
+  try {
+    await assert.rejects(
+      () => responder("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, { texto: "Sí" }),
+      (e) => e.status === 409,
+    );
+  } finally {
+    perderCarrera = false;
+  }
+  assert.equal(historial.length, 0);
+  assert.equal(alertasCerradas.length, 0);
+  assert.equal(filaActual.estado, "ERROR");
 });
 
 console.log(`\n${pruebas} pruebas ok`);
