@@ -9,6 +9,7 @@ import {
   deshacerCambioTarjeta,
   cambiarZonasEnPantalla,
   cerrarComoFallida,
+  responderEnPantalla,
   borrarTipo,
   crearTablero,
   crearTipo,
@@ -151,6 +152,20 @@ export async function cerrarComoFallidaAction(tarjetaId: string, vistaEn?: strin
     return { ok: true };
   } catch (fallo) {
     return { ok: false, error: mensaje(fallo, "No se pudo cerrar la tarjeta como fallida") };
+  }
+}
+
+/**
+ * Responder desde la ficha la pregunta que dejó parado al Coordinador (solo el dueño o el ADMIN de la plataforma; con zona
+ * protegida, solo el dueño; lo comprueba el servicio). La tarjeta vuelve a la fila del Coordinador. No manda WhatsApp.
+ */
+export async function responderTarjetaAction(tarjetaId: string, texto: string, vistaEn?: string): Promise<Resultado> {
+  const contexto = await contextoDePantalla();
+  try {
+    await responderEnPantalla(contexto, tarjetaId, texto, vistaEn);
+    return { ok: true };
+  } catch (fallo) {
+    return { ok: false, error: mensaje(fallo, "No se pudo guardar la respuesta") };
   }
 }
 

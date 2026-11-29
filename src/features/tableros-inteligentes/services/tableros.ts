@@ -49,7 +49,9 @@ import {
   esperaASusPartes,
   marcaHechoAManoPorSistemas,
   esRepo,
+  esperaRespuestaDelDueno,
   estadoAlPonerRepo,
+  estadoTrasResponder,
   motivoNoEsDueno,
   partidaDelResultado,
   EMPIEZA_URGENTE,
@@ -58,6 +60,7 @@ import {
   PRIORIDAD_POR_DEFECTO,
   PRIORIDADES,
   prioridadDeEntrada,
+  preguntaDeLaTarjeta,
   prioridadEfectiva,
   puedeAprobarMomento,
   ALCANCE_SISTEMAS,
@@ -68,6 +71,8 @@ import {
   registroDeCierreComoFallida,
   registroDeHechoAMano,
   repoDeEntrada,
+  reparacionesTrasResponder,
+  respuestaDelDuenoDeEntrada,
   textoDeAprobarEnPantalla,
   textoDeConfirmacionParaBorrar,
   unirZonas,
@@ -281,6 +286,10 @@ export type ResultadoVista = {
   };
   /** Si el Coordinador la partió: las tarjetas hijas (ids), la causa y cuándo. */
   partida?: { hijas?: string[]; causa?: string; cuando?: string };
+  /** Lo que el dueño contestó a la pregunta del Coordinador (por voz, con la clave del Coordinador o desde la ficha). */
+  respuestaDelDueno?: { texto?: string; quien?: string; cuando?: string; pregunta?: string | null; estadoAntes?: string };
+  /** Cuando el Coordinador recoge una tarjeta parada: en qué línea del plan sigue. */
+  recogida?: { linea?: string };
   error?: {
     motivo?: string;
     en?: string;
@@ -2284,6 +2293,75 @@ export async function cerrarComoFallida(contexto: ContextoTablero, tarjetaId: un
   });
   await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "CIERRE");
   return cerrada;
+}
+
+/**
+ * Responder la pregunta del Coordinador desde la ficha (parte 2 de «Responder y seguir»): el dueño o el ADMIN de la
+ * plataforma (con zona protegida, solo el dueño; la misma regla del botón Reintentar) contesta y la tarjeta vuelve sola
+ * a la fila del Coordinador (APROBADO o PLAN_APROBADO, nunca POR_APROBAR) con un solo intento más. Todas las reglas
+ * vienen de reglas-trabajador.ts. Se guarda solo si la tarjeta sigue como se leyó; no se manda ningún WhatsApp.
+ */
+export async function responderEnPantalla(contexto: ContextoTablero, tarjetaId: unknown, texto: unknown, vistaEn?: string) {
+  const actual = await tarjetaDelNegocio(contexto, tarjetaId);
+  const persona = await personaQueAprueba(contexto.workspaceId, contexto.userId);
+  const puedeAprobar = persona.esDueno || persona.esAdminPlataforma;
+  const conZona = actual.zonaProtegida.length > 0;
+  if (!puedeAprobar || (conZona && !persona.esDueno)) {
+    throw new Error(
+      conZona
+        ? "Esta tarjeta toca una zona protegida: solo el dueño puede responderla."
+        : "Solo el dueño o el administrador de la plataforma pueden responder a esta tarjeta.",
+    );
+  }
+  const respuesta = respuestaDelDuenoDeEntrada({ texto, quien: persona.nombre });
+  if (typeof respuesta === "string") throw new Error(respuesta);
+  const previo =
+    actual.resultado && typeof actual.resultado === "object" && !Array.isArray(actual.resultado)
+      ? (actual.resultado as Record<string, unknown>)
+      : {};
+  const base = { estado: actual.estado, plan: actual.plan, resultado: previo };
+  if (!esperaRespuestaDelDueno(base)) throw new Error("Esta tarjeta no está esperando una respuesta del dueño.");
+  const CAMBIO = "La tarjeta cambió mientras la mirabas. Revísala de nuevo antes de responder.";
+  if (vistaEn && vistaEn !== actual.actualizadoEn.toISOString()) throw new Error(CAMBIO);
+  const vuelve = estadoTrasResponder(base);
+  const sinError = { ...previo };
+  delete sinError.error;
+  const ahora = new Date();
+  const resultado = {
+    ...sinError,
+    respuestaDelDueno: {
+      texto: respuesta.texto,
+      quien: respuesta.quien,
+      cuando: ahora.toISOString(),
+      pregunta: preguntaDeLaTarjeta(base),
+      estadoAntes: actual.estado,
+    },
+  };
+  const nota = `respuesta del dueño: ${respuesta.texto.replace(/\s+/g, " ").slice(0, 200)}`;
+  const salida = await prisma.$transaction(async (tx) => {
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: {
+        id: actual.id,
+        estado: actual.estado,
+        actualizadoEn: actual.actualizadoEn,
+        tipoId: actual.tipoId,
+        repo: actual.repo,
+        ...NO_BORRADA,
+      },
+      data: {
+        estado: vuelve,
+        trabajoVenceEn: null,
+        reparaciones: reparacionesTrasResponder(actual.reparaciones),
+        resultado: resultado as Prisma.InputJsonValue,
+      },
+    });
+    if (hecho.count !== 1) throw new Error(CAMBIO);
+    await anotar(tx, contexto, actual.id, "estado", { estado: actual.estado }, { estado: vuelve, nota, quien: persona.nombre });
+    await tocarTablero(tx, actual.tableroId);
+    return { titulo: actual.titulo, antes: actual.estado, ahora: vuelve, quien: persona.nombre };
+  });
+  await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "RESPUESTA");
+  return salida;
 }
 
 /**
