@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,6 +26,7 @@ const TIPOS = [
 ] as const;
 
 const usd = (n: number) => `US$ ${n.toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const textoDeSemana = (lunes: string, i: number) => (i === 0 ? "Esta semana" : `Semana del ${lunes.slice(8, 10)}/${lunes.slice(5, 7)}`);
 const horaCorta = (hora: string) => `${hora.slice(8, 10)}/${hora.slice(5, 7)} ${hora.slice(11, 13)}:00`;
 
 export function ConsumoDeClaude() {
@@ -43,10 +44,15 @@ export function ConsumoDeClaude() {
   const [semanaForm, setSemanaForm] = useState(semanas[0].lunes);
   const [modo, setModo] = useState<"costo" | "porcentaje">("costo");
   const [monto, setMonto] = useState("");
+  const [errorDelForm, setErrorDelForm] = useState<string | null>(null);
+  // La última semana pedida: una respuesta lenta de otra semana no pisa a la actual.
+  const pedida = useRef(semana);
 
   const cargar = useCallback(async (lunes: string) => {
+    pedida.current = lunes;
     setCargando(true);
     const r = await leerConsumoSemanaAction(lunes);
+    if (pedida.current !== lunes) return;
     if (r.ok) {
       setConsumo(r.consumo);
       setError(null);
@@ -64,14 +70,19 @@ export function ConsumoDeClaude() {
     const limpio = nombre.trim();
     if (tipoActual.pideNombre && !limpio) return void toast.error(`Escribe: ${tipoActual.pideNombre.toLowerCase()}.`);
     const pieza = tipo === "rutina" || tipo === "agente" ? `${tipo === "rutina" ? "rutina" : "agente"}:${limpio}` : tipo;
+    setErrorDelForm(null);
     guardar(async () => {
       const r = await anotarConsumoAManoAction({ pieza, semana: semanaForm, ...(modo === "costo" ? { costoUsd: monto } : { porcentaje: monto }) });
       if (r.ok) {
-        toast.success(`Anotado: ${usd(r.costoUsd)}`);
+        const i = semanas.findIndex((x) => x.lunes === semanaForm);
+        toast.success(`Anotado: ${usd(r.costoUsd)} (${textoDeSemana(semanaForm, i).toLowerCase()})`);
         setMonto("");
         setSemana(semanaForm);
         await cargar(semanaForm);
-      } else toast.error(r.error);
+      } else {
+        setErrorDelForm(r.error);
+        toast.error(r.error);
+      }
     });
   };
 
@@ -84,7 +95,7 @@ export function ConsumoDeClaude() {
           <NativeSelect size="sm" value={semana} onChange={(e) => setSemana(e.target.value)} aria-label="Semana del consumo">
             {semanas.map((s, i) => (
               <NativeSelectOption key={s.lunes} value={s.lunes}>
-                {i === 0 ? "Esta semana" : `Semana del ${s.lunes.slice(8, 10)}/${s.lunes.slice(5, 7)}`}
+                {textoDeSemana(s.lunes, i)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -92,11 +103,18 @@ export function ConsumoDeClaude() {
         {cargando ? <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" /> : null}
       </div>
 
-      {error ? <p className="rounded-xl border border-red-500/50 bg-red-500/10 px-3 py-2 text-sm">{error}</p> : null}
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-500/50 bg-red-500/10 px-3 py-2 text-sm">
+          <span>{error}</span>
+          <Button type="button" size="sm" variant="outline" disabled={cargando} onClick={() => void cargar(semana)}>
+            Reintentar
+          </Button>
+        </div>
+      ) : null}
 
       {consumo && !error ? (
         consumo.piezas.length ? (
-          <div className="rounded-xl border bg-card">
+          <div className={`rounded-xl border bg-card ${cargando ? "opacity-60" : ""}`} aria-busy={cargando}>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -132,6 +150,7 @@ export function ConsumoDeClaude() {
       <form onSubmit={enviar} className="space-y-2 rounded-xl border bg-card px-3 py-2 text-sm">
         <p className="font-medium">Anotar a mano</p>
         <p className="text-xs text-muted-foreground">Las rutinas, el Coach, los agentes de área y tus conversaciones no se miden solos.</p>
+        {modo === "porcentaje" ? <p className="text-xs text-muted-foreground">El % se pasa a dólares con lo medido de esa semana; si no hay nada medido, anota dólares.</p> : null}
         <div className="flex flex-wrap items-end gap-2">
           <label className="space-y-1">
             <span className="block text-muted-foreground">Pieza</span>
@@ -152,9 +171,9 @@ export function ConsumoDeClaude() {
           <label className="space-y-1">
             <span className="block text-muted-foreground">Semana</span>
             <NativeSelect size="sm" value={semanaForm} onChange={(e) => setSemanaForm(e.target.value)} aria-label="Semana a anotar">
-              {semanas.map((s) => (
+              {semanas.map((s, i) => (
                 <NativeSelectOption key={s.lunes} value={s.lunes}>
-                  {s.lunes}
+                  {textoDeSemana(s.lunes, i)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -175,6 +194,11 @@ export function ConsumoDeClaude() {
             Anotar
           </Button>
         </div>
+        {errorDelForm ? (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {errorDelForm}
+          </p>
+        ) : null}
       </form>
 
       <div className="space-y-1">

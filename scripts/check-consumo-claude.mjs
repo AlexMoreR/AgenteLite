@@ -299,4 +299,36 @@ await prueba("leerConsumoSemana y anotarConsumoAMano: las filas «a mano» entra
   assert.equal((await servicio.anotarConsumoAMano({ workspaceId: "wsA" }, { pieza: "coach", semana: "2026-11-23" })).ok, false);
 });
 
+await prueba("un latido de la misma hora sin % de semana no borra el que ya estaba", async () => {
+  const con = { tareas: [], pausaUso: { sesion: { porcentaje: 10, reinicio: "" }, semana: { porcentaje: 40, reinicio: "" } } };
+  await latidos.guardarLatido(contextoA, con, new Date("2026-11-29T15:05:00Z"));
+  await latidos.guardarLatido(contextoA, { tareas: [], pausaUso: { sesion: { porcentaje: 11, reinicio: "" } } }, new Date("2026-11-29T15:20:00Z"));
+  assert.equal(horas.get("wsA|2026-11-29T10").sesionPct, 11);
+  assert.equal(horas.get("wsA|2026-11-29T10").semanaPct, 40);
+});
+
+await prueba("las acciones de servidor: una asesora no lee ni anota (y no toca la base); el dueño y el ADMIN sí; el negocio sale de la sesión", async () => {
+  let acceso = { isOwner: false, role: "MEMBER", workspaceId: "wsA", userId: "u1" };
+  const acciones = cargar("src/app/actions/consumo-claude-actions.ts", {
+    ...mocks,
+    "@/lib/client-workspace-access": { requireClientWorkspaceAccess: async () => acceso },
+  });
+  const llamadas = [];
+  const original = prismaFalso.consumoClaude.findMany;
+  prismaFalso.consumoClaude.findMany = async (...a) => (llamadas.push(a), original(...a));
+  try {
+    assert.equal((await acciones.leerConsumoSemanaAction("2026-11-23")).ok, false);
+    assert.equal((await acciones.anotarConsumoAManoAction({ pieza: "coach", semana: "2026-11-23", costoUsd: 1 })).ok, false);
+    assert.equal(llamadas.length, 0);
+    assert.equal(guardadas.size, 0);
+    acceso = { isOwner: true, role: "MEMBER", workspaceId: "wsA", userId: "u1" };
+    assert.equal((await acciones.anotarConsumoAManoAction({ pieza: "coach", semana: "2026-11-23", costoUsd: 1, workspaceId: "wsB" })).ok, true);
+    assert.ok([...guardadas.keys()].every((k) => k.startsWith("wsA|")));
+    acceso = { isOwner: false, role: "ADMIN", workspaceId: "wsA", userId: "u2" };
+    assert.equal((await acciones.leerConsumoSemanaAction("2026-11-23")).ok, true);
+  } finally {
+    prismaFalso.consumoClaude.findMany = original;
+  }
+});
+
 console.log(`\n${pruebas} pruebas pasaron`);

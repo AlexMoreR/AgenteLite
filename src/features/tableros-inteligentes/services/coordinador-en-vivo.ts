@@ -252,7 +252,8 @@ async function guardarUsoDeLaHora(workspaceId: string, pausaUso: LatidoGuardado[
   await prisma.usoClaudeHora.upsert({
     where: { workspaceId_hora: { workspaceId, hora } },
     create: { workspaceId, hora, sesionPct, semanaPct },
-    update: { sesionPct, semanaPct },
+    // Un latido de la misma hora sin % de semana no borra el que ya estaba.
+    update: { sesionPct, ...(semanaPct !== null ? { semanaPct } : {}) },
   });
 }
 
