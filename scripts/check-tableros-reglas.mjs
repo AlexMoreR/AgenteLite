@@ -3040,6 +3040,26 @@ prueba("parecidas: solo lee (no cambia el estado) y vale solo desde PLANEANDO", 
   assert.equal(trabajo.TRANSICIONES_DEL_TRABAJADOR["ya-hecha"].a, "HECHO");
 });
 
+prueba("recoger (29-nov-2026): ya_hecha y plan_nuevo son decisiones válidas; ya-hecha y ya_hecha sueltan a las que esperaban (HECHO + madre)", () => {
+  assert.deepEqual([...trabajo.DECISIONES_DE_RECOGER], ["reintentar", "partir", "dueno", "ya_hecha", "plan_nuevo"]);
+  assert.equal(trabajo.decisionDeRecogerDeEntrada(" YA_HECHA "), "ya_hecha");
+  assert.equal(trabajo.decisionDeRecogerDeEntrada("plan_nuevo"), "plan_nuevo");
+  const fuente = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
+  const sql = readFileSync("src/features/tableros-inteligentes/services/sql-trabajador.ts", "utf8");
+  // ya-hecha (planear o construir): HECHO y cierra la madre, igual que una subida.
+  assert.match(fuente, /if \(accion === "subida" \|\| accion === "ya-hecha"\) await cerrarLaMadreSiToca\(tx, contexto, actual\);/);
+  // ya_hecha al recoger (ERROR -> HECHO): también cierra la madre y archiva.
+  const recoger = fuente.slice(fuente.indexOf('if (decision === "ya_hecha") {'), fuente.indexOf('if (decision === "plan_nuevo") {'));
+  assert.match(recoger, /estado: "HECHO"/);
+  assert.match(recoger, /cerrarLaMadreSiToca\(tx, contexto, actual\)/);
+  assert.match(recoger, /archivarAlTerminar\(actual\.id\)/);
+  // Las flechas de dependencia se liberan solas: solo cuenta como pendiente el origen que no está en HECHO.
+  assert.match(sql, /o\."estado" <> 'HECHO'/);
+  // plan_nuevo vuelve a APROBADO (planear otra vez), no a PLAN_APROBADO.
+  const planNuevo = fuente.slice(fuente.indexOf('if (decision === "plan_nuevo") {'), fuente.indexOf('if (decision === "partir") {'));
+  assert.match(planNuevo, /estado: "APROBADO"/);
+});
+
 prueba("repetidaDeEntrada: tipo, otraId y linea obligatorios; motivo y detalle opcionales", () => {
   assert.match(trabajo.repetidaDeEntrada({ otraId: "abc", linea: "x" }), /tipo/);
   assert.match(trabajo.repetidaDeEntrada({ tipo: "igual", otraId: "abc", linea: "x" }), /tipo/);

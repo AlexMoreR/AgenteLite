@@ -29,6 +29,7 @@
 import { agenteDelRepo, anotarLeccion, leccionDe, tresLineasDe } from "./agentes.mjs";
 import { crearAjusteDeCupos, motivoDelSemaforo, semaforoDeLaCarga } from "./ajuste-de-cupos.mjs";
 import { anotarIncidente } from "./bitacora.mjs";
+import { repoCorrecto } from "./repo-correcto.mjs";
 import { candidatasQueChocan, huellaDeTarjeta, motivoDeChoque } from "./choques.mjs";
 import { crearColaPesada } from "./cola.mjs";
 import { debePartirAntes, ordenarCandidatas, partesSinAlcanceNuevo } from "./reparto.mjs";
@@ -39,6 +40,7 @@ import {
   TOPE_DE_REPARACIONES,
   TOPE_INTENTOS_DE_SUBIDA,
   causaConMarca,
+  leccionDelIntentoAnterior,
   causaExterna,
   MARCA_DE_CAUSA_EXTERNA,
   causasDistintas,
@@ -73,6 +75,7 @@ import {
   sePuedeRevisarDeNuevo,
   subir,
   yaEstaEnMain,
+  yaEstaEnMainAntesDeConstruir,
 } from "./etapas.mjs";
 import { buscarDependenciaEnMain, esRamaDelTrabajador, idCorto, nombreDeRama } from "./git.mjs";
 import { MEDIR_POR_DEFECTO, medirTarjeta, referenciasParaDepender, textoDeLaMedida } from "./medir.mjs";
@@ -256,6 +259,12 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       const recomendada = recomendadaDeCambioDeRepo(tarjeta);
       const porRecomendada = recomendada && (await cambiarDeRepoPorElPlan({ crm, config, registro }, tarjeta, { ...recomendada, origen: "plan", etapa: hacer }));
       if (porRecomendada) return porRecomendada;
+      // Ya está en main (29-nov-2026): migración repetida (aunque tenga otro nombre), archivos y funciones del plan. HECHO sin construir.
+      const yaHecho = await yaEstaEnMainAntesDeConstruir(contexto, tarjeta);
+      if (yaHecho) {
+        const cerrada = await cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho);
+        if (cerrada.yaHecha) return cerrada;
+      }
     }
     const salida = await etapa(contexto, tarjeta);
     // Repo corregido antes de planear (27-nov-2026): lo que sigue (cambiar de repo por el plan, avisos, errores) va con el repo nuevo.
@@ -277,6 +286,15 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
         salida.necesita = { tipo: "decisión", detalle: avisoDeRepetida.preguntar };
       } else if (avisoDeRepetida.aviso) {
         salida.plan = `${avisoDeRepetida.aviso}\n\n${salida.plan}`;
+      }
+    }
+    // Ya está en main (29-nov-2026): con el plan recién escrito, si main ya trae la migración, los archivos y las funciones, no se manda
+    // el plan: la tarjeta pasa a HECHO con ese commit (y suelta a las que esperaban).
+    if (hacer === "planear" && conReparaciones && typeof salida.plan === "string" && !salida.necesita) {
+      const yaHecho = await yaEstaEnMainAntesDeConstruir(contexto, tarjeta, salida.plan);
+      if (yaHecho) {
+        const cerrada = await cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho);
+        if (cerrada.yaHecha) return cerrada;
       }
     }
     let respuesta;
@@ -579,6 +597,30 @@ async function cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, yaHecho) {
     await soltar(crm, registro, tarjeta, `Ya estaba hecho (commit ${yaHecho.commit}) pero el CRM no lo cerró: ${error.message}`.slice(0, 500));
     return { ok: true, estado: null, yaHecha: false };
   }
+}
+
+/**
+ * YA ESTÁ EN MAIN ANTES DE CONSTRUIR (29-nov-2026): cierra como ya hecha (cerrarComoYaHecha → crm.yaHecha) y deja el incidente en la
+ * bitácora (clase ya_en_main). Si el CRM no lo cierra, no anota nada y la tarjeta sigue como si no se hubiera revisado.
+ */
+async function cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho) {
+  const cerrada = await cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, yaHecho);
+  if (cerrada.yaHecha) {
+    anotarIncidente({
+      config,
+      registro,
+      tarjeta,
+      repo: tarjeta.repo,
+      queFallo: "ya_en_main",
+      causa: enUnaLinea(yaHecho.motivo),
+      lineasDelError: [],
+      comoSeResolvio: "ya_en_main",
+      clase: "ya_en_main",
+      commit: yaHecho.commit,
+      queSeIntento: { numero: Math.max(1, Number(tarjeta.intentos) || 1), detalle: `se cerró al ${hacer === "planear" ? "planear" : "construir"}, sin construir` },
+    });
+  }
+  return { ...cerrada, categoria: "ya_en_main", accion: "ya_en_main", commit: yaHecho.commit };
 }
 
 /**
@@ -966,6 +1008,21 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
     // sí, se cambia de repo (o se vuelve a planear) en vez de gastar la reparación plan_nuevo u opus.
     const porRepo = await cambiarDeRepoSiHaceFalta({ crm, config, registro }, tarjeta, { origen: "no_cambio_nada", etapa: hacer });
     if (porRepo) return { ...porRepo, motivo, zonas: error?.zonas ?? [] };
+    // 29-nov-2026: si el plan no basta, se mira la tarjeta misma (título y detalle): si nombra archivos del otro repo, se cambia el
+    // repo en vez de repetir el intento. Si nada aplica, decidir() elige plan_nuevo (nunca el mismo reintento).
+    const correcto = await repoCorrecto(contexto, tarjeta);
+    if (correcto?.repo && correcto.repo !== tarjeta.repo) {
+      const causaDeRepo = enUnaLinea(`${correcto.motivo}`);
+      const porTarjeta = await pedirCambioDeRepo({ crm, config, registro }, tarjeta, {
+        repo: correcto.repo,
+        causa: causaDeRepo,
+        lineasDelError: [causaDeRepo],
+        accion: "cambiar_repo",
+        origen: "no_cambio_nada",
+        etapa: hacer,
+      });
+      if (porTarjeta) return { ...porTarjeta, motivo, zonas: error?.zonas ?? [] };
+    }
   }
 
   // 2b. Tres causas distintas sin resolverlo: UNA fila en el registro del Coordinador para el CTO (nunca al dueño ni por WhatsApp).
@@ -1092,7 +1149,9 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
   if (decision.accion === "reparar") {
     // 160 + la marca (19) + lo que agrega el CRM (" (estrategia: opus)", 19) caben en sus 200 letras: la marca no se corta.
     // 25-nov-2026: con el link de la sesión de la nube en la causa, el link no se corta (causaConMarca).
-    const causa = decision.estrategia ? causaConMarca(intento.causa, decision.estrategia) : intento.causa;
+    // 29-nov-2026: el plan_nuevo lleva el intento anterior como lección (en la causa, con su marca): nunca el mismo reintento.
+    const leccion = decision.estrategia === "plan_nuevo" ? leccionDelIntentoAnterior(tarjeta.ultimosIntentos) : "";
+    const causa = decision.estrategia ? causaConMarca(leccion ? `${enUnaLinea(intento.causa, 70)} ${leccion}` : intento.causa, decision.estrategia) : intento.causa;
     // Antes de reparar, la causa y qué cambia frente al intento anterior (el siguiente intento los recibe en su prompt).
     const queCambia = decision.queCambia ?? queCambiaFrenteAlAnterior(diagnostico, tarjeta.ultimosIntentos, decision.estrategia);
     registro.info(`CAUSA: ${intento.causa} | QUÉ CAMBIA: ${queCambia}`);

@@ -2131,7 +2131,7 @@ async function pedirCausaExterna(contexto: ContextoTrabajador, actual: FilaParaT
  */
 async function recogerTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
   const decision = decisionDeRecogerDeEntrada(cuerpo.decision);
-  if (!decision) throw new ErrorDelTrabajador("Falta la decisión: reintentar, partir o dueno.", 400);
+  if (!decision) throw new ErrorDelTrabajador("Falta la decisión: reintentar, partir, dueno, ya_hecha o plan_nuevo.", 400);
   const previo = resultadoComoObjeto(actual.resultado);
   const antes = recogidaDelResultado(previo);
   const causa = causaDeEntrada(cuerpo.causa, "El Coordinador recogió la tarjeta que estaba en ERROR.");
@@ -2159,6 +2159,76 @@ async function recogerTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrab
     if (topeReal) throw new ErrorDelTrabajador(topeReal, 409);
   }
   const recogida = { veces: antes.veces + 1, ultima: ahora.toISOString(), linea: null };
+
+  if (decision === "ya_hecha") {
+    // Ya estaba en main (el Coordinador comprobó el commit con git): ERROR -> HECHO sin construir, y cierra la madre si toca.
+    // Las tarjetas que esperaban a esta se sueltan solas: su flecha de dependencia se libera cuando la tarjeta queda HECHO.
+    const commit = typeof cuerpo.commit === "string" ? cuerpo.commit.trim().slice(0, 40) : "";
+    if (!/^[0-9a-f]{7,40}$/i.test(commit)) throw new ErrorDelTrabajador("Falta el commit de main donde ya estaba hecho.", 400);
+    const motivo = typeof cuerpo.motivo === "string" ? cuerpo.motivo.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+    const yaEstabaHecho = { commit, motivo, nota: notaDeYaHecha(commit), cuando: ahora.toISOString() };
+    const { error: _errorViejo, ...sinError } = previo;
+    void _errorViejo;
+    const respuesta = await prisma.$transaction(async (tx) => {
+      const hecho = await tx.tarjetaTablero.updateMany({
+        where: { id: actual.id, estado: "ERROR", borradoEn: null },
+        data: { estado: "HECHO", trabajoVenceEn: null, resultado: { ...sinError, recogida, yaEstabaHecho } as Prisma.InputJsonValue },
+      });
+      if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+      await anotarTrabajador(tx, contexto, actual.id, { estado: "ERROR" }, { estado: "HECHO", nota: motivo ? `${yaEstabaHecho.nota}: ${motivo}` : yaEstabaHecho.nota, yaEstabaHecho });
+      await cerrarLaMadreSiToca(tx, contexto, actual);
+      await tocarTableros(tx, [actual.tableroId], ahora);
+      return { ok: true, estado: "HECHO", recogidas: recogida.veces, link: linkDeLaTarjeta(actual.id) };
+    });
+    await archivarAlTerminar(actual.id);
+    return respuesta;
+  }
+
+  if (decision === "plan_nuevo") {
+    // Nunca el mismo reintento (29-nov-2026): vuelve a APROBADO para planearla otra vez con el main de hoy (el plan viejo queda en el
+    // historial). Con `repo` (gestion o aizencrm) además se le cambia el repo, y eso comparte el tope de cambios de cambiar-repo.
+    let nuevo: string | null;
+    try {
+      nuevo = repoDeEntrada(cuerpo.repo) ?? null;
+    } catch (fallo) {
+      throw new ErrorDelTrabajador(fallo instanceof Error ? fallo.message : "Ese repo no existe.", 400);
+    }
+    const cambia = nuevo !== null && nuevo !== actual.repo;
+    if (cambia) {
+      const anteriores = await prisma.intentoTarjeta.findMany({ where: { tarjetaId: actual.id, categoria: "repo_equivocado" }, select: { categoria: true, causa: true } });
+      const topeRepo = puedeCambiarDeRepo(cambiosDeRepo(anteriores));
+      if (topeRepo) throw new ErrorDelTrabajador(topeRepo, 409);
+    }
+    return prisma.$transaction(async (tx) => {
+      const hecho = await tx.tarjetaTablero.updateMany({
+        where: { id: actual.id, estado: "ERROR", borradoEn: null },
+        data: { estado: "APROBADO", trabajoVenceEn: null, resultado: { ...previo, recogida } as Prisma.InputJsonValue, ...(cambia ? { repo: nuevo } : {}) },
+      });
+      if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+      await anotarTrabajador(
+        tx,
+        contexto,
+        actual.id,
+        { estado: "ERROR", ...(cambia ? { repo: actual.repo } : {}) },
+        { estado: "APROBADO", nota: `recogida ${recogida.veces} de 2: se vuelve a planear (${causa})`, ...(cambia ? { repo: nuevo } : {}) },
+      );
+      await anotarIntento(
+        tx,
+        actual.id,
+        {
+          etapa: "planear",
+          categoria: cambia ? "repo_equivocado" : (categoriaDeEntrada(cuerpo.categoria) ?? "no_cambio_nada"),
+          causa: cambia ? causaDeEntrada(notaDeCambioDeRepo(actual.repo, nuevo, causa)) : causaConEstrategia(causa, "plan_nuevo"),
+          error: errorDeIntentoDeEntrada(cuerpo.error),
+          accion: cambia ? "esperar" : "reparar",
+          cuentaComoIntento: false,
+        },
+        ahora,
+      );
+      await tocarTableros(tx, [actual.tableroId], ahora);
+      return { ok: true, estado: "APROBADO", recogidas: recogida.veces, repo: cambia ? nuevo : actual.repo, cambio: cambia, link: linkDeLaTarjeta(actual.id) };
+    });
+  }
 
   if (decision === "partir") {
     // Se marca la recogida antes de partir (si partir falla, la tarjeta sigue en ERROR pero ya gastó esta recogida).

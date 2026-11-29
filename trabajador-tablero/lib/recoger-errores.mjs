@@ -11,7 +11,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { TOPE_DE_INTENTOS_REALES, diagnosticar, enUnaLinea, intentosRealesDeUnaTarjetaEnError } from "./diagnostico.mjs";
+import { yaEstaEnMain } from "./etapas.mjs";
 import { fechaBogota } from "./motores.mjs";
+import { repoCorrecto as repoCorrectoReal } from "./repo-correcto.mjs";
 
 export const RECOGER_POR_DEFECTO = { activo: true, maximoPorDia: 6, maximoPorTarjeta: 2 };
 
@@ -75,8 +77,13 @@ export function decidirRecogida(tarjeta, { maximoPorTarjeta = RECOGER_POR_DEFECT
     if (tarjeta?.esParte) return { ...base, accion: "reintentar", nube: true, motivo: "es una parte que se pasó de tiempo: se reintenta (va a la nube)" };
     return { ...base, accion: "partir", nube: true, motivo: "se pasó de tiempo o de tamaño: se parte (lo grande va a la nube)" };
   }
-  if (diagnostico.categoria === "no_cambio_nada" || (diagnostico.categoria === "otra" && veces === 0)) {
-    return { ...base, accion: "reintentar", motivo: diagnostico.categoria === "otra" ? "causa desconocida: un reintento" : "Claude no cambió nada: se reintenta (al planear mira sus dependencias)" };
+  // 29-nov-2026 («nunca reintentar igual»): un "no cambió nada" no se reintenta con lo mismo. El recogedor mira si ya está en main (ya_hecha) y
+  // si está en el repo equivocado (plan_nuevo con repo); si nada aplica, vuelve a planear con el main de hoy (plan_nuevo).
+  if (diagnostico.categoria === "no_cambio_nada") {
+    return { ...base, accion: "plan_nuevo", motivo: "Claude no cambió nada: se mira si ya está en main o en otro repo y, si no, se vuelve a planear (nunca el mismo reintento)" };
+  }
+  if (diagnostico.categoria === "otra" && veces === 0) {
+    return { ...base, accion: "reintentar", motivo: "causa desconocida: un reintento" };
   }
   return {
     ...base,
@@ -91,7 +98,16 @@ export function decidirRecogida(tarjeta, { maximoPorTarjeta = RECOGER_POR_DEFECT
  * probar sin Claude. `ahora()` también. Una vez al día: si hoy ya se hizo, no hace nada.
  *   revisar() -> { hizo, motivo?, recogidas: [{ id, titulo, accion, motivo }] }
  */
-export function crearRecogedor({ crm, config, registro, partir, ahora = () => new Date() }) {
+export function crearRecogedor({
+  crm,
+  config,
+  registro,
+  partir,
+  ahora = () => new Date(),
+  // Se inyectan para probar sin git (por defecto, los reales). yaEnMain(tarjeta) -> { commit, motivo } | null; repoCorrecto(tarjeta) -> { repo, motivo } | null.
+  yaEnMain = (tarjeta) => yaEstaEnMain({ config, registro }, tarjeta),
+  repoCorrecto = (tarjeta) => repoCorrectoReal({ config, registro }, tarjeta),
+}) {
   const ajustes = () => ({ ...RECOGER_POR_DEFECTO, ...(config.recogerErrores ?? {}) });
 
   return {
@@ -118,7 +134,23 @@ export function crearRecogedor({ crm, config, registro, partir, ahora = () => ne
         // La misma línea para el dueño de ayer no se vuelve a escribir ni gasta un cupo del día.
         if (decision.accion === "dueno" && tarjeta.lineaParaElDueno === decision.linea) continue;
         try {
-          if (decision.accion === "reintentar") {
+          if (decision.accion === "plan_nuevo") {
+            // (a) ¿ya está en main? Cierra como hecha. (b) ¿repo equivocado? Cambia el repo. (c) si no, planear otra vez con el main de hoy.
+            const causa = enUnaLinea(`Recogida: ${decision.causa}`);
+            const enMain = await yaEnMain(tarjeta).catch(() => null);
+            const otroRepo = enMain ? null : await repoCorrecto(tarjeta).catch(() => null);
+            if (enMain?.commit) {
+              await crm.recoger(tarjeta.id, { decision: "ya_hecha", commit: enMain.commit, motivo: enUnaLinea(enMain.motivo, 300), categoria: decision.categoria, causa });
+              decision.motivo = `ya estaba en main (commit ${String(enMain.commit).slice(0, 10)}): HECHO sin construir`;
+              decision.accion = "ya_hecha";
+            } else if (otroRepo?.repo && otroRepo.repo !== tarjeta.repo) {
+              await crm.recoger(tarjeta.id, { decision: "plan_nuevo", repo: otroRepo.repo, categoria: decision.categoria, causa: enUnaLinea(`Recogida: ${otroRepo.motivo}`), error: tarjeta.ultimoError ?? undefined });
+              decision.motivo = `repo equivocado: pasa a ${otroRepo.repo} y se vuelve a planear`;
+            } else {
+              await crm.recoger(tarjeta.id, { decision: "plan_nuevo", categoria: decision.categoria, causa, error: tarjeta.ultimoError ?? undefined });
+              decision.motivo = "no está en main ni en otro repo: se vuelve a planear con el main de hoy";
+            }
+          } else if (decision.accion === "reintentar") {
             await crm.recoger(tarjeta.id, { decision: "reintentar", categoria: decision.categoria, causa: enUnaLinea(`Recogida: ${decision.causa}`), error: tarjeta.ultimoError ?? undefined });
           } else if (decision.accion === "partir") {
             const partes = await partir(tarjeta, enUnaLinea(`Recogida: ${decision.causa}`), tarjeta.ultimoError ?? "");

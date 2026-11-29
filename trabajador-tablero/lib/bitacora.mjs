@@ -29,6 +29,8 @@ export const QUE_FALLO = {
   // 27-nov-2026 (parte 3 de «si una reparación falla por el mismo motivo, no repetir igual»): la falla repitió la causa del intento
   // anterior y el Coordinador no la reparó igual (esperó a la dependencia o pasó al dueño).
   misma_causa: "se cortó: misma causa que el intento anterior",
+  // 29-nov-2026 («si ya está en main, HECHO sin construir»): la tarjeta se cerró como ya hecha antes de construir.
+  ya_en_main: "ya estaba hecho en main antes de construir",
 };
 
 /** Cómo se resolvió: la decisión que se tomó en ese momento. */
@@ -98,6 +100,8 @@ const REGLA_POR_CLASE = {
   repo_equivocado: "Buscar los archivos de la tarjeta en cada repo antes de planear; si están en el otro, cambiar el repo.",
   // 27-nov-2026 (parte 3 de «si una reparación falla por el mismo motivo, no repetir igual»).
   misma_causa: "Si la falla repite la causa del intento anterior, no se repara igual: se espera a la dependencia o se corta con el motivo.",
+  // 29-nov-2026 («si ya está en main, HECHO sin construir»).
+  ya_en_main: "Antes de planear o construir, mirar si main ya trae la migración (aunque tenga otro nombre), los archivos y las funciones del plan; si sí, cerrar como hecha con ese commit.",
   desconocida: "Leer los registros completos del servidor y anotar la causa cuando se sepa.",
 };
 
@@ -336,6 +340,19 @@ export const INCIDENTES_CONOCIDOS = Object.freeze([
     lineasDelError: Object.freeze([]),
     comoSeResolvio: "cambio_de_repo",
     clase: "repo_equivocado",
+  }),
+  // 25-nov-2026: el plan pedía la migración 20261125000000_indices_de_actividad y main ya traía 20261125000000_indices_ultima_accion
+  // (commit 10347bdb) con los mismos índices: se perdieron varios intentos construyendo algo que ya estaba hecho.
+  Object.freeze({
+    fecha: null,
+    tarjeta: Object.freeze({ id: "Índices de Message (URGENTE, parte 1)", titulo: "Índices de Message (URGENTE, parte 1)" }),
+    repo: "aizencrm",
+    commit: "10347bdb",
+    queFallo: "ya_en_main",
+    causa: "El plan pedía la migración 20261125000000_indices_de_actividad y main ya traía 20261125000000_indices_ultima_accion con los mismos índices.",
+    lineasDelError: Object.freeze([]),
+    comoSeResolvio: "ya_en_main",
+    clase: "ya_en_main",
   }),
 ]);
 

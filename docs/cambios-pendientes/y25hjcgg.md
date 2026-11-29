@@ -1,0 +1,3 @@
+## Advertencias de operación
+- `coordinador_ya_en_main`: antes de planear o construir, el Coordinador mira en origin/main si el plan ya está hecho (la misma migración, aunque tenga otro nombre, o los mismos índices; o los archivos nuevos y funciones del plan). Si sí, cierra la tarjeta como HECHO con ese commit sin construir y suelta a las que esperaban. Un plan que pide migración y además otro código no se cierra solo por la migración.
+- `recoger_no_cambio_nada`: el recogedor diario ya no reintenta igual un «no cambió nada»: si ya está en main lo cierra (HECHO), si el repo es otro cambia el repo, y si no vuelve a planear con el main de hoy.

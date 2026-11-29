@@ -193,7 +193,8 @@ try {
   });
 
   await prueba("INCIDENTES_CONOCIDOS: T-875 de Gestión (no arrancó, commit c42a476), sin causa inventada", () => {
-    assert.equal(INCIDENTES_CONOCIDOS.length, 2, "T-875 y T-940");
+    assert.equal(INCIDENTES_CONOCIDOS.length, 3, "T-875, T-940 e Índices de Message");
+    assert.ok(INCIDENTES_CONOCIDOS.some((i) => i.clase === "ya_en_main" && i.commit === "10347bdb" && i.repo === "aizencrm"));
     const t875 = INCIDENTES_CONOCIDOS.find((incidente) => incidente.tarjeta.id === "T-875");
     assert.equal(t875.tarjeta.id, "T-875");
     assert.equal(t875.repo, "gestion");
@@ -354,7 +355,7 @@ try {
     assert.match(textoGes, /^# Bitácora de incidentes: gestion\n/);
     assert.equal(veces(textoGes, "<!-- incidente:T-875:fecha no registrada -->"), 1);
     assert.match(textoGes, /^- Repo: gestion \(commit c42a476\)$/m);
-    assert.match(avisos.at(-1), /Bitácora de la noche: pasé 3 entrada\(s\) a aizencrm y 1 entrada\(s\) a gestion/);
+    assert.match(avisos.at(-1), /Bitácora de la noche: pasé 4 entrada\(s\) a aizencrm y 1 entrada\(s\) a gestion/);
     assert.equal(leerEstadoDeLaBitacora(config.carpetaTrabajo).hecho, true);
     assert.equal(fs.existsSync(path.join(config.carpetaTrabajo, "wt", "bitacora-nocturna-aizencrm")), false, "no deja la copia aparte");
     // El mismo día no se repite.
@@ -378,7 +379,7 @@ try {
     assert.equal(commits(ges.remoto), "2");
     const textoCrm2 = enRemoto(crm.remoto, "docs/incidentes.md");
     assert.ok(textoCrm2.startsWith(textoCrm.trimEnd()), "lo de antes queda igual");
-    assert.equal(veces(textoCrm2, "<!-- incidente:"), 4, "las 2 de antes, T-940 y la nueva");
+    assert.equal(veces(textoCrm2, "<!-- incidente:"), 5, "las 2 de antes, T-940, Índices de Message y la nueva");
 
     // Si git falla (el remoto desaparece), no lanza: avisa, cuenta el intento y para a los 3 intentos de la noche.
     anotarIncidente({ config, registro: log, ...base, fecha: "2026-11-27 09:00", causa: "cuarta causa" });

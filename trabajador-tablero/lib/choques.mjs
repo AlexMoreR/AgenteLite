@@ -81,7 +81,7 @@ export function archivosDelPlan(plan) {
 }
 
 /** Una línea de la parte 5 que dice que el archivo se crea: "(nuevo)", "crear" o "se crea". */
-const LINEA_DE_ARCHIVO_NUEVO = /\(\s*nuev[oa]s?\s*\)|\bcrear\b|\bse\s+crean?\b/i;
+export const LINEA_DE_ARCHIVO_NUEVO = /\(\s*nuev[oa]s?\s*\)|\bcrear\b|\bse\s+crean?\b/i;
 
 /**
  * Las rutas del plan que YA deberían existir (27-nov-2026, «nunca construir en el repo equivocado»): las de archivosDelPlan sin
@@ -95,6 +95,31 @@ export function archivosExistentesDelPlan(plan) {
     if (LINEA_DE_ARCHIVO_NUEVO.test(linea)) for (const ruta of archivosDeTexto(linea)) nuevos.add(ruta);
   }
   return archivosDelPlan(plan).filter((ruta) => !nuevos.has(ruta));
+}
+
+/**
+ * Las rutas que el plan CREA (29-nov-2026, «si ya está en main, HECHO sin construir»): las que en su línea dicen "(nuevo)",
+ * "crear" o "se crea" (la misma expresión LINEA_DE_ARCHIVO_NUEVO de archivosExistentesDelPlan). Sin comodines ni carpetas.
+ */
+export function archivosNuevosDelPlan(plan) {
+  const nuevos = new Set();
+  for (const linea of String(plan ?? "").split(/\r?\n/)) {
+    if (!LINEA_DE_ARCHIVO_NUEVO.test(linea)) continue;
+    for (const ruta of archivosDeTexto(linea)) if (!ruta.includes("*") && /\.[A-Za-z0-9]+$/.test(ruta)) nuevos.add(ruta);
+  }
+  return [...nuevos];
+}
+
+/**
+ * Los nombres de las funciones que el plan dice exportar: "export function x", "export async function x", "export const x" y
+ * "función `x(…)`". Solo identificadores válidos (van a un `git grep`).
+ */
+export function funcionesDelPlan(plan) {
+  const nombres = new Set();
+  const texto = String(plan ?? "");
+  for (const m of texto.matchAll(/\bexport\s+(?:async\s+)?(?:function\*?|const|class)\s+([A-Za-z_$][\w$]*)/g)) nombres.add(m[1]);
+  for (const m of texto.matchAll(/\bfunci[oó]n(?:es)?\s+(?:nuev[ao]s?\s+)?[`«"]([A-Za-z_$][\w$]*)/gi)) nombres.add(m[1]);
+  return [...nombres].filter((nombre) => nombre.length >= 4);
 }
 
 export function archivosDeTexto(texto) {

@@ -34,6 +34,7 @@ import {
   ErrorDeGit,
   archivosCambiados,
   buscarEnMain,
+  buscarEnMainPorElPlan,
   crearWorktree,
   diffDeArchivos,
   esRamaDelTrabajador,
@@ -316,7 +317,11 @@ export async function yaEstaEnMain(contexto, tarjeta) {
     // El manual y las notas de cambios pendientes los nombran casi todos los planes: no sirven para reconocer la tarea.
     const archivos = archivosDelPlan(tarjeta.plan).filter((ruta) => !noChoca(ruta, []));
     const encontrado = await buscarEnMain(repo, tarjeta, archivos);
-    if (!encontrado) return null;
+    if (!encontrado) {
+      // 29-nov-2026: si por id y título no hay nada, se prueban las comprobaciones del plan (migración repetida, archivos y funciones).
+      const porElPlan = await yaEstaEnMainPorElPlan(contexto, tarjeta, repo);
+      return porElPlan ? { commit: porElPlan.commit, motivo: enUnaLinea(`Claude no cambió ningún archivo. ${porElPlan.motivo}`, 300) } : null;
+    }
     if (!(await commitEstaEnMain(repo, encontrado.commit))) {
       contexto.registro?.aviso?.(`buscarEnMain dio el commit ${encontrado.commit.slice(0, 10)}, pero no está en ${repo.remoto}/${repo.ramaBase}: no le creo`);
       return null;
@@ -328,6 +333,32 @@ export async function yaEstaEnMain(contexto, tarjeta) {
     return { commit: encontrado.commit, motivo: enUnaLinea(motivo, 300) };
   } catch (error) {
     contexto.registro?.aviso?.(`no se pudo buscar en main si ya estaba hecho (${String(error?.message ?? error).split("\n")[0]}): se repara como siempre`);
+    return null;
+  }
+}
+
+/** Las comprobaciones del plan (git.mjs: buscarEnMainPorElPlan) confirmadas con commitEstaEnMain. { commit, motivo } o null. */
+async function yaEstaEnMainPorElPlan(contexto, tarjeta, repo) {
+  const encontrado = await buscarEnMainPorElPlan(repo, tarjeta.plan);
+  if (!encontrado) return null;
+  if (!(await commitEstaEnMain(repo, encontrado.commit))) {
+    contexto.registro?.aviso?.(`buscarEnMainPorElPlan dio el commit ${encontrado.commit.slice(0, 10)}, pero no está en ${repo.remoto}/${repo.ramaBase}: no le creo`);
+    return null;
+  }
+  return encontrado;
+}
+
+/**
+ * ANTES DE PLANEAR O CONSTRUIR (29-nov-2026, «si ya está en main, HECHO sin construir»): solo las comprobaciones del plan, sin
+ * Claude y sin buscar por título. `tarjeta.plan` puede ser el plan recién escrito (se pasa `plan`). { commit, motivo } o null.
+ */
+export async function yaEstaEnMainAntesDeConstruir(contexto, tarjeta, plan = tarjeta?.plan) {
+  try {
+    const repo = configDelRepo(contexto, tarjeta);
+    const encontrado = await yaEstaEnMainPorElPlan(contexto, { ...tarjeta, plan }, repo);
+    return encontrado ? { commit: encontrado.commit, motivo: enUnaLinea(`Ya estaba hecho en ${repo.ramaBase} antes de construir: ${encontrado.motivo}`, 300) } : null;
+  } catch (error) {
+    contexto.registro?.aviso?.(`no se pudo revisar si el plan ya estaba en main (${String(error?.message ?? error).split("\n")[0]}): se sigue como siempre`);
     return null;
   }
 }

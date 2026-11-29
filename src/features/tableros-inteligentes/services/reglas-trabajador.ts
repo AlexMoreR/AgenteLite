@@ -2273,7 +2273,9 @@ export function recogidaDelResultado(resultado: unknown): RecogidaDelResultado {
   };
 }
 
-export const DECISIONES_DE_RECOGER = ["reintentar", "partir", "dueno"] as const;
+// 29-nov-2026 («si ya está en main, HECHO sin construir»): un "no cambió nada" ya no se reintenta igual. `ya_hecha` cierra la tarjeta
+// (HECHO con el commit de main) y `plan_nuevo` la vuelve a APROBADO (con `repo`, cambiándole el repo) para planearla otra vez.
+export const DECISIONES_DE_RECOGER = ["reintentar", "partir", "dueno", "ya_hecha", "plan_nuevo"] as const;
 export type DecisionDeRecoger = (typeof DECISIONES_DE_RECOGER)[number];
 
 /** La decisión que manda el Coordinador al recoger: null si no es una de la lista. */

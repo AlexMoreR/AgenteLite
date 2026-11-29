@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { archivosDelPlan, archivosNuevosDelPlan, funcionesDelPlan, noChoca } from "./choques.mjs";
 import { correr, ultimasLineas } from "./procesos.mjs";
 
 export class ErrorDeGit extends Error {}
@@ -383,6 +384,126 @@ export async function buscarDependenciaEnMain(repo, otra) {
       ({ commit, asunto }) => !COMMIT_DE_SENAL.test(asunto) && !deshechos.some((corto) => commit.startsWith(corto)) && normalizarParaBuscar(asunto).includes(titulo),
     );
     return encontrado ? { commit: encontrado.commit, asunto: encontrado.asunto, por: "titulo" } : null;
+  } catch {
+    return null;
+  }
+}
+
+/*
+  ¿EL PLAN YA ESTÁ EN MAIN? (29-nov-2026, caso «Índices de Message (URGENTE, parte 1)»). El plan pedía la migración
+  20261125000000_indices_de_actividad y main ya traía 20261125000000_indices_ultima_accion (commit 10347bdb) con los mismos
+  índices: se perdieron varios intentos construyendo algo hecho. Antes de planear o construir se mira, sin Claude:
+    (a) MIGRACIÓN REPETIDA: cada prisma/migrations/<nombre>/ que nombra el plan ya está en main con ese nombre, o una migración
+        de main trae TODOS los índices del plan. Los índices se comparan por tabla, columnas, INCLUDE y WHERE: no cuentan el
+        nombre del índice, IF NOT EXISTS, CONCURRENTLY, mayúsculas ni espacios. Si el plan pide además otros archivos de código
+        (no migraciones, no schema.prisma, no documentos ni pruebas), esto solo no basta y no se cierra la tarjeta.
+    (b) ARCHIVOS Y FUNCIONES: todos los archivos que el plan marca como nuevos ya existen en main y todas las funciones export
+        que nombra ya están (git grep).
+  Devuelve { commit, motivo } o null. El commit sale de `git log -1 --format=%H origin/main -- <ruta>`; quien lo usa lo confirma con
+  commitEstaEnMain. Nunca lanza: si algo falla, null (y la tarjeta sigue como siempre).
+*/
+
+const RUTA_DE_MIGRACION = /prisma\/migrations\/([A-Za-z0-9_.-]+)/g;
+const CREAR_INDICE = /CREATE\s+(UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:"[^"]+"|[\w$]+)?\s*ON\s+(?:ONLY\s+)?([^\s(]+)\s*(?:USING\s+\w+\s*)?\(([^;`]*?)\)\s*(?:INCLUDE\s*\(([^)]*)\)\s*)?(?:WHERE\s+([^;`]+?))?\s*(?=;|`|$)/gi;
+
+const compactar = (texto) =>
+  String(texto ?? "")
+    .toLowerCase()
+    .replace(/"/g, "")
+    .replace(/\bpublic\./g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*([(),=<>])\s*/g, "$1")
+    .trim();
+
+/** Los índices de un SQL, normalizados: «tabla|columnas|include|where» (con «unique|» al frente si es único). */
+export function indicesDeSql(sql) {
+  const firmas = new Set();
+  for (const m of String(sql ?? "").replace(/--[^\n]*/g, "").matchAll(CREAR_INDICE)) {
+    firmas.add(`${m[1] ? "unique|" : ""}${compactar(m[2])}|${compactar(m[3])}|${compactar(m[4])}|${compactar(m[5])}`);
+  }
+  return firmas;
+}
+
+/** Los nombres de carpeta de prisma/migrations que nombra el plan. */
+export function migracionesDelPlan(plan) {
+  return [...new Set([...String(plan ?? "").matchAll(RUTA_DE_MIGRACION)].map((m) => m[1]).filter((nombre) => /^\d{8,}_?\w*$/.test(nombre) || /^\d{6,}/.test(nombre)))];
+}
+
+async function ultimoCommitDe(repo, rutas) {
+  const respuesta = await git(repo.ruta, ["log", "-1", "--format=%H", `${repo.remoto}/${repo.ramaBase}`, "--", ...rutas], { permitirFallo: true, timeoutMs: 60_000 });
+  const commit = String(respuesta.salida).trim();
+  return respuesta.codigo === 0 && /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+}
+
+async function migracionRepetida(repo, plan) {
+  const nombres = migracionesDelPlan(plan);
+  if (!nombres.length) return null;
+  // Otro código que pide el plan: no se puede dar por hecho solo con la migración.
+  const otros = archivosDelPlan(plan).filter(
+    (ruta) =>
+      !ruta.startsWith("prisma/migrations") &&
+      ruta !== "prisma/schema.prisma" &&
+      !noChoca(ruta, []) &&
+      !/(^|\/)(pruebas|tests?|__tests__|e2e)\/|\.(test|spec)\.[a-z]+$/i.test(ruta),
+  );
+  if (otros.length) return null;
+  const rama = `${repo.remoto}/${repo.ramaBase}`;
+  const lista = await git(repo.ruta, ["ls-tree", "--name-only", `${rama}:prisma/migrations`], { permitirFallo: true, timeoutMs: 60_000 });
+  if (lista.codigo !== 0) return null;
+  const enMain = String(lista.salida).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const delPlan = indicesDeSql(plan);
+  const rutas = [];
+  const explicaciones = [];
+  let sqlDeMain = null; // se leen una sola vez y solo si hace falta
+  for (const nombre of nombres) {
+    if (enMain.includes(nombre)) {
+      rutas.push(`prisma/migrations/${nombre}`);
+      explicaciones.push(`la migración ${nombre} ya está en ${repo.ramaBase}`);
+      continue;
+    }
+    if (!delPlan.size) return null;
+    if (!sqlDeMain) {
+      sqlDeMain = [];
+      const buscar = await git(repo.ruta, ["grep", "-l", "-i", "-e", "create .*index", rama, "--", "prisma/migrations/*/migration.sql"], { permitirFallo: true, timeoutMs: 60_000 });
+      const archivos = String(buscar.salida).split(/\r?\n/).map((l) => l.replace(`${rama}:`, "").trim()).filter(Boolean).sort().reverse().slice(0, 150);
+      for (const archivo of archivos) {
+        const leido = await git(repo.ruta, ["show", `${rama}:${archivo}`], { permitirFallo: true, timeoutMs: 60_000 });
+        if (leido.codigo === 0) sqlDeMain.push({ archivo, indices: indicesDeSql(leido.salida) });
+      }
+    }
+    const igual = sqlDeMain.find(({ indices }) => [...delPlan].every((firma) => indices.has(firma)));
+    if (!igual) return null;
+    rutas.push(igual.archivo);
+    explicaciones.push(`la migración ${igual.archivo.split("/")[2]} de ${repo.ramaBase} ya trae los mismos índices que ${nombre}`);
+  }
+  const commit = await ultimoCommitDe(repo, rutas);
+  return commit ? { commit, motivo: `Migración repetida: ${explicaciones.join("; ")}` } : null;
+}
+
+async function archivosYFunciones(repo, plan) {
+  const nuevos = archivosNuevosDelPlan(plan).filter((ruta) => !ruta.startsWith("prisma/migrations") && !noChoca(ruta, []));
+  const funciones = funcionesDelPlan(plan);
+  if (!nuevos.length || !funciones.length) return null;
+  const rama = `${repo.remoto}/${repo.ramaBase}`;
+  for (const ruta of nuevos) {
+    const existe = await git(repo.ruta, ["cat-file", "-e", `${rama}:${ruta}`], { permitirFallo: true, timeoutMs: 30_000 });
+    if (existe.codigo !== 0) return null;
+  }
+  for (const nombre of funciones) {
+    const busca = await git(repo.ruta, ["grep", "-q", "-E", `(function\\*?|const|let|class)[[:space:]]+${nombre}([^A-Za-z0-9_$]|$)`, rama, "--", "*.mjs", "*.js", "*.ts", "*.tsx"], { permitirFallo: true, timeoutMs: 60_000 });
+    if (busca.codigo !== 0) return null;
+  }
+  const commit = await ultimoCommitDe(repo, nuevos);
+  return commit ? { commit, motivo: `Archivos y funciones del plan ya en ${repo.ramaBase}: ${nuevos.join(", ")}; ${funciones.join(", ")}` } : null;
+}
+
+/** Ver arriba. `repo`: { ruta, remoto, ramaBase }. */
+export async function buscarEnMainPorElPlan(repo, plan) {
+  try {
+    if (!repo?.ruta || !String(plan ?? "").trim()) return null;
+    const conRemoto = { ...repo, remoto: repo.remoto ?? "origin", ramaBase: repo.ramaBase ?? "main" };
+    await git(conRemoto.ruta, ["fetch", conRemoto.remoto, conRemoto.ramaBase], { permitirFallo: true, timeoutMs: 2 * 60_000 });
+    return (await migracionRepetida(conRemoto, plan)) ?? (await archivosYFunciones(conRemoto, plan));
   } catch {
     return null;
   }

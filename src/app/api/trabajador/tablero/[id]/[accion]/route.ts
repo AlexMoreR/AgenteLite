@@ -62,9 +62,11 @@ export const dynamic = "force-dynamic";
               APROBADO, mismo tablero) o reusa la abierta con el mismo título (1 abierta por causa); con tipo "choque" espera a la
               `referencia`. Pone la flecha de dependencia y suelta esta sin ERROR ni intento (PLANEANDO -> APROBADO, EN_CURSO y
               SUBIENDO -> PLAN_APROBADO): queda "Esperando a «X»". -> { creada, tarjetaId, esperando, soltada, estado }
-  - recoger   { decision: reintentar | partir | dueno, causa?, error?, partes?, linea? }   ERROR: recoge una tarjeta
+  - recoger   { decision: reintentar | partir | dueno | ya_hecha | plan_nuevo, causa?, error?, partes?, linea?, commit?, motivo?, repo? }   ERROR: recoge una tarjeta
               vieja en ERROR (máximo 2 veces por tarjeta; el tope diario lo lleva el Coordinador). reintentar vuelve
-              a la fila, partir crea las hijas, dueno deja UNA línea para el dueño y sigue en ERROR.
+              a la fila, partir crea las hijas, dueno deja UNA línea para el dueño y sigue en ERROR. Un "no cambió nada" nunca se
+              reintenta igual (29-nov-2026): ya_hecha { commit, motivo } -> HECHO sin construir (cierra la madre si toca, suelta a las que
+              esperaban); plan_nuevo { repo? } -> APROBADO para planear otra vez con el main de hoy (con repo, cambia el repo).
   revisar_de_nuevo { subeSolo, motivo?, pruebas?: [texto], commit?, base? }   POR_REVISAR de CHATS / BOT_VENTAS (que pasó la construcción y no espera por
               gasto en Meta Ads) -> SUBIENDO pendiente (subeSolo) o ERROR "construido, no sube: <motivo>". 409 en cualquier otro caso.
               Con subeSolo, `commit` y `base` (sha de la rama tras el rebase del Coordinador y de main) y las pruebas quedan en el

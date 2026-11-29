@@ -496,6 +496,17 @@ export function intentoAnterior(intentos) {
   return [...(intentos ?? [])].reverse().find((intento) => intento && intento.accion !== "esperar") ?? null;
 }
 
+/**
+ * LA LECCIÓN DEL INTENTO ANTERIOR (29-nov-2026, «nunca reintentar igual»): lo que va con la causa del plan_nuevo para que el plan de
+ * hoy no repita lo de ayer. "" si no hay intento anterior. Corta: la causa completa tiene 160 letras (causaConMarca).
+ */
+export function leccionDelIntentoAnterior(intentos) {
+  const anterior = intentoAnterior(intentos);
+  if (!anterior) return "";
+  const que = estrategiaDeLaCausa(anterior.causa) ?? anterior.categoria ?? "otra";
+  return enUnaLinea(`Lección: el intento anterior (${que}) terminó con «${enUnaLinea(sinMarcaDeEstrategia(anterior.causa ?? ""), 50)}»; no repetirlo.`, 110);
+}
+
 /** Desde cuántas letras una causa recortada (la que guardó el CRM con la marca) cuenta como el principio de la otra. */
 const LARGO_PARA_PREFIJO = 60;
 
