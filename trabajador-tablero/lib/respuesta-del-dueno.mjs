@@ -70,3 +70,31 @@ export function bloqueDeLaRespuesta(respuesta) {
     .filter(Boolean)
     .join("\n");
 }
+
+/**
+ * Parte 3: si hay una respuesta sin usar y lo que el agente pide ahora es la misma pregunta que el dueño ya respondió, devuelve el
+ * motivo con que se para la tarjeta (sin aviso «necesita»). Si la pregunta es distinta, o no hay respuesta sin usar, null.
+ */
+export function motivoDeLaPreguntaRepetida(tarjeta, pedido) {
+  if (!respuestaSinUsar(tarjeta)) return null;
+  const respuesta = respuestaDeLaTarjeta(tarjeta);
+  if (!esLaMismaPregunta(respuesta?.pregunta, pedido)) return null;
+  const una = String(pedido).replace(/\s+/g, " ").trim().slice(0, 300);
+  return `Volvió a preguntar lo que ya respondiste: ${una}`;
+}
+
+/** Decisiones que gastan un intento de reparar el trabajo: con respuesta del dueño sin usar, ya no hay otro intento. */
+const GASTAN_INTENTO = new Set(["reparar", "partir"]);
+
+/**
+ * Parte 3: con una respuesta del dueño sin usar, la respuesta da UN intento más. Si falla (reparar, partir u otra estrategia) se
+ * escala con «Falló aun siguiendo tu respuesta: <causa>», sin `agotado` (el aviso de parada sale una sola vez). Esperar, la
+ * dependencia, el arreglo de subida y lo que ya escala quedan igual. Sin respuesta sin usar, la decisión va tal cual.
+ */
+export function decisionConRespuesta(decision, tarjeta) {
+  if (!decision || !GASTAN_INTENTO.has(decision.accion) || !respuestaSinUsar(tarjeta)) return decision;
+  const causa = String(decision.causa ?? decision.motivo ?? "sin causa").replace(/\s+/g, " ").trim().slice(0, 300);
+  const { agotado: _agotado, estrategia: _estrategia, arreglo: _arreglo, ...resto } = decision;
+  void _agotado; void _estrategia; void _arreglo;
+  return { ...resto, accion: "escalar", cuenta: true, conRespuesta: true, motivo: `Falló aun siguiendo tu respuesta: ${causa}` };
+}

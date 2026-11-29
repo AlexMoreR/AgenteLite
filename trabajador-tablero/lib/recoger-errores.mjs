@@ -14,6 +14,7 @@ import { TOPE_DE_INTENTOS_REALES, diagnosticar, enUnaLinea, intentosRealesDeUnaT
 import { yaEstaEnMain } from "./etapas.mjs";
 import { fechaBogota } from "./motores.mjs";
 import { repoCorrecto as repoCorrectoReal } from "./repo-correcto.mjs";
+import { respuestaDeLaTarjeta, respuestaSinUsar } from "./respuesta-del-dueno.mjs";
 
 export const RECOGER_POR_DEFECTO = { activo: true, maximoPorDia: 6, maximoPorTarjeta: 2 };
 
@@ -56,6 +57,11 @@ export function decidirRecogida(tarjeta, { maximoPorTarjeta = RECOGER_POR_DEFECT
   if (intentosRealesDeUnaTarjetaEnError(tarjeta?.ultimosIntentos) >= TOPE_DE_INTENTOS_REALES) {
     const anterior = diagnosticar({ error: [tarjeta?.motivo, tarjeta?.ultimoError].filter(Boolean).join("\n"), etapa: tarjeta?.plan ? "construir" : "planear", tarjeta });
     return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos: solo Reintentar del dueño` };
+  }
+  // 29-nov-2026: si ya falló siguiendo la respuesta del dueño (hay respuesta y un error posterior a ella), no se reintenta sola.
+  if (respuestaDeLaTarjeta(tarjeta) && !respuestaSinUsar(tarjeta)) {
+    const anterior = diagnosticar({ error: [tarjeta?.motivo, tarjeta?.ultimoError].filter(Boolean).join("\n"), etapa: tarjeta?.plan ? "construir" : "planear", tarjeta });
+    return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: "ya falló siguiendo tu respuesta: solo Reintentar del dueño" };
   }
   const veces = Number(tarjeta?.recogidas) || 0;
   const textoDelError = [tarjeta?.motivo, tarjeta?.ultimoError].filter(Boolean).join("\n");

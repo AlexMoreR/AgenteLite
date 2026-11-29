@@ -11,6 +11,7 @@
 // (ErrorDeEtapa) y acá no se adivina nada.
 import { esLimiteDeCodex } from "./motores.mjs";
 import { esErrorDeSesion } from "./sesion-claude.mjs";
+import { decisionConRespuesta } from "./respuesta-del-dueno.mjs";
 
 /** Las categorías (slugs): son las mismas del lado del CRM. */
 export const CATEGORIAS = [
@@ -835,6 +836,11 @@ function reparacionesSeguidasCon(intentos, categoria) {
  *   verificarEnNube: lo que verificó la nube cambió al subir (la reparación se verifica otra vez en la nube)
  */
 export function decidir(entrada = {}) {
+  // 29-nov-2026: con una respuesta del dueño sin usar, reparar / partir / otra estrategia pasan a escalar (un solo intento más).
+  return decisionConRespuesta(decidirConCausa(entrada), entrada.tarjeta);
+}
+
+function decidirConCausa(entrada) {
   const decision = decidirSinCausa(entrada);
   const { diagnostico, tarjeta = {}, etapa } = entrada;
   // 27-nov-2026: esperar a la dependencia y escalar por la misma causa también dicen qué cambia y por qué es distinto.

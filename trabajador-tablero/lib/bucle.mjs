@@ -87,6 +87,7 @@ import { modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
 import { crearEstadoDeMotores, crearVigilanteDeUso, motorDeLaEtapa, nombreDelMotor, textoDelAvisoDeLimite } from "./motores.mjs";
 import { commitsDeLaRama, esOrquestador, esTareaGrande, nombreDelProyecto, preguntaDelCommit, resultadoDelCommit, sesionFijaDe, sinAccesoALaNube, sinAccesoASesionesNuevas } from "./nube.mjs";
 import { datosDelLatidoDeConstruir } from "./latido.mjs";
+import { motivoDeLaPreguntaRepetida } from "./respuesta-del-dueno.mjs";
 import { crearPausaPorUso } from "./pausa-uso.mjs";
 import { ultimasLineas } from "./procesos.mjs";
 import { crearMedidor, faltanRecursos, leerCarga } from "./recursos.mjs";
@@ -274,6 +275,9 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     // La sesión descubrió que falta otra tarjeta, o que ya estaba hecho (commit comprobado en main): sin intento ni reparación.
     if (salida.dependeDe?.length) return esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, salida.dependeDe);
     if (salida.yaHecho) return cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, salida.yaHecho);
+    // 29-nov-2026: NECESITO por lo mismo que el dueño ya respondió: sin aviso «necesita», la tarjeta se para en ERROR. Otra pregunta sigue como siempre.
+    const repite = errorSiRepiteLaPregunta(tarjeta, salida.necesita?.detalle);
+    if (repite) throw repite;
     // El plan dice que lo pedido vive en el otro repo: /cambiar-repo y nada más (ni el plan ni el aviso «necesita»). Con 404 o 409 sigue como hoy.
     if (hacer === "planear" && salida.otroRepo) {
       const porRepo = await cambiarDeRepoPorElPlan({ crm, config, registro }, tarjeta, { ...salida.otroRepo, origen: "plan", etapa: hacer });
@@ -338,7 +342,9 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     registro.info(`listo "${tarjeta.titulo}" (${hacer}${conMotor})${respuesta?.estado ? `: quedó ${respuesta.estado}` : ""}`);
     // estado = SUBIENDO: se construyó y sube sola; el que llama la toma enseguida, sin esperar el minuto.
     return { ok: true, estado: respuesta?.estado ?? null };
-  } catch (error) {
+  } catch (errorDeLaEtapa) {
+    // 29-nov-2026: la sesión de la nube que vuelve a preguntar lo que el dueño ya respondió se para (sin aviso «necesita»).
+    const error = errorSiRepiteLaPregunta(tarjeta, errorDeLaEtapa?.categoria === "nube_pregunta" ? errorDeLaEtapa.pregunta : null) ?? errorDeLaEtapa;
     const motivo = error instanceof Error ? error.message : String(error);
     if (vencida) {
       registro.error(`"${tarjeta.titulo}" venció en el CRM: ${motivo}`);
@@ -411,6 +417,12 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     clearInterval(reloj);
     await latidoEnVuelo;
   }
+}
+
+/** Si el agente vuelve a pedir lo que el dueño ya respondió (y esa respuesta no se probó todavía): el error que para la tarjeta; si no, null. */
+function errorSiRepiteLaPregunta(tarjeta, pedido) {
+  const motivo = motivoDeLaPreguntaRepetida(tarjeta, pedido);
+  return motivo ? new ErrorDeEtapa(motivo, { categoria: "nube_pregunta" }) : null;
 }
 
 /** El agente del proyecto de la tarjeta, con su archivo de lecciones en la carpeta de trabajo de aizen1; null si el repo no está en la configuración. */

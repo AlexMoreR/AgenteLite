@@ -3,7 +3,9 @@
 //   node trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
-import { bloqueDeLaRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
+import { decidir, TOPE_DE_INTENTOS_REALES } from "../lib/diagnostico.mjs";
+import { decidirRecogida } from "../lib/recoger-errores.mjs";
+import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, motivoDeLaPreguntaRepetida, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
 
 let pruebas = 0;
 async function prueba(nombre, fn) {
@@ -77,6 +79,54 @@ await prueba("(e) promptDelPlan y promptDeConstruir traen el bloque justo despu�
     assert.ok(!armar(sinCampo).includes(TITULO), "sin respuesta no hay bloque");
     assert.equal(armar(conNull), armar(sinCampo), "sin respuesta el texto es idéntico");
   }
+});
+
+const conRespuesta = { ...tarjetaBase, respuestaDelDueno: respuesta, reparaciones: 0, ultimosIntentos: [] };
+const falla = { categoria: "no_compila", causa: "no compila: falta un import", error: "error TS2304: Cannot find name 'x'" };
+const decidirCon = (tarjeta, diagnostico = falla) => decidir({ diagnostico, tarjeta, etapa: "construir" });
+
+await prueba("(f) con respuesta sin usar y una falla de código: escalar, sin agotado", () => {
+  const sin = decidirCon({ ...tarjetaBase, reparaciones: 0, ultimosIntentos: [] });
+  assert.equal(sin.accion, "reparar", "sin respuesta sigue reparando");
+  const con = decidirCon(conRespuesta);
+  assert.equal(con.accion, "escalar");
+  assert.notEqual(con.agotado, true);
+  assert.match(con.motivo, /^Falló aun siguiendo tu respuesta: /);
+  assert.equal(TOPE_DE_INTENTOS_REALES, 2, "el tope real no cambia");
+});
+
+await prueba("(g) sin respuesta la decisión es idéntica a la de hoy; con límite de Claude sigue «esperar»", () => {
+  const entrada = { diagnostico: falla, tarjeta: { ...tarjetaBase, reparaciones: 0, ultimosIntentos: [] }, etapa: "construir" };
+  assert.deepEqual(decidir(entrada), decidir({ ...entrada, tarjeta: { ...entrada.tarjeta, respuestaDelDueno: null } }));
+  const decision = { accion: "reparar", cuenta: true, motivo: "x" };
+  assert.equal(decisionConRespuesta(decision, tarjetaBase), decision, "sin respuesta devuelve la misma");
+  const limite = decidirCon(conRespuesta, { categoria: "limite_claude", causa: "límite de uso", error: "usage limit" });
+  assert.equal(limite.accion, "esperar");
+  for (const categoria of ["coordinador_cortado", "pc_sobrecargado", "choca_con_main"]) {
+    assert.equal(decidirCon(conRespuesta, { categoria, causa: categoria, error: categoria }).accion, "esperar", categoria);
+  }
+  const partir = decisionConRespuesta({ accion: "partir", cuenta: false, motivo: "grande" }, conRespuesta);
+  assert.equal(partir.accion, "escalar");
+  assert.equal(partir.agotado, undefined);
+});
+
+await prueba("(h) con la respuesta ya usada, decidirRecogida salta", () => {
+  const usada = { ...tarjetaBase, respuestaDelDueno: respuesta, resultado: { error: { cuando: "2026-11-29T11:00:00.000Z" } }, motivo: "error TS2304", ultimoError: "error TS2304", ultimosIntentos: [] };
+  const decision = decidirRecogida(usada);
+  assert.equal(decision.accion, "saltar");
+  assert.match(decision.motivo, /ya falló siguiendo tu respuesta: solo Reintentar del dueño/);
+  const sinUsar = decidirRecogida({ ...usada, resultado: { error: { cuando: "2026-11-29T09:00:00.000Z" } } });
+  assert.notEqual(sinUsar.motivo, decision.motivo, "con la respuesta sin usar no aplica");
+});
+
+await prueba("(i) la misma pregunta se para sin aviso «necesita»; una distinta sigue igual", () => {
+  const motivo = motivoDeLaPreguntaRepetida(conRespuesta, "  ¿qué PRECIO uso? ");
+  assert.match(motivo, /^Volvió a preguntar lo que ya respondiste: /);
+  assert.equal(motivoDeLaPreguntaRepetida(conRespuesta, "¿Qué color uso para el botón?"), null, "pregunta distinta");
+  assert.equal(motivoDeLaPreguntaRepetida(tarjetaBase, "¿Qué precio uso?"), null, "sin respuesta");
+  const usada = { ...conRespuesta, resultado: { error: { cuando: "2026-11-29T11:00:00.000Z" } } };
+  assert.equal(motivoDeLaPreguntaRepetida(usada, "¿Qué precio uso?"), null, "respuesta ya usada");
+  assert.equal(motivoDeLaPreguntaRepetida(conRespuesta, undefined), null, "sin pregunta pedida");
 });
 
 console.log(`${pruebas} pruebas OK`);
