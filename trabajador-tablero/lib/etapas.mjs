@@ -649,10 +649,10 @@ export const HERRAMIENTAS_DE_SUBAGENTES = ["Agent", "Task"];
  * Planear solo lee (Claude en modo plan, Codex con --sandbox read-only); construir y revisar editan el
  * worktree (Claude acceptEdits con herramientas acotadas, Codex --sandbox workspace-write).
  */
-export async function correrMotor(contexto, motor, paso, prompt, { cwd, timeoutMs, que, tarjeta, modelo }) {
+export async function correrMotor(contexto, motor, paso, prompt, { cwd, timeoutMs, que, tarjeta, modelo, pasoConsumo }) {
   contexto.registro?.info?.(`${que}: motor: ${motor}${motor === "claude" ? `, modelo: ${nombreDelModelo(modelo ?? modeloDelPaso(contexto.config, paso, tarjeta))}` : ""}`);
   if (motor === "codex") return codex(contexto, prompt, { cwd, timeoutMs, que, sandbox: paso === "planear" ? "read-only" : "workspace-write" });
-  const pasoDeConsumo = paso === "planear" ? "plan" : tarjeta?.reparacion ? "reparar" : paso;
+  const pasoDeConsumo = pasoConsumo ?? (paso === "planear" ? "plan" : paso === "construir" && tarjeta?.reparacion ? "reparar" : paso);
   return claude(contexto, argumentosDeClaude(contexto.config, paso, tarjeta, modelo), prompt, { cwd, timeoutMs, que, consumo: { tarjetaId: tarjeta?.id, paso: pasoDeConsumo, intento: tarjeta?.intentos ?? 1 } });
 }
 
@@ -3133,6 +3133,7 @@ export async function partirTarea(contexto, tarjeta, { causa = "", error = "", o
       que: "dividir la tarea",
       tarjeta,
       modelo,
+      pasoConsumo: "partir",
     });
     return partesDeLaRespuesta(texto);
   } finally {
