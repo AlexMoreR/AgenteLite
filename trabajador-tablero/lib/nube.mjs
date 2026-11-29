@@ -29,6 +29,7 @@ import { ErrorDeEtapa, entornoSeguro } from "./etapas.mjs";
 import { urlDelRemoto, webDeGithub } from "./git.mjs";
 import { correr, ultimasLineas } from "./procesos.mjs";
 import { dependenciasDeLaRespuesta, yaEstaHechoDe } from "./revision-previa.mjs";
+import { revisarLaNube } from "./revision-de-la-nube.mjs";
 import { progresoDelCommit } from "./revisores.mjs";
 
 const MINUTO = 60_000;
@@ -853,7 +854,26 @@ export const esCommitDeInicio = (mensaje) => /^inicio:/i.test(String(mensaje ?? 
  *     miran las primeras líneas del mensaje (la palabra al principio de la línea), con las mismas funciones de la revisión previa.
  * Devuelve { build, tests, segundos, paso, detalle, sha, mensaje }, o los dos casos de arriba.
  */
-export async function esperarResultado(contexto, { repo, rama, vistos, reloj, link, esperaMinutos = contexto.config.nube.esperaMinutos, sinSenal = null }) {
+/**
+ * 29-nov-2026: antes de lanzar `nube_sin_resultado`, el Coordinador revisa solo la sesión (revision-de-la-nube.mjs: commits de la
+ * rama, depuración del lanzamiento y workflow; solo lee). La causa en una frase se agrega al mensaje y la revisión viaja aparte en
+ * el error ({ paso, causa, detalle }) para el diagnóstico. Si la revisión falla, el error queda igual que antes.
+ */
+async function errorSinResultado(contexto, mensaje, { repo, rama, vistos, cwd, inicio }) {
+  const error = new ErrorDeEtapa(mensaje, { categoria: "nube_sin_resultado" });
+  try {
+    const { paso, causa, detalle } = await revisarLaNube(contexto, repo, rama, { cwd, inicio, vistos });
+    if (causa) {
+      error.message = `${mensaje}\nRevisión del Coordinador: ${causa}.`;
+      error.revision = { paso, causa, detalle };
+    }
+  } catch {
+    // La revisión es de ayuda: si falla, el error queda como siempre.
+  }
+  return error;
+}
+
+export async function esperarResultado(contexto, { repo, rama, vistos, reloj, link, esperaMinutos = contexto.config.nube.esperaMinutos, sinSenal = null, cwd = null }) {
   const { config, senal, registro } = contexto;
   const inicio = Date.now();
   const limite = inicio + esperaMinutos * MINUTO;
@@ -910,15 +930,10 @@ export async function esperarResultado(contexto, { repo, rama, vistos, reloj, li
       }
     }
     if (!huboSenal && !error && Date.now() >= limiteSinSenal) {
-      throw new ErrorDeEtapa(`La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${rama} en ${sinSenalMinutos} min: se cortó la espera.${mirala}`, {
-        categoria: "nube_sin_resultado",
-      });
+      throw await errorSinResultado(contexto, `La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${rama} en ${sinSenalMinutos} min: se cortó la espera.${mirala}`, { repo, rama, vistos, cwd, inicio });
     }
     if (Date.now() >= limite) {
-      throw new ErrorDeEtapa(
-        `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`,
-        { categoria: "nube_sin_resultado" },
-      );
+      throw await errorSinResultado(contexto, `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`, { repo, rama, vistos, cwd, inicio });
     }
     const proximo = huboSenal ? limite : Math.min(limite, limiteSinSenal);
     await dormir(Math.min(config.nube.vigilarCadaSegundos * 1000, Math.max(50, proximo - Date.now())), senal);
