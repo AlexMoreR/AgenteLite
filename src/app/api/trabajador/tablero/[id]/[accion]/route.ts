@@ -23,11 +23,14 @@ export const dynamic = "force-dynamic";
               repetida tras 3 intentos distintos; deja una sola alerta, solo en la página.
   - soltar    { motivo, categoria?, causa?, error?, etapa? }   PLANEANDO -> APROBADO, EN_CURSO ->
               PLAN_APROBADO, SUBIENDO -> SUBIENDO pendiente, sin ERROR ni contar el intento (Claude llegó
-              a su límite de uso, o choca con otra que corre). Con `categoria` queda un intento "esperar".
+              a su límite de uso, o choca con otra que corre). Con `categoria` queda un intento "esperar". Si la categoría cuenta
+              (nube_sin_acceso_repo, coordinador_cortado…) y completa el tope de 2 intentos reales, pasa a ERROR "llegó al tope de 2
+              intentos: <causa>" (con su fila "escalar") en vez de volver a la fila.
   - repo      { repo, motivo }                    PLANEANDO (27-nov-2026): el Coordinador vio con git que los archivos de la tarjeta están solo en el otro
               repo; guarda el repo nuevo y la tarjeta SIGUE en PLANEANDO. 400 con un repo inválido; 409 pasado el tope de cambios de repo.
   - reparar   { etapa, categoria, causa, error, estrategia? }   PLANEANDO | EN_CURSO | SUBIENDO -> la fila sin
-              ERROR (APROBADO / PLAN_APROBADO), reparaciones + 1. 409 si ya lleva 3. Con `cuenta: false` y categoria
+              ERROR (APROBADO / PLAN_APROBADO), reparaciones + 1. 409 si ya lleva 3 reparaciones o, contando la falla de ahora,
+              2 intentos reales (TOPE_DE_INTENTOS_REALES: «llegó al tope de 2 intentos»: el Coordinador tiene que escalar). Con `cuenta: false` y categoria
               choca_con_main: vuelve a construir sin sumar reparación (intento "esperar" que no cuenta); 409 con 3
               choques seguidos.
   - responder { texto, quien? }                   ERROR | PLAN_LISTO / POR_REVISAR con pregunta del agente (28-nov-2026): guarda la respuesta del dueño

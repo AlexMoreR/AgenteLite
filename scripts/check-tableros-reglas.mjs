@@ -1074,6 +1074,35 @@ prueba("reparar y partir: tope de 3 reparaciones, resumen de máximo 3 líneas, 
   assert.equal(trabajo.madreSeCierra([{ estado: "HECHO" }, { estado: "HECHO" }]), true);
 });
 
+prueba("tope de intentos reales (28-nov-2026): la cuenta con soltadas, subidas, repo equivocado y las que no cuentan", () => {
+  const { intentosReales, intentosRealesDeUnaTarjetaEnError, puedeIntentarOtraVez, TOPE_DE_INTENTOS_REALES, NO_CUENTAN_COMO_INTENTO } = trabajo;
+  assert.equal(TOPE_DE_INTENTOS_REALES, 2);
+  assert.deepEqual([...NO_CUENTAN_COMO_INTENTO].sort(), ["carpeta_trabada", "choca_con_main", "esperar_dependencia", "limite_claude", "pc_sobrecargado", "sin_sesion"]);
+  assert.equal(intentosReales([]), 0);
+  assert.equal(intentosReales(undefined), 0);
+  assert.equal(intentosReales([{ accion: "reparar", categoria: "no_compila" }]), 1, "una reparación");
+  assert.equal(intentosReales([{ accion: "esperar", categoria: "nube_sin_acceso_repo" }]), 1, "una soltada con categoría");
+  assert.equal(intentosReales([{ accion: "reparar", categoria: "subida_revertida" }]), 1, "una subida revertida");
+  assert.equal(intentosReales([{ accion: "esperar", categoria: "repo_equivocado" }]), 1, "un repo equivocado");
+  assert.equal(intentosReales([{ accion: "esperar", categoria: "limite_claude" }, { accion: "esperar", categoria: "choca_con_main" }, { accion: "esperar", categoria: "esperar_dependencia" }]), 0, "no cuentan");
+  assert.equal(intentosReales([{ accion: "reparar", categoria: "reversion_falsa" }, { accion: "reparar", categoria: "subida_revertida", causa: "reversión falsa: no suma al tope de subidas" }]), 0, "la reversión falsa no cuenta");
+  assert.equal(intentosReales([{ accion: "esperar", categoria: "otra", causa: "pc cargado [causa externa]" }, { accion: "depender", categoria: "esperar_dependencia" }]), 0, "las esperas por causa externa no cuentan");
+  // La cuenta empieza después de la última escalada (lo que dejó la tarjeta en ERROR).
+  assert.equal(intentosReales([{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "fallan_pruebas" }, { accion: "reparar", categoria: "no_compila" }]), 1);
+  assert.equal(intentosReales([{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "fallan_pruebas" }]), 0);
+  // En ERROR, la escalada misma es el último intento.
+  assert.equal(intentosRealesDeUnaTarjetaEnError([{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "fallan_pruebas" }]), 2);
+  assert.equal(intentosRealesDeUnaTarjetaEnError([{ accion: "escalar", categoria: "fallan_pruebas" }]), 1);
+  // puedeIntentarOtraVez cuenta la falla de ahora: con 1 previo ya son 2.
+  assert.equal(puedeIntentarOtraVez([]), null);
+  assert.match(puedeIntentarOtraVez([{ accion: "reparar", categoria: "no_compila" }]), /^llegó al tope de 2 intentos/);
+  assert.equal(puedeIntentarOtraVez([{ accion: "esperar", categoria: "limite_claude" }]), null);
+  assert.match(puedeIntentarOtraVez([{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "otra" }], { yaEnError: true }), /tope de 2 intentos/);
+  assert.equal(puedeIntentarOtraVez([{ accion: "escalar", categoria: "otra" }], { yaEnError: true }), null);
+  // Después de un Reintentar del dueño (la escalada queda atrás) vuelve a dejar intentar.
+  assert.equal(puedeIntentarOtraVez([{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "otra" }]), null);
+});
+
 prueba("el límite de Claude no cuenta como intento: las esperas seguidas se cuentan aparte", () => {
   const cuenta = (...v) => v.map((cuentaComoIntento) => ({ cuentaComoIntento }));
   assert.equal(trabajo.esperasSeguidas([]), 0);
@@ -2654,6 +2683,7 @@ prueba("el código T-123 llega a la tarjeta, al cuadrito, a la ficha y al MCP", 
   const DbNull = Symbol("DbNull");
   const filas = new Map();
   const historial = [];
+  const intentosGuardados = [];
   const coincide = (fila, where) =>
     Object.entries(where).every(([campo, esperado]) => {
       if (campo === "tablero") return fila.tablero.workspaceId === esperado.workspaceId;
@@ -2662,13 +2692,32 @@ prueba("el código T-123 llega a la tarjeta, al cuadrito, a la ficha y al MCP", 
     });
   const falso = {
     tarjetaTablero: {
-      findFirst: async ({ where }) => [...filas.values()].find((t) => coincide(t, where)) ?? null,
+      // Una copia (como la base): el servicio compara con lo que leyó, no con la fila que después se actualiza.
+      findFirst: async ({ where }) => {
+        const fila = [...filas.values()].find((t) => coincide(t, where));
+        return fila ? { ...fila } : null;
+      },
       findMany: async ({ where, take }) => [...filas.values()].filter((t) => coincide(t, where)).slice(0, take ?? 1000),
       updateMany: async ({ where, data }) => {
         const dentro = [...filas.values()].filter((t) => coincide(t, where));
-        for (const t of dentro) Object.assign(t, data);
+        for (const t of dentro) {
+          for (const [campo, valor] of Object.entries(data)) {
+            // { increment: n } (las reparaciones) suma; lo demás se guarda tal cual.
+            t[campo] = valor && typeof valor === "object" && "increment" in valor ? (t[campo] ?? 0) + valor.increment : valor;
+          }
+        }
         return { count: dentro.length };
       },
+    },
+    // Intentos de cada tarjeta (28-nov-2026, tope de intentos reales): findMany (más nuevos primero), count y create.
+    intentoTarjeta: {
+      findMany: async ({ where, orderBy, take }) => {
+        const lista = intentosGuardados.filter((i) => i.tarjetaId === where.tarjetaId && (!where.categoria || i.categoria === where.categoria));
+        lista.sort((x, y) => (orderBy?.numero === "desc" ? y.numero - x.numero : x.numero - y.numero));
+        return lista.slice(0, take ?? 1000).map((i) => ({ ...i }));
+      },
+      count: async ({ where }) => intentosGuardados.filter((i) => i.tarjetaId === where.tarjetaId).length,
+      create: async ({ data }) => void intentosGuardados.push({ ...data }),
     },
     historialTarjeta: {
       create: async ({ data }) => void historial.push(data),
@@ -2747,6 +2796,90 @@ prueba("el código T-123 llega a la tarjeta, al cuadrito, a la ficha y al MCP", 
   assert.equal(filas.get("conEnvio").resultado.commit, "b".repeat(40), "sin subir no cambia el commit");
   pruebas += 1;
   console.log("ok - revisar de nuevo (30-oct-2026): /por-revisar trae paraRevisarDeNuevo y /revisar_de_nuevo guarda commit, base y pruebas");
+
+  /* Tope de 2 intentos reales en el servidor (28-nov-2026, parte 2): reparar, soltar, recoger, cambiar-repo y Reintentar. */
+  const tarjeta = (id, estado, extra = {}) =>
+    filas.set(id, {
+      id, tableroId: "tb1", titulo: `Tarjeta ${id}`, detalle: "x", estado, repo: "aizencrm", zonaProtegida: [], riesgo: "BAJO", riesgoMotivo: null,
+      plan: "RIESGO: BAJO\nHacer algo.", resultado: null, intentos: 1, reparaciones: 0, trabajoIniciadoEn: null, trabajoVenceEn: null,
+      actualizadoEn: T0, borradoEn: null, tablero: { workspaceId: "ws1", nombre: "Pruebas" }, ...extra,
+    });
+  const previos = (id, lista) => lista.forEach((fila, i) => intentosGuardados.push({ tarjetaId: id, numero: i + 1, etapa: "construir", causa: "antes", error: null, cuentaComoIntento: true, ...fila }));
+  const filasDe = (id) => intentosGuardados.filter((i) => i.tarjetaId === id);
+
+  // reparar: la primera falla real repara; con una reparación real previa, la segunda contesta 409 y no cambia nada.
+  tarjeta("limpia", "EN_CURSO");
+  const primera = await servicio.accionDelTrabajador(contexto, "limpia", "reparar", { etapa: "construir", categoria: "no_compila", causa: "no compila" });
+  assert.equal(primera.reparaciones, 1);
+  assert.equal(filas.get("limpia").estado, "PLAN_APROBADO");
+  tarjeta("dosFallas", "EN_CURSO", { reparaciones: 1 });
+  previos("dosFallas", [{ accion: "reparar", categoria: "no_compila" }]);
+  await assert.rejects(
+    () => servicio.accionDelTrabajador(contexto, "dosFallas", "reparar", { etapa: "construir", categoria: "fallan_pruebas", causa: "fallan" }),
+    (error) => error.status === 409 && /llegó al tope de 2 intentos/.test(error.message),
+  );
+  assert.equal(filas.get("dosFallas").estado, "EN_CURSO", "la tarjeta no cambia de estado");
+  assert.equal(filas.get("dosFallas").reparaciones, 1, "ni suma reparación");
+  assert.equal(filasDe("dosFallas").length, 1, "ni deja otra fila de intentos");
+  // Una reparación que no cuenta (límite de Claude) no choca con el tope.
+  const noCuenta = await servicio.accionDelTrabajador(contexto, "dosFallas", "reparar", { etapa: "construir", categoria: "limite_claude", causa: "límite de uso" });
+  assert.equal(noCuenta.reparaciones, 2);
+
+  // soltar: nube_sin_acceso_repo con un intento real previo completa el tope -> ERROR con el motivo y una fila escalar que cuenta.
+  tarjeta("suelta", "EN_CURSO", { reparaciones: 1 });
+  previos("suelta", [{ accion: "reparar", categoria: "no_compila" }]);
+  const soltada = await servicio.accionDelTrabajador(contexto, "suelta", "soltar", { motivo: "la nube no ve el repo", categoria: "nube_sin_acceso_repo", causa: "sin acceso al repo", etapa: "construir" });
+  assert.equal(soltada.estado, "ERROR");
+  assert.equal(filas.get("suelta").estado, "ERROR");
+  assert.match(filas.get("suelta").resultado.error.motivo, /^llegó al tope de 2 intentos/);
+  const ultima = filasDe("suelta").at(-1);
+  assert.equal(ultima.accion, "escalar");
+  assert.equal(ultima.cuentaComoIntento, true);
+  assert.equal(ultima.categoria, "nube_sin_acceso_repo");
+  // Con limite_claude vuelve a la fila como siempre, sin ERROR.
+  tarjeta("limite", "EN_CURSO");
+  previos("limite", [{ accion: "reparar", categoria: "no_compila" }]);
+  const vuelve = await servicio.accionDelTrabajador(contexto, "limite", "soltar", { motivo: "límite de Claude", categoria: "limite_claude", etapa: "construir" });
+  assert.equal(vuelve.estado, "PLAN_APROBADO");
+  assert.equal(filas.get("limite").resultado, null);
+  // Con la primera falla real (sin intentos previos) también vuelve a la fila.
+  tarjeta("primera", "EN_CURSO");
+  const primeraSoltada = await servicio.accionDelTrabajador(contexto, "primera", "soltar", { motivo: "sin acceso", categoria: "nube_sin_acceso_repo", etapa: "construir" });
+  assert.equal(primeraSoltada.estado, "PLAN_APROBADO");
+
+  // Reintentar del dueño: pone las reparaciones en 0 (tableros.ts) y la cuenta empieza tras la escalada: otra reparación sin 409.
+  Object.assign(filas.get("suelta"), { estado: "EN_CURSO", reparaciones: 0 });
+  const otraVez = await servicio.accionDelTrabajador(contexto, "suelta", "reparar", { etapa: "construir", categoria: "no_compila", causa: "no compila" });
+  assert.equal(otraVez.reparaciones, 1);
+  // ...y la siguiente falla real vuelve a chocar con el tope.
+  await assert.rejects(
+    () => servicio.accionDelTrabajador(contexto, "suelta", "reparar", { etapa: "construir", categoria: "fallan_pruebas", causa: "fallan" }),
+    (error) => error.status === 409,
+  );
+
+  // recoger con reintentar: una tarjeta en ERROR que llegó al tope contesta 409; con un solo intento real sí se recoge.
+  tarjeta("vencida", "ERROR", { plan: "RIESGO: BAJO\nHacer algo.", resultado: { error: { motivo: "x", en: "EN_CURSO", cuando: T0.toISOString() } } });
+  previos("vencida", [{ accion: "reparar", categoria: "no_compila" }, { accion: "escalar", categoria: "fallan_pruebas" }]);
+  await assert.rejects(
+    () => servicio.accionDelTrabajador(contexto, "vencida", "recoger", { decision: "reintentar", causa: "otra vez" }),
+    (error) => error.status === 409 && /llegó al tope de 2 intentos/.test(error.message),
+  );
+  assert.equal(filas.get("vencida").estado, "ERROR");
+  tarjeta("unSoloIntento", "ERROR", { plan: "RIESGO: BAJO\nHacer algo.", resultado: { error: { motivo: "x", en: "EN_CURSO", cuando: T0.toISOString() } } });
+  previos("unSoloIntento", [{ accion: "escalar", categoria: "fallan_pruebas" }]);
+  const recogida = await servicio.accionDelTrabajador(contexto, "unSoloIntento", "recoger", { decision: "reintentar", causa: "otra vez" });
+  assert.equal(recogida.estado, "PLAN_APROBADO");
+
+  // cambiar-repo: su fila repo_equivocado ahora cuenta como intento.
+  tarjeta("repoMalo", "PLANEANDO", { repo: "gestion" });
+  const cambiada = await servicio.accionDelTrabajador(contexto, "repoMalo", "cambiar-repo", { repo: "aizencrm", causa: "los archivos están en aizencrm", origen: "planear" });
+  assert.equal(cambiada.cambio, true);
+  const filaRepo = filasDe("repoMalo").at(-1);
+  assert.equal(filaRepo.categoria, "repo_equivocado");
+  assert.equal(filaRepo.cuentaComoIntento, true);
+
+  pruebas += 1;
+  console.log("ok - tope de 2 intentos reales en el servidor: reparar 409, soltar a ERROR, recoger 409, cambiar-repo cuenta y Reintentar reinicia");
 }
 
 /* ------------------------------------------------------------------ orden de la fila (31-oct-2026; niveles del 21-nov-2026) */
