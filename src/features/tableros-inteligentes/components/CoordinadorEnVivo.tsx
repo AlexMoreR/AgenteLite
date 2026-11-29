@@ -237,6 +237,16 @@ function MetaTrabajando({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelC
   const causa = vista.motivoBajoMeta ? vista.motivoBajoMeta.replace(/\s*—\s*\d+ de \d+ trabajando\s*$/, "") : null;
   const desde = vista.bajoMetaDesde ? Date.parse(vista.bajoMetaDesde) : NaN;
   const enRojo = Boolean(causa) && Number.isFinite(desde) && ahora - desde >= MINUTOS_BAJO_META_PARA_AVISAR * 60_000;
+  // Quién traba (28-nov-2026): la tarjeta en ERROR que deja más tarjetas esperando; en rojo cuando el recuadro está rojo.
+  const traba = vista.trabaMas ? (
+    <p className={`text-sm break-words ${enRojo ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>
+      Lo traba{" "}
+      <Link href={vista.trabaMas.link} className="font-medium underline-offset-2 hover:underline">
+        {vista.trabaMas.codigo ? `${vista.trabaMas.codigo} ` : ""}«{vista.trabaMas.titulo}»
+      </Link>{" "}
+      (en ERROR): esperan {vista.trabaMas.esperan} tarjeta{vista.trabaMas.esperan === 1 ? "" : "s"}
+    </p>
+  ) : null;
   const valor = borrador ?? String(vista.meta);
   const numero = Number(valor);
   const valido = Number.isInteger(numero) && numero >= META_TRABAJANDO_MINIMA && numero <= META_TRABAJANDO_MAXIMA;
@@ -256,6 +266,7 @@ function MetaTrabajando({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelC
           <p className="text-base font-semibold text-red-600 dark:text-red-400">
             Trabajando {vista.trabajando} de {vista.meta}
           </p>
+          {traba}
         </div>
       ) : (
         <div className="rounded-xl border bg-card px-3 py-2 text-sm">
@@ -263,6 +274,7 @@ function MetaTrabajando({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelC
             Trabajando {vista.trabajando} de {vista.meta}
             {causa ? null : <span className="font-normal text-muted-foreground"> · meta cumplida</span>}
           </p>
+          {traba}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-3 py-2 text-sm">

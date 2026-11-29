@@ -69,6 +69,8 @@ import {
 } from "./meta-de-trabajo";
 import { ErrorDelTrabajador, type ContextoTrabajador } from "./trabajador";
 import { linkDeLaTarjeta } from "./tableros";
+import { quienTraba, type FlechaDeDependencia } from "./aviso-de-bloqueo";
+import { codigoDeTarjeta } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
 
 /*
@@ -384,7 +386,12 @@ export type VistaDelCoordinador = {
   bajoMetaDesde: string | null;
   /** Las horas de hoy (Bogotá) con la meta cumplida, con un decimal. */
   horasConMetaHoy: number;
+  /** La tarjeta en ERROR que deja más tarjetas esperando (la primera de la cadena); null si ninguna traba a otra. */
+  trabaMas: TrabaMas | null;
 };
+
+/** Quién traba más (28-nov-2026): la tarjeta en ERROR de la que más dependen, con su link y cuántas espera. */
+export type TrabaMas = { tarjetaId: string; numero: number | null; codigo: string; titulo: string; link: string; esperan: number };
 
 const ESTADOS_EN_MARCHA = ["PLANEANDO", "EN_CURSO", "SUBIENDO"] as const;
 const ESTADOS_DE_FILA = ["APROBADO", "PLAN_APROBADO", "SUBIENDO"] as const;
@@ -523,9 +530,10 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
       },
       orderBy: { actualizadoEn: "asc" },
       take: 50,
-      select: { id: true, titulo: true, estado: true, resultado: true, plan: true },
+      select: { id: true, numero: true, titulo: true, estado: true, resultado: true, plan: true },
     }),
   ]);
+  const trabaMas = await trabaMasDeLasEnError(vivo, enError);
 
   const siguientes: ItemDeFila[] = [];
   const bloqueadas: ItemDeFila[] = [];
@@ -585,12 +593,37 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     siguientes: siguientes.slice(0, MAXIMO_DE_FILA),
     bloqueadas: bloqueadas.slice(0, MAXIMO_DE_FILA),
     errores: { cantidad: errores.length, tarjetas: errores.slice(0, MAXIMO_DE_FILA) },
+    trabaMas,
     esperandoAOtra: { cantidad: esperando.length, esperanTuSiFinal, tarjetas: esperando.slice(0, MAXIMO_DE_FILA) },
     // Para el motivo de la meta (27-nov-2026): las que esperan tu aprobación (POR_APROBAR o PLAN_LISTO), no las de Por revisar.
     esperanAprobacion: esperandoAlDueno
       .filter((tarjeta) => tarjeta.estado === "POR_APROBAR" || tarjeta.estado === "PLAN_LISTO")
       .map((tarjeta) => ({ tarjetaId: tarjeta.id, titulo: tarjeta.titulo })),
   };
+}
+
+/** Cuántas flechas se leen para saber quién traba (la fila del panel solo mira 40 tarjetas; esta cuenta usa la suya). */
+const MAXIMO_DE_FLECHAS = 500;
+
+/**
+ * La tarjeta en ERROR que deja más tarjetas esperando (28-nov-2026). Consulta propia y protegida: si falla (o no hay nada en
+ * ERROR) queda null y el panel sale igual, como antes.
+ */
+async function trabaMasDeLasEnError(vivo: Awaited<ReturnType<typeof dondeTableroVivo>>, enError: readonly { id: string; numero: number | null; titulo: string }[]): Promise<TrabaMas | null> {
+  if (!enError.length) return null;
+  try {
+    const filas = await prisma.conexionTarjeta.findMany({
+      where: { esDependencia: true, tablero: vivo, origen: { borradoEn: null, estado: { not: "HECHO" } }, destino: { borradoEn: null } },
+      take: MAXIMO_DE_FLECHAS,
+      select: { origenId: true, destinoId: true, destino: { select: { estado: true } } },
+    });
+    const flechas: FlechaDeDependencia[] = filas.map((fila) => ({ origenId: fila.origenId, destinoId: fila.destinoId, estadoDestino: fila.destino?.estado ?? null }));
+    const traba = quienTraba(enError, flechas);
+    if (!traba) return null;
+    return { tarjetaId: traba.id, numero: traba.numero, codigo: codigoDeTarjeta(traba.numero), titulo: traba.titulo, link: linkDeLaTarjeta(traba.id), esperan: traba.esperan };
+  } catch {
+    return null;
+  }
 }
 
 /** Las 2 líneas para el dueño de una tarjeta en ERROR porque la revisión de los 4 no pasó; null si no es eso. */
@@ -730,6 +763,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     motivoBajoMeta: motivo,
     bajoMetaDesde: motivo ? estadoDeMeta.bajoMetaDesde : null,
     horasConMetaHoy: horasConMetaDeHoy(estadoDeMeta, ahora),
+    trabaMas: fila.trabaMas,
   };
 }
 
@@ -776,6 +810,11 @@ export function textoDelCoordinador(vista: VistaDelCoordinador): string {
   if (typeof vista.trabajando === "number" && typeof vista.meta === "number") {
     const causa = vista.motivoBajoMeta ? vista.motivoBajoMeta.replace(/\s*—\s*\d+ de \d+ trabajando\s*$/, "") : null;
     lineas.push(`Trabajando ${vista.trabajando} de ${vista.meta}${causa ? ` — ${causa}` : " (meta cumplida)"}. Hoy: ${vista.horasConMetaHoy ?? 0} h con la meta cumplida.`);
+  }
+
+  if (vista.trabaMas) {
+    const { codigo, titulo, esperan, link } = vista.trabaMas;
+    lineas.push(`Lo traba ${codigo ? `${codigo} ` : ""}«${titulo}» (en ERROR): esperan ${esperan} tarjeta${esperan === 1 ? "" : "s"}. ${link}`);
   }
 
   if (vista.tareas.length) {
