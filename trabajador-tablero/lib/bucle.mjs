@@ -295,7 +295,7 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     // o en la pregunta de la nube), no sale el aviso «necesita»: la tarjeta se para en ERROR. Una pregunta distinta sigue como hoy.
     if (salida.necesita) {
       const repetida = motivoDePreguntaRepetida(tarjeta, salida.necesita);
-      if (repetida) throw new ErrorDeEtapa(repetida);
+      if (repetida) throw Object.assign(new ErrorDeEtapa(repetida), { preguntaRepetida: true });
     }
     // Ya está en main (29-nov-2026): con el plan recién escrito, si main ya trae la migración, los archivos y las funciones, no se manda
     // el plan: la tarjeta pasa a HECHO con ese commit (y suelta a las que esperaban).
@@ -1065,6 +1065,19 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
       });
       if (porTarjeta) return { ...porTarjeta, motivo, zonas: error?.zonas ?? [] };
     }
+  }
+
+  // 2a'. Volvió a preguntar lo que el dueño ya respondió (29-nov-2026): sin reparar, sin causa externa y sin aviso «necesita»; ERROR.
+  if (error?.preguntaRepetida === true) {
+    const decision = { accion: "escalar", cuenta: true, conRespuestaDelDueno: true, motivo };
+    const resumen = resumenDeEscalada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico, decision, etapa: hacer });
+    registro.info(`${motivo}: "${tarjeta.titulo}" queda en ERROR, sin aviso «necesita»`);
+    try {
+      await crm.error(tarjeta.id, resumen, error?.zonas, error?.reversion, { ...intento, resumen });
+    } catch (otro) {
+      registro.error(`no se pudo avisar el error al CRM: ${otro.message}`);
+    }
+    return { ok: false, motivo, zonas: error?.zonas ?? [], categoria: diagnostico.categoria, accion: "escalar" };
   }
 
   // 2b. Tres causas distintas sin resolverlo: UNA fila en el registro del Coordinador para el CTO (nunca al dueño ni por WhatsApp).

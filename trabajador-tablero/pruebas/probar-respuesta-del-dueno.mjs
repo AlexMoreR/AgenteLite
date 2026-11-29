@@ -2,8 +2,14 @@
 // dueño»): reglas puras y que el bloque llegue a los prompts de planear y construir. Sin CRM, sin red y sin Claude.
 //   node trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ErrorDeEtapa } from "../lib/etapas.mjs";
+import { manejarFalla } from "../lib/bucle.mjs";
+import { completarConfig } from "../lib/config.mjs";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
-import { decidir as decidirConTope } from "../lib/diagnostico.mjs";
+import { decidir as decidirConTope, resumenDeEscalada } from "../lib/diagnostico.mjs";
 import { decidirRecogida } from "../lib/recoger-errores.mjs";
 import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, motivoDePreguntaRepetida, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
 
@@ -92,6 +98,10 @@ await prueba("(f) con respuesta sin usar, una falla de código escala sin agotad
   assert.ok(!d.agotado, "sin agotado: el aviso de parada sale una vez");
   assert.ok(d.motivo.startsWith("Falló aun siguiendo tu respuesta: "), d.motivo);
   assert.ok(d.motivo.includes("No compila"));
+  // El resumen que ve el dueño trae el motivo nuevo, no el texto de «no había forma segura de repararlo».
+  const resumen = resumenDeEscalada({ tarjeta: conRespuesta, diagnostico: fallaDeCodigo, decision: d, etapa: "construir" });
+  assert.ok(resumen.startsWith("Qué falló: Falló aun siguiendo tu respuesta: "), resumen);
+  assert.ok(!resumen.includes("no había forma segura"));
 });
 
 await prueba("(g) sin respuesta, la decisión es la de siempre", () => {
@@ -130,6 +140,27 @@ await prueba("(j) la misma pregunta se para sin aviso «necesita»; una distinta
   const usada = { ...conRespuesta, resultado: { error: { cuando: "2026-11-29T11:00:00.000Z" } } };
   assert.equal(motivoDePreguntaRepetida(usada, { tipo: "decisión", detalle: "¿Qué precio uso?" }), null, "respuesta ya usada");
   assert.equal(motivoDePreguntaRepetida(conRespuesta, null), null);
+});
+
+await prueba("(k) manejarFalla con la pregunta repetida: ERROR con el motivo, sin reparar ni aviso «necesita»", async () => {
+  const llamadas = [];
+  const crm = {
+    reparar: async () => (llamadas.push("reparar"), { ok: true }),
+    aviso: async () => (llamadas.push("aviso"), { ok: true }),
+    soltar: async () => (llamadas.push("soltar"), { ok: true }),
+    causaExterna: async () => (llamadas.push("causaExterna"), { soltada: false }),
+    error: async (id, resumen) => (llamadas.push(["error", resumen]), { ok: true }),
+  };
+  const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), "respuesta-dueno-"));
+  const config = completarConfig({ urlCrm: "https://crm.ejemplo.com", claveTrabajador: "aizen_trab_x", carpetaTrabajo: carpeta, nube: { activa: false }, repos: { aizencrm: { ruta: carpeta, subirSolo: false, ramaBase: "main", remoto: "origin" } } });
+  const registro = { info() {}, aviso() {}, error() {} };
+  const motivo = motivoDePreguntaRepetida(conRespuesta, { tipo: "decisión", detalle: "¿Qué precio uso?" });
+  const error = Object.assign(new ErrorDeEtapa(motivo), { preguntaRepetida: true });
+  const salida = await manejarFalla({ crm, config, registro, contexto: { config, registro }, bitacora: [] }, { ...conRespuesta, repo: "aizencrm", plan: "Plan" }, "construir", error);
+  assert.equal(salida.accion, "escalar");
+  assert.deepEqual(llamadas.map((una) => (Array.isArray(una) ? una[0] : una)), ["error"]);
+  assert.ok(llamadas[0][1].includes("Volvió a preguntar lo que ya respondiste: "), llamadas[0][1]);
+  fs.rmSync(carpeta, { recursive: true, force: true });
 });
 
 console.log(`${pruebas} pruebas OK`);

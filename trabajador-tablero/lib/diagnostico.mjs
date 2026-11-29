@@ -1223,6 +1223,14 @@ export function resumenDeEscalada({ tarjeta = {}, intentos, diagnostico, decisio
   const categoria = diagnostico?.categoria ?? "otra";
   // 29-nov-2026: por el tope de intentos o por repetir la misma causa, siempre 3 líneas fijas (error real, dónde, qué falta).
   if (decision?.topeReal || decision?.mismaCausa) return resumenDeTresLineas({ tarjeta, lista, diagnostico, decision, etapa });
+  // 29-nov-2026 (respuesta del dueño): el intento extra con su respuesta falló, o el agente volvió a preguntar lo mismo.
+  if (decision?.conRespuestaDelDueno) {
+    return [
+      `Qué falló: ${enUnaLinea(decision.motivo, 220)}`.replace(/\.?$/, "."),
+      "Qué se probó: seguir tu respuesta con un intento más; no alcanzó.",
+      "Qué necesita de ti: mirar la causa, ajustar tu respuesta si hace falta y tocar Reintentar, o decirme que la cierre.",
+    ].join("\n");
+  }
   const queFallo = `Qué falló: ${enUnaLinea(diagnostico?.causa || CAUSA_BASE[categoria], 220)}`;
   const reparaciones = lista.filter((intento) => intento.accion === "reparar").length || Number(tarjeta.reparaciones) || 0;
   const partidas = lista.filter((intento) => intento.accion === "partir").length;
