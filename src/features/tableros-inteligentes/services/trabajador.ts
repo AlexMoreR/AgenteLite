@@ -112,6 +112,7 @@ import {
   preguntaDeLaTarjeta,
   reparacionesAlResponder,
   esperaPreguntaPrevia,
+  decisionFaltanteDeEntrada,
   historialDePreguntasPrevias,
   puedePreguntarAntes,
   preguntaPreviaDeEntrada,
@@ -1297,6 +1298,7 @@ export async function accionDelTrabajador(
 
   if (accion === "responder") return responderTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "preguntar") return preguntarAntesDePlanear(contexto, actual, cuerpo, ahora);
+  if (accion === "decision-faltante") return anotarDecisionFaltante(contexto, actual, cuerpo, ahora);
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);
@@ -2326,6 +2328,35 @@ async function preguntarAntesDePlanear(contexto: ContextoTrabajador, actual: Fil
 }
 
 /**
+ * POST /:id/decision-faltante { categoria, falto, asumio } (29-nov-2026): el agente avisa que le faltó una decisión del dueño y
+ * asumió algo. Deja una fila en IntentoTarjeta (categoria decision_faltante, NO cuenta como intento ni como espera) y una línea
+ * en el historial de la tarjeta. No cambia el estado ni el candado. 400 si la categoría no es una de las 4 o falta un texto.
+ */
+async function anotarDecisionFaltante(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  const entrada = decisionFaltanteDeEntrada(cuerpo);
+  if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  const nota = `Decisión faltante (${entrada.categoria}): faltaba ${entrada.falto}; asumió ${entrada.asumio}`;
+  return prisma.$transaction(async (tx) => {
+    await anotarIntento(
+      tx,
+      actual.id,
+      {
+        etapa: actual.estado === "EN_CURSO" ? "construir" : "planear",
+        categoria: "decision_faltante",
+        causa: causaDeEntrada(nota),
+        error: null,
+        accion: "esperar",
+        cuentaComoIntento: false,
+      },
+      ahora,
+    );
+    await anotarTrabajador(tx, contexto, actual.id, { estado: actual.estado }, { estado: actual.estado, nota, categoria: "decision_faltante" });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: actual.estado, link: linkDeLaTarjeta(actual.id) };
+  });
+}
+
+/**
  * El servicio que comparten las dos puertas (28-nov-2026): el Coordinador con su clave (acción `responder`) y una persona por
  * voz desde Claude (responder_pregunta_de_tarjeta). Revisa el texto y que la tarjeta espere una respuesta, la guarda en
  * resultado.respuestaDelDueno, la devuelve a la fila (nunca POR_APROBAR, sin aprobaciones) y cierra las alertas. Quién anota
@@ -2349,7 +2380,7 @@ export async function responderPreguntaDeTarjeta(pedido: {
   const vuelve = estadoTrasResponder(base);
   const reparaciones = reparacionesAlResponder(base, actual.reparaciones);
   // Una pregunta previa se marca respondida (respondidaEn) y no suma reparación: no fue una falla.
-  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora) } : { ...previo };
+  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora, respuesta.texto) } : { ...previo };
   delete sinError.error;
   const resultado = {
     ...sinError,

@@ -164,6 +164,54 @@ test("responder desde APROBADO con pregunta previa: guarda la respuesta, marca r
   assert.equal(reglas.esperaPreguntaPrevia({ estado: fila.estado, resultado: fila.resultado }), false, "ya no espera: se puede tomar otra vez");
 });
 
+test("responder guarda el texto en `respuesta` de la ronda contestada, sin borrar respuestaDelDueno ni las rondas anteriores", async () => {
+  const anterior = { ...PREGUNTA, ronda: 1, cuando: hace(60), respondidaEn: hace(50), respuesta: "Primera respuesta" };
+  tarjeta("PLANEANDO", { preguntaPrevia: anterior, preguntasPrevias: [anterior] });
+  await preguntar({ pregunta: "¿Y a minoristas?", categoria: "plata" });
+  await servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "No, solo mayoristas", quien: "Alexander" }, new Date(AHORA.getTime() + 600_000));
+  const rondas = json(fila.resultado.preguntasPrevias);
+  assert.equal(rondas.length, 2);
+  assert.equal(rondas[0].respuesta, "Primera respuesta", "la ronda vieja no se toca");
+  assert.equal(rondas[1].ronda, 2);
+  assert.equal(rondas[1].respuesta, "No, solo mayoristas");
+  assert.equal(fila.resultado.preguntaPrevia.respuesta, "No, solo mayoristas");
+  assert.equal(fila.resultado.respuestaDelDueno.texto, "No, solo mayoristas", "lo de la última respuesta sigue igual");
+});
+
+/* ------------------------------------------------------------------ decision-faltante */
+
+const decisionFaltante = (cuerpo: Record<string, unknown>) => servicio.accionDelTrabajador(contexto, "t1", "decision-faltante", cuerpo, AHORA);
+const FALTANTE = { categoria: "plata", falto: "el precio del envío", asumio: "que va incluido" };
+
+test("decision-faltante: 400 con otra categoría o sin falto / asumio, sin escribir nada", async () => {
+  for (const cuerpo of [{}, { ...FALTANTE, categoria: "otra" }, { ...FALTANTE, categoria: 5 }, { ...FALTANTE, falto: "  " }, { ...FALTANTE, asumio: "" }, { categoria: "plata", falto: "x" }]) {
+    tarjeta("PLANEANDO", null);
+    await assert.rejects(() => decisionFaltante(cuerpo), (e: any) => e.status === 400, JSON.stringify(cuerpo));
+    assert.equal(escrituras, 0);
+    assert.equal(filasDeIntento, 0);
+    assert.equal(historial.length, 0);
+  }
+});
+
+test("decision-faltante con categoría correcta: deja una fila decision_faltante que no cuenta, la línea del historial y no cambia el estado", async () => {
+  tarjeta("PLANEANDO", null);
+  const filas: any[] = [];
+  falso.intentoTarjeta.create = async ({ data }: any) => void filas.push(data);
+  const salida = await decisionFaltante(FALTANTE);
+  assert.equal(salida.estado, "PLANEANDO");
+  assert.equal(fila.estado, "PLANEANDO");
+  assert.equal(escrituras, 0, "no toca la tarjeta");
+  assert.equal(filas.length, 1);
+  assert.equal(filas[0].categoria, "decision_faltante");
+  assert.equal(filas[0].cuentaComoIntento, false);
+  assert.equal(historial.length, 1);
+  assert.equal(historial[0].despues.nota, "Decisión faltante (plata): faltaba el precio del envío; asumió que va incluido");
+  assert.equal(reglas.cuentaComoIntentoReal(filas[0]), false);
+  assert.equal(reglas.intentosReales([filas[0], filas[0], filas[0]]), 0, "no cuenta para el tope de 2 intentos");
+  assert.equal(reglas.esperasSeguidas(filas), 0, "tampoco cuenta como espera seguida");
+  falso.intentoTarjeta.create = async () => void (filasDeIntento += 1);
+});
+
 test("responder desde APROBADO sin pregunta previa sigue dando 409", async () => {
   tarjeta("APROBADO", null);
   await assert.rejects(() => servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "Sí" }, AHORA), (e: any) => e.status === 409);

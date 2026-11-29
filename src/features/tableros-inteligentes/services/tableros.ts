@@ -2328,7 +2328,7 @@ export async function responderEnPantalla(contexto: ContextoTablero, tarjetaId: 
   const vuelve = estadoTrasResponder(base);
   const ahora = new Date();
   // Una pregunta previa se marca respondida (respondidaEn); lo demás, igual que siempre.
-  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora) } : { ...previo };
+  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora, respuesta.texto) } : { ...previo };
   delete sinError.error;
   const resultado = {
     ...sinError,

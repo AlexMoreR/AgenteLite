@@ -41,6 +41,10 @@ export const dynamic = "force-dynamic";
               tomarla baja 1); queda en el historial «Esperando respuesta: <pregunta>». categoria: plata | politica | caso_raro | clienta.
               /candidatas y /tomar no la devuelven hasta que se responda (con `responder`, que también vale desde APROBADO: la deja lista
               para planear, sin sumar reparación). 400 sin pregunta o con otra categoría; 409 si ya hizo 3 rondas (TOPE_DE_RONDAS_PREVIAS).
+  - decision-faltante { categoria, falto, asumio} PLANEANDO | EN_CURSO (29-nov-2026): el agente anota que le faltó una decisión del dueño y qué asumió.
+              Deja una fila en el historial de intentos (categoria decision_faltante, NO cuenta para el tope de 2 intentos) y la línea
+              «Decisión faltante (<categoria>): faltaba X; asumió Y». No cambia el estado ni el candado. categoria: plata | politica |
+              caso_raro | clienta; 400 con otra categoría o si falta `falto` o `asumio`.
   - partir    { causa, error, partes: [{ titulo, detalle }] }   EN_CURSO | PLANEANDO: crea de 2 a 4 hijas en orden
               (dependencia), la madre queda donde estaba, sin candado. Desde EN_CURSO las hijas quedan
               PLAN_APROBADO con su parte como plan; desde PLANEANDO (medir antes de planear) quedan APROBADO,

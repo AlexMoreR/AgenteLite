@@ -552,6 +552,7 @@ export type AccionDelTrabajador =
   | "reparar"
   | "responder"
   | "preguntar"
+  | "decision-faltante"
   | "partir"
   | "depender"
   | "recoger"
@@ -574,6 +575,7 @@ export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "reparar",
   "responder",
   "preguntar",
+  "decision-faltante",
   "partir",
   "depender",
   "recoger",
@@ -624,6 +626,9 @@ export const TRANSICIONES_DEL_TRABAJADOR: Record<
   // Preguntar antes de planear (29-nov-2026): el agente tiene una duda mientras planea. La tarjeta vuelve a APROBADO («esperando
   // respuesta»), sin candado, sin ERROR, sin sumar intento ni reparación ni fila de intento. Tope TOPE_DE_RONDAS_PREVIAS (409).
   preguntar: { desde: ["PLANEANDO"], a: "APROBADO" },
+  // Decisión faltante (29-nov-2026): el agente anota lo que le faltó decidir y lo que asumió. Solo deja una fila de intento (no cuenta) y
+  // una línea en el historial: no cambia el estado (a = null) ni el candado.
+  "decision-faltante": { desde: ["PLANEANDO", "EN_CURSO"], a: null },
   // Partir: una tarjeta muy grande se divide en 2 a 4 partes en orden. Desde EN_CURSO (ya hay plan: las hijas
   // quedan PLAN_APROBADO con su parte como plan) y, desde el 26-oct-2026, también desde PLANEANDO: se mide el
   // tamaño ANTES de planear y las hijas quedan APROBADO ("por planear"), sin plan copiado.
@@ -1897,6 +1902,9 @@ export const CATEGORIAS_DE_INTENTO = [
   // 27-nov-2026 (incidente T-956): DEPENDE_DE a una tarjeta HECHA a mano o FALLIDA cuyo código no está en main. Va directo a
   // ERROR con el motivo, sin reparación (trabajador-tablero/lib/diagnostico.mjs: SIN_REPARACION_AUTOMATICA).
   "depende_de_sin_main",
+  // 29-nov-2026: el agente anota que le faltó una decisión del dueño y asumió algo (acción "decision-faltante"). Es solo un
+  // registro: NO cuenta como intento y no cambia el estado de la tarjeta.
+  "decision_faltante",
   "otra",
 ] as const;
 export type CategoriaDeIntento = (typeof CATEGORIAS_DE_INTENTO)[number];
@@ -2047,6 +2055,9 @@ export function cuentaComoIntentoReal(intento: IntentoParaContar | null | undefi
   if (!intento) return false;
   const categoria = String(intento.categoria ?? "");
   if (NO_CUENTAN_COMO_INTENTO.has(categoria)) return false;
+  // 29-nov-2026: «decisión faltante» es solo un registro de lo que el agente asumió, no una falla de la tarea. Va aparte de
+  // NO_CUENTAN_COMO_INTENTO porque esa lista tiene que ser igual a la de trabajador-tablero/lib/diagnostico.mjs.
+  if (categoria === "decision_faltante") return false;
   // La reversión "falsa" no es falla del código; las esperas por causa externa llevan su marca o su acción propia.
   if (categoria === "reversion_falsa" || /reversi[oó]n falsa|no suma al tope de subidas/i.test(String(intento.causa ?? ""))) return false;
   if (intento.accion === "depender" || intento.accion === "causa_externa" || String(intento.causa ?? "").includes(MARCA_DE_CAUSA_EXTERNA)) return false;
@@ -2099,9 +2110,10 @@ export function puedeReparar(reparaciones: number): Veredicto {
 }
 
 /** Las esperas seguidas: las filas que no cuentan como intento después de la última que sí cuenta (lista del más viejo al más nuevo). */
-export function esperasSeguidas(intentos: readonly { cuentaComoIntento: boolean }[]): number {
+export function esperasSeguidas(intentos: readonly { cuentaComoIntento: boolean; categoria?: string }[]): number {
   let esperas = 0;
-  for (let i = intentos.length - 1; i >= 0 && !intentos[i].cuentaComoIntento; i -= 1) esperas += 1;
+  // Las filas "decision_faltante" son solo un registro: ni cuentan como intento ni como espera.
+  for (let i = intentos.length - 1; i >= 0 && !intentos[i].cuentaComoIntento; i -= 1) if (intentos[i].categoria !== "decision_faltante") esperas += 1;
   return esperas;
 }
 
@@ -2539,6 +2551,8 @@ export type PreguntaPrevia = {
   ronda: number;
   cuando: string;
   respondidaEn?: string;
+  /** Lo que contestó el dueño en esa ronda (29-nov-2026). */
+  respuesta?: string;
 };
 
 function preguntaPreviaDe(resultado: unknown): PreguntaPrevia | null {
@@ -2591,15 +2605,35 @@ export function resultadoConPreguntaPrevia(resultado: unknown, entrada: { pregun
   return { ...sinError, preguntaPrevia: nueva, preguntasPrevias: [...historial, nueva] };
 }
 
-/** Marca la pregunta previa como respondida (en `preguntaPrevia` y en su fila del historial). */
-export function resultadoConPreguntaRespondida(resultado: unknown, ahora: Date) {
+/**
+ * Marca la pregunta previa como respondida (en `preguntaPrevia` y en su fila del historial). Con `texto` (lo que contestó el dueño)
+ * también lo guarda en `respuesta` de esa ronda, para que cada ronda conserve su propia respuesta.
+ */
+export function resultadoConPreguntaRespondida(resultado: unknown, ahora: Date, texto?: string) {
   const previo = objetoDe(resultado);
   const previa = preguntaPreviaDe(resultado);
   if (!previa) return previo;
-  const respondida = { ...previa, respondidaEn: ahora.toISOString() };
+  const extra = texto ? { respuesta: texto } : {};
+  const respondida = { ...previa, respondidaEn: ahora.toISOString(), ...extra };
   const historial = Array.isArray(previo.preguntasPrevias) ? (previo.preguntasPrevias as Record<string, unknown>[]) : [];
-  const nuevo = historial.map((fila) => (fila && fila.ronda === previa.ronda && !fila.respondidaEn ? { ...fila, respondidaEn: respondida.respondidaEn } : fila));
+  const nuevo = historial.map((fila) => (fila && fila.ronda === previa.ronda && !fila.respondidaEn ? { ...fila, respondidaEn: respondida.respondidaEn, ...extra } : fila));
   return { ...previo, preguntaPrevia: respondida, preguntasPrevias: nuevo.length ? nuevo : [respondida] };
+}
+
+/** La entrada de `decision-faltante`: categoría (una de las 4 de las preguntas previas), lo que faltó y lo que se asumió; un texto si algo está mal. */
+export function decisionFaltanteDeEntrada(
+  cuerpo: Record<string, unknown>,
+): { categoria: CategoriaDePreguntaPrevia; falto: string; asumio: string } | string {
+  const categoria = cuerpo?.categoria;
+  if (typeof categoria !== "string" || !(CATEGORIAS_DE_PREGUNTA_PREVIA as readonly string[]).includes(categoria)) {
+    return `La categoría tiene que ser una de: ${CATEGORIAS_DE_PREGUNTA_PREVIA.join(", ")}.`;
+  }
+  const limpiar = (valor: unknown) => (typeof valor === "string" ? valor.replace(/\s+/g, " ").trim().slice(0, 500) : "");
+  const falto = limpiar(cuerpo.falto);
+  if (!falto) return "Falta decir qué decisión faltaba (falto).";
+  const asumio = limpiar(cuerpo.asumio);
+  if (!asumio) return "Falta decir qué se asumió (asumio).";
+  return { categoria: categoria as CategoriaDePreguntaPrevia, falto, asumio };
 }
 
 /** Lo que se conserva del historial de preguntas previas cuando el plan o el resultado reemplazan el resultado (si no, el tope volvería a cero). */
