@@ -602,7 +602,7 @@ async function cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, yaHecho) {
 
 /**
  * YA ESTÁ EN MAIN ANTES DE CONSTRUIR (29-nov-2026): cierra como ya hecha (cerrarComoYaHecha → crm.yaHecha) y deja el incidente en la
- * bitácora (clase ya_en_main). Si el CRM no lo cierra, no anota nada y la tarjeta sigue como si no se hubiera revisado.
+ * bitácora (clase ya_en_main). Si el CRM no lo cierra, no anota nada y la tarjeta queda soltada (cerrarComoYaHecha) para reintentarse luego.
  */
 async function cerrarYaEnMainAntesDeConstruir({ crm, config, registro }, tarjeta, hacer, yaHecho) {
   const cerrada = await cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, yaHecho);
