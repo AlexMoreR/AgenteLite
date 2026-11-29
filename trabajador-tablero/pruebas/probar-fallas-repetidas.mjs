@@ -38,6 +38,7 @@ import {
 } from "../lib/diagnostico.mjs";
 import { ErrorDeEtapa, esperarVersion, ramaParaLaNube, subir } from "../lib/etapas.mjs";
 import { nombreDeRama } from "../lib/git.mjs";
+import { CAUSAS_DE_LA_NUBE } from "../lib/revision-de-la-nube.mjs";
 import { abreSesionNueva, lanzarSesionDeLaNube, linksDeIntentosAnteriores } from "../lib/nube.mjs";
 import { decidirRecogida } from "../lib/recoger-errores.mjs";
 import { cargar } from "../../scripts/supervisor-cargar.mjs";
@@ -960,6 +961,38 @@ try {
     assert.equal(lineasDeLaParada.length, 3, motivoDeLaParada);
     assert.match(lineasDeLaParada[0], /^Falló \d+ veces \(.+\): ¿.+\?$/, "la primera línea es la pregunta al dueño");
     assert.deepEqual(lineasDeLaParada.slice(1).map((l) => l.split(":")[0]), ["Dónde falló", "Qué faltó y qué propongo"]);
+  });
+
+  await prueba("nube sin resultado: dos fallas seguidas con la misma causa de la revisión no abren más de 2 reparaciones (el tope se mantiene)", async () => {
+    const llamadas = [];
+    const crmFalso = {
+      reparar: async (id, datos) => (llamadas.push(["reparar", id, datos]), { ok: true, reparaciones: 1 }),
+      error: async (id, motivo, zonas, reversion, extra) => (llamadas.push(["error", id, motivo, extra]), { ok: true }),
+      soltar: async (id, motivo, extra) => (llamadas.push(["soltar", id, motivo, extra]), { ok: true }),
+    };
+    const cfg = conElTope({ carpetaTrabajo: fs.mkdtempSync(path.join(T, "trabajo-revision-nube-")) });
+    const args = (vez) => ({ crm: crmFalso, config: cfg, registro: registroFalso(), contexto: { config: cfg, registro: registroFalso() }, bitacora: [`INFO intento ${vez}`] });
+    const tarjeta = { id: "tn1", titulo: "Nube", repo: "aizencrm", plan: "Plan", topeReparaciones: 3 };
+    // Cada vez cambian la rama, los minutos, el link y el commit; la causa de la revisión es la misma frase fija.
+    const falla = (vez) =>
+      Object.assign(new ErrorDeEtapa(`La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/r${vez} en ${20 + vez} min: se cortó la espera. Mírala: https://claude.ai/code/session_0${vez}`, { categoria: "nube_sin_resultado" }), {
+        revision: { paso: "solo_inicio", causa: CAUSAS_DE_LA_NUBE.solo_inicio, detalle: `Último commit de la sesión: ${String(vez).repeat(7)} inicio: x` },
+      });
+    let previos = [];
+    const salidas = [];
+    for (const vez of [1, 2, 3]) {
+      const salida = await manejarFalla(args(vez), { ...tarjeta, intentos: vez, reparaciones: llamadas.filter(([que]) => que === "reparar").length, ultimosIntentos: previos }, "construir", falla(vez));
+      salidas.push(salida.accion);
+      const ultima = llamadas.at(-1);
+      previos = [...previos, { accion: salida.accion, etapa: "construir", categoria: "nube_sin_resultado", causa: ultima[0] === "reparar" ? ultima[2].causa : CAUSAS_DE_LA_NUBE.solo_inicio }];
+      if (salida.accion === "escalar") break;
+    }
+    const reparaciones = llamadas.filter(([que]) => que === "reparar");
+    assert.ok(reparaciones.length <= 2, `no más de 2 reparaciones: ${salidas.join(", ")}`);
+    assert.equal(salidas.at(-1), "escalar", `la falla repetida termina en ERROR: ${salidas.join(", ")}`);
+    assert.equal(llamadas.filter(([que]) => que === "error").length, 1);
+    // La causa que viaja al CRM es la de la revisión (con la marca de estrategia aparte).
+    assert.ok(reparaciones.every(([, , datos]) => sinMarcaDeEstrategia(datos.causa).startsWith(CAUSAS_DE_LA_NUBE.solo_inicio)), JSON.stringify(reparaciones.map((r) => r[2].causa)));
   });
 
   await prueba("tope en el bucle: una vuelta de coordinador_cortado que llega al tope va a /error y no se suelta", async () => {

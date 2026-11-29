@@ -398,7 +398,7 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     anotarLaLeccion(config, registro, tarjeta, {
       resultado: "fallo",
       etapa: hacer,
-      diagnostico: diagnosticar({ error, etapa: hacer, textoLog: bitacora.join("\n"), tarjeta }),
+      diagnostico: conLaCausaDeLaRevision(diagnosticar({ error, etapa: hacer, textoLog: bitacora.join("\n"), tarjeta }), error),
       arreglo: "Pasó al dueño (ERROR).",
     });
     try {
@@ -838,6 +838,17 @@ async function soltar(crm, registro, tarjeta, motivo, extra) {
 }
 
 /**
+ * 29-nov-2026: si la falla es de la nube sin resultado y el Coordinador ya revisó la sesión (nube.mjs: error.revision), la causa
+ * de esa revisión (una frase fija por paso) pasa a `diagnostico.causa`: así una causa repetida se distingue de una nueva
+ * (esLaMismaCausa, estrategiaParaLaFalla). No cambia la categoría ni el formato que recibe el CRM.
+ */
+export function conLaCausaDeLaRevision(diagnostico, error) {
+  const causa = enUnaLinea(error?.revision?.causa);
+  if (!causa || diagnostico?.categoria !== "nube_sin_resultado") return diagnostico;
+  return { ...diagnostico, causa };
+}
+
+/**
  * Una etapa falló y el CRM entiende reparaciones: diagnosticar, decidir y hacerlo (ver el comentario de arriba).
  * Nunca lanza: lo que no se pueda avisar al CRM se anota en el log (la tarjeta venció por latido y el CRM la ve).
  */
@@ -999,7 +1010,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
   if (rutaLog) registro.info(`guardé el log del intento en ${rutaLog}`);
 
   // 2. Diagnóstico: por reglas; una causa desconocida la lee una sesión corta de Claude (solo lectura).
-  let diagnostico = diagnosticar({ error, etapa: hacer, textoLog, tarjeta, recursos: recursosDe(contexto, config) });
+  let diagnostico = conLaCausaDeLaRevision(diagnosticar({ error, etapa: hacer, textoLog, tarjeta, recursos: recursosDe(contexto, config) }), error);
   if (diagnostico.categoria === "otra" && rutaLog && config.reparar?.diagnosticoConClaude && !error?.reversion && !contexto.senal?.aborted) {
     try {
       const causa = await diagnosticarConClaude(contexto, { rutaLog, error: diagnostico.error, tarjeta });

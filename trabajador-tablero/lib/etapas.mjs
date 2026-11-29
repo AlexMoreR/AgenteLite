@@ -1280,7 +1280,7 @@ async function construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, r
     registro.info(`construyo en la nube: sesión ${lanzado.link}, rama ${rama} (${lanzado.via})`);
     let resultado;
     try {
-      resultado = await esperarResultado(contexto, { repo, rama, vistos, reloj, link: lanzado.link, ...(contexto.orquestador === true ? { esperaMinutos: MINUTOS_EN_ORQUESTADOR, sinSenal: MINUTOS_EN_ORQUESTADOR } : {}) });
+      resultado = await esperarResultado(contexto, { repo, rama, vistos, reloj, link: lanzado.link, cwd: carpeta, ...(contexto.orquestador === true ? { esperaMinutos: MINUTOS_EN_ORQUESTADOR, sinSenal: MINUTOS_EN_ORQUESTADOR } : {}) });
     } catch (error) {
       // Modo orquestador (parte 3): la pregunta de la sesión del proyecto va al dueño con el aviso "necesita" de siempre.
       if (contexto.orquestador === true && error instanceof ErrorDeEtapa && error.categoria === "nube_pregunta" && error.pregunta) {
