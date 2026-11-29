@@ -27,6 +27,7 @@
 // ANTES de construirla; y los pasos pesados (npm ci, lint, tsc, build, pruebas) de todas las sesiones pasan por UNA
 // cola en aizen1 (config.colaPesada.maximo, 1 por defecto), así 3 sesiones no compilan a la vez en un i3 de 2 núcleos.
 import { agenteDelRepo, anotarLeccion, leccionDe, tresLineasDe } from "./agentes.mjs";
+import { ARCHIVO_DE_CONSUMO, leerPendientes, quitarMandadas } from "./consumo.mjs";
 import { crearAjusteDeCupos, motivoDelSemaforo, semaforoDeLaCarga } from "./ajuste-de-cupos.mjs";
 import { anotarIncidente } from "./bitacora.mjs";
 import { repoCorrecto } from "./repo-correcto.mjs";
@@ -2069,11 +2070,39 @@ export function crearPlanificador({
     }
   }
 
+  /**
+   * Manda al CRM las corridas de Claude anotadas en consumo-pendiente.jsonl (lotes de hasta 200). Solo si el CRM contestó OK quita del
+   * archivo las filas mandadas; si falla, quedan para la próxima vuelta. Nunca lanza.
+   */
+  async function enviarConsumoPendiente() {
+    try {
+      const { filas } = leerPendientes(config.carpetaTrabajo);
+      if (!filas.length) {
+        // Sin filas buenas pero con líneas dañadas: se limpian para que no estorben.
+        quitarMandadas(config.carpetaTrabajo, [], registro);
+        return;
+      }
+      for (let i = 0; i < filas.length; i += 200) {
+        const lote = filas.slice(i, i + 200);
+        const respuesta = await crm.enviarConsumo(lote);
+        if (!respuesta || respuesta.ok === false) throw new Error("el CRM no confirmó el lote");
+        quitarMandadas(config.carpetaTrabajo, lote.map((fila) => fila.idCorrida), registro);
+      }
+    } catch (error) {
+      try {
+        registro.aviso(`consumo: no se pudo mandar al CRM (${error?.status ?? "sin respuesta"}): ${String(error?.message ?? error).split("\n")[0]}. Se reintenta en la próxima vuelta (${ARCHIVO_DE_CONSUMO}).`);
+      } catch {
+        // El log tampoco responde.
+      }
+    }
+  }
+
   async function llenar(opciones = {}) {
     try {
       await llenarCupos(opciones);
     } finally {
       await avisarAjusteDeCupos();
+      await enviarConsumoPendiente();
       await revisarCuposSinUsar();
     }
   }

@@ -4,7 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { ARCHIVO_DE_CONSUMO, PASOS_DE_CONSUMO, anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "../lib/consumo.mjs";
+import { crearPlanificador } from "../lib/bucle.mjs";
+import { completarConfig } from "../lib/config.mjs";
+import { ErrorDelCrm } from "../lib/crm.mjs";
+import { crearEstadoDeMotores } from "../lib/motores.mjs";
+import { ARCHIVO_DE_CONSUMO, PASOS_DE_CONSUMO, anotarCorrida, leerPendientes, leerSalidaClaude, modeloDeLosArgumentos, quitarMandadas, registroDeCorrida } from "../lib/consumo.mjs";
 
 const salida = {
   type: "result",
@@ -66,5 +70,77 @@ fs.writeFileSync(archivo, "x");
 assert.equal(anotarCorrida(archivo, a, { aviso: (m) => avisos.push(m) }), false);
 assert.equal(avisos.length, 1);
 
+// leerPendientes / quitarMandadas: las filas nuevas no se pierden y las líneas dañadas se descartan.
+const c2 = fs.mkdtempSync(path.join(os.tmpdir(), "consumo-"));
+assert.deepEqual(leerPendientes(c2), { filas: [], dañadas: 0 });
+anotarCorrida(c2, a);
+fs.appendFileSync(path.join(c2, ARCHIVO_DE_CONSUMO), "esto no es json\n");
+anotarCorrida(c2, b);
+let leidas = leerPendientes(c2);
+assert.equal(leidas.filas.length, 2);
+assert.equal(leidas.dañadas, 1);
+const nueva = registroDeCorrida({ tarjetaId: "t2", paso: "plan", ok: true });
+const avisosQuitar = [];
+anotarCorrida(c2, nueva); // llega mientras se mandaba el lote [a, b]
+const q = quitarMandadas(c2, [a.idCorrida, b.idCorrida], { aviso: (m) => avisosQuitar.push(m) });
+assert.equal(q.quitadas, 2);
+assert.equal(avisosQuitar.length, 1);
+leidas = leerPendientes(c2);
+assert.deepEqual(leidas.filas.map((f) => f.idCorrida), [nueva.idCorrida]);
+assert.equal(leidas.dañadas, 0);
+fs.rmSync(c2, { recursive: true, force: true });
+
 fs.rmSync(carpeta, { recursive: true, force: true });
+// El bucle: con un CRM que falla las filas quedan pendientes; con el CRM OK se vacían; lo reenviado lleva el mismo idCorrida.
+const c3 = fs.mkdtempSync(path.join(os.tmpdir(), "consumo-"));
+const config = completarConfig({
+  urlCrm: "https://crm.ejemplo.com",
+  claveTrabajador: "aizen_trab_x",
+  carpetaTrabajo: c3,
+  repos: { aizencrm: { ruta: c3, subirSolo: false, ramaBase: "main", remoto: "origin", verificar: [["true"]] } },
+});
+const lineasLog = [];
+const registroFalso = { info: (m) => lineasLog.push(m), aviso: (m) => lineasLog.push(m), error: (m) => lineasLog.push(m) };
+const recibidos = [];
+let crmCaido = true;
+const crmFalso = {
+  candidatas: async () => ({ ok: true, tarjetas: [] }),
+  tomar: async () => ({ ok: true, tarjeta: null, motivo: "sin-tarjetas" }),
+  aviso: async () => ({ ok: true }),
+  arranque: async () => ({ ok: true, sueltas: [] }),
+  enviarConsumo: async (filas) => {
+    if (crmCaido) throw new ErrorDelCrm("Bad Gateway", 502);
+    recibidos.push(...filas.map((f) => f.idCorrida));
+    return { ok: true, guardadas: filas.length };
+  },
+};
+const planificador = crearPlanificador({
+  crm: crmFalso,
+  config,
+  registro: registroFalso,
+  medidor: { medir: () => ({ cpu: 10, memoria: 20 }), parar: () => undefined },
+  motores: crearEstadoDeMotores(config),
+  vigilante: null,
+});
+const muchas = Array.from({ length: 450 }, (_, i) => registroDeCorrida({ tarjetaId: `t${i}`, paso: "plan", ok: true }));
+for (const fila of muchas) anotarCorrida(c3, fila);
+
+await planificador.llenar();
+assert.equal(leerPendientes(c3).filas.length, 450, "con el CRM caído las filas quedan pendientes");
+assert.ok(lineasLog.some((l) => /consumo: no se pudo mandar/.test(l)), "el fallo queda en el log");
+
+crmCaido = false;
+await planificador.llenar();
+assert.equal(leerPendientes(c3).filas.length, 0, "con el CRM OK se vacían");
+assert.equal(recibidos.length, 450);
+assert.equal(new Set(recibidos).size, 450, "ningún idCorrida se mandó dos veces");
+
+// Una fila que se reenvía (el CRM contestó pero el archivo no se limpió) lleva el mismo idCorrida: el CRM la salta (skipDuplicates).
+anotarCorrida(c3, muchas[0]);
+await planificador.llenar();
+assert.equal(recibidos.filter((id) => id === muchas[0].idCorrida).length, 2);
+assert.equal(leerPendientes(c3).filas.length, 0);
+planificador.parar();
+fs.rmSync(c3, { recursive: true, force: true });
+
 console.log("probar-consumo: OK");

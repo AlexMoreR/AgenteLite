@@ -2918,3 +2918,42 @@ model EnvioDeFlujo {
   @@index([estado])
   @@index([conversationId])
 }
+
+/// Una corrida de Claude medida (T-587): el Coordinador (o una rutina, el coach, un agente) anota tokens, costo y segundos de cada `claude -p`. idCorrida es único POR NEGOCIO (workspaceId, idCorrida): un id repetido de otro negocio no descarta esta fila. Sin llaves foráneas: workspaceId es texto simple.
+model ConsumoClaude {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  fecha         DateTime
+  /// 'coordinador', 'rutina:<nombre>', 'coach', 'agente:<area>' o 'conversaciones-alexander'.
+  pieza         String
+  paso          String
+  modelo        String
+  tarjetaId     String?
+  intento       Int      @default(1)
+  ok            Boolean
+  tokensEntrada Int      @default(0)
+  tokensSalida  Int      @default(0)
+  cacheLeida    Int      @default(0)
+  cacheCreada   Int      @default(0)
+  costoUsd      Float    @default(0)
+  segundos      Float    @default(0)
+  /// 'coordinador' o 'manual'.
+  origen        String
+  idCorrida     String
+  creadoEn      DateTime @default(now())
+
+  @@unique([workspaceId, idCorrida])
+  @@index([workspaceId, fecha])
+}
+
+/// El % de uso de Claude por hora de Bogotá (hora = 'AAAA-MM-DDTHH'): el de la sesión y el de la semana. Una fila por negocio y hora.
+model UsoClaudeHora {
+  id          String   @id @default(cuid())
+  workspaceId String
+  hora        String
+  sesionPct   Float
+  semanaPct   Float?
+  creadoEn    DateTime @default(now())
+
+  @@unique([workspaceId, hora])
+}

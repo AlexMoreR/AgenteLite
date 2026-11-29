@@ -94,3 +94,51 @@ export function anotarCorrida(carpetaTrabajo, fila, registro = null) {
     return false;
   }
 }
+
+/**
+ * Lee las filas pendientes de <carpeta>/consumo-pendiente.jsonl. -> { filas, dañadas } (dañadas = líneas que no son un objeto JSON
+ * con idCorrida: se descartan al quitar las mandadas). Nunca lanza: sin archivo, { filas: [], dañadas: 0 }.
+ */
+export function leerPendientes(carpeta) {
+  const resultado = { filas: [], dañadas: 0 };
+  let contenido;
+  try {
+    contenido = fs.readFileSync(path.join(carpeta, ARCHIVO_DE_CONSUMO), "utf8");
+  } catch {
+    return resultado;
+  }
+  for (const linea of contenido.split(/\r?\n/)) {
+    if (!linea.trim()) continue;
+    try {
+      const fila = JSON.parse(linea);
+      if (fila && typeof fila === "object" && !Array.isArray(fila) && typeof fila.idCorrida === "string") resultado.filas.push(fila);
+      else resultado.dañadas += 1;
+    } catch {
+      resultado.dañadas += 1;
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Quita del archivo las filas cuyo idCorrida se mandó (y las líneas dañadas). Vuelve a leer el archivo en ese momento y lo reescribe
+ * sin espera en medio (todo síncrono), así las filas que el Coordinador agregó mientras se mandaba el lote no se pierden.
+ * -> { quitadas, dañadas }. Nunca lanza.
+ */
+export function quitarMandadas(carpeta, ids, registro = null) {
+  try {
+    const mandados = new Set(ids);
+    const { filas, dañadas } = leerPendientes(carpeta);
+    const quedan = filas.filter((fila) => !mandados.has(fila.idCorrida));
+    if (quedan.length === filas.length && !dañadas) return { quitadas: 0, dañadas: 0 };
+    const archivo = path.join(carpeta, ARCHIVO_DE_CONSUMO);
+    const temporal = `${archivo}.tmp`;
+    fs.writeFileSync(temporal, quedan.map((fila) => `${JSON.stringify(fila)}\n`).join(""));
+    fs.renameSync(temporal, archivo);
+    if (dañadas) registro?.aviso?.(`consumo: se descartaron ${dañadas} línea(s) dañadas de ${ARCHIVO_DE_CONSUMO}`);
+    return { quitadas: filas.length - quedan.length, dañadas };
+  } catch (error) {
+    registro?.aviso?.(`consumo: no se pudo reescribir el archivo (${String(error?.message ?? error).split("\n")[0]})`);
+    return { quitadas: 0, dañadas: 0 };
+  }
+}
