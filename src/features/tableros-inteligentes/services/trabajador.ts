@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
+import { cerrarAlertasDeTarjeta } from "@/features/alertas/servicios/alertas";
 import { prisma } from "@/lib/prisma";
 import { archivarAlTerminar } from "./archivadas";
 import { codigoDeTarjeta, esEstado, type EstadoTarjetaTablero } from "./reglas";
@@ -99,6 +100,11 @@ import {
   zonasDeEntrada,
   zonasQueNoArrancanSolas,
   zonasQuePidenTuSi,
+  respuestaDelDuenoDeEntrada,
+  esperaRespuestaDelDueno,
+  estadoTrasResponder,
+  preguntaDeLaTarjeta,
+  reparacionesTrasResponder,
   type AccionDeIntento,
   type AccionDelTrabajador,
   type CategoriaDeIntento,
@@ -1237,6 +1243,7 @@ export async function accionDelTrabajador(
     });
   }
 
+  if (accion === "responder") return responderTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);
@@ -2292,6 +2299,42 @@ async function tarjetasParecidas(contexto: ContextoTrabajador, actual: FilaParaT
     return { ok: true, estado: actual.estado, tarjetas, repetidasRevisadas, link: linkDeLaTarjeta(actual.id) };
   });
 }
+
+/**
+ * Responder (29-nov-2026): el dueño contesta la pregunta del Coordinador (ERROR, o PLAN_LISTO / POR_REVISAR con pregunta). La respuesta
+ * queda en resultado.respuestaDelDueno y la tarjeta vuelve a la fila donde se paró (estadoTrasResponder), sin pasar por POR_APROBAR ni
+ * crear aprobaciones. No toca `intentos`; las reparaciones suben a 3 para que haya un solo intento más. Cierra sus alertas.
+ */
+async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  const entrada = respuestaDelDuenoDeEntrada(cuerpo);
+  if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  if (!esperaRespuestaDelDueno(actual)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
+  const estado = actual.estado as EstadoTarjetaTablero;
+  const vuelve = estadoTrasResponder(actual);
+  const pregunta = preguntaDeLaTarjeta(actual);
+  const reparaciones = reparacionesTrasResponder(actual.reparaciones);
+  const { error: _errorViejo, ...sinError } = resultadoComoObjeto(actual.resultado);
+  void _errorViejo;
+  const resultado = {
+    ...sinError,
+    respuestaDelDueno: { texto: entrada.texto, quien: entrada.quien, cuando: ahora.toISOString(), pregunta, estadoAntes: estado },
+  };
+  const corto = entrada.texto.replace(/\s+/g, " ").slice(0, 200);
+  const respuesta = await prisma.$transaction(async (tx) => {
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: { id: actual.id, estado: actual.estado, actualizadoEn: actual.actualizadoEn, borradoEn: null },
+      data: { estado: vuelve, trabajoVenceEn: null, reparaciones, resultado: resultado as Prisma.InputJsonValue },
+    });
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    await anotarTrabajador(tx, contexto, actual.id, { estado }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: vuelve, reparaciones, link: linkDeLaTarjeta(actual.id) };
+  });
+  // La respuesta cierra la alerta de la pregunta (igual que al editar el detalle en tableros.ts).
+  await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "RESPUESTA");
+  return respuesta;
+}
+
 
 /**
  * POST /:id/repetida (desde PLANEANDO) { tipo, otraId, linea, motivo?, detalleParaLaOtra? }. Todo en una transacción y condicionado
