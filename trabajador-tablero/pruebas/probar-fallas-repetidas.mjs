@@ -11,7 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-import { manejarFalla, modeloDeLaSesion, procesar, referenciasDeLaCausa, resolverLaSubidaDeshecha } from "../lib/bucle.mjs";
+import { manejarFalla, modeloDeLaSesion, procesar, conElLogDeLaSubida, referenciasDeLaCausa, resolverLaSubidaDeshecha } from "../lib/bucle.mjs";
 import { LOG_ACTUALIZAR_POR_DEFECTO, PISO_VERSION_MINUTOS, completarConfig } from "../lib/config.mjs";
 import {
   FRASES_DE_LA_CAUSA,
@@ -22,6 +22,9 @@ import {
   causaEnUnaFrase,
   causaExterna,
   causaParaComparar,
+  causaDeLaSubidaFallida,
+  resumenDeEscalada,
+  resumenDeFallaAgotada,
   decidir as decidirConTope,
   esCausaDeDependencia,
   TOPE_DE_INTENTOS_REALES,
@@ -948,6 +951,11 @@ try {
     assert.equal(llamadas.filter(([que]) => que === "reparar").length, 1, "no hay una segunda reparación");
     assert.equal(llamadas.filter(([que]) => que === "error").length, 1, "queda en ERROR");
     assert.equal(llamadas.filter(([que]) => que === "soltar").length, 0);
+    // 29-nov-2026: el motivo que llega a /error (tarjeta y aviso al dueño) son las 3 líneas fijas.
+    const motivoDeLaParada = llamadas.find(([que]) => que === "error")[2];
+    const lineasDeLaParada = motivoDeLaParada.split("\n");
+    assert.equal(lineasDeLaParada.length, 3, motivoDeLaParada);
+    assert.deepEqual(lineasDeLaParada.map((l) => l.split(":")[0]), ["Error real", "Dónde falló", "Qué faltó y qué propongo"]);
   });
 
   await prueba("tope en el bucle: una vuelta de coordinador_cortado que llega al tope va a /error y no se suelta", async () => {
@@ -997,6 +1005,98 @@ try {
     assert.equal(decision.motivo, "llegó al tope de 2 intentos: solo Reintentar del dueño");
     // Con 1 intento real, una causa pasajera todavía se reintenta.
     assert.equal(decidirRecogida({ titulo: "T", plan: "p", motivo: "El Coordinador se cortó", ultimoError: "ECONNRESET", recogidas: 0, ultimosIntentos: dos.slice(2) }).accion, "reintentar");
+  });
+
+  // 29-nov-2026 (parte 3 de «máximo 2 intentos»): al pararse, 3 líneas fijas y nunca el texto genérico.
+  const tresLineas = (resumen, contexto) => {
+    const lineas = resumen.split("\n");
+    assert.equal(lineas.length, 3, `${contexto}: ${resumen}`);
+    assert.match(lineas[0], /^Error real: ./, contexto);
+    assert.match(lineas[1], /^Dónde falló: ./, contexto);
+    assert.match(lineas[2], /^Qué faltó y qué propongo: ./, contexto);
+    assert.doesNotMatch(resumen, /No se pudo saber la causa/i, contexto);
+    return lineas;
+  };
+  const casosDeParada = [
+    ["no_compila", "src/a.ts(12,3): error TS2322: Type 'string' is not assignable to type 'number'.", "Error TS2322 en src/a.ts"],
+    ["fallan_pruebas", "not ok 3 - suma mal", "Fallaron las pruebas que ya existían"],
+    ["otra", "", "No se reconoció la causa"],
+  ];
+
+  await prueba("3 líneas: resumenDeEscalada con topeReal o mismaCausa lleva Error real / Dónde falló / Qué faltó y qué propongo", () => {
+    for (const decision of [{ accion: "escalar", topeReal: true }, { accion: "escalar", mismaCausa: true }]) {
+      for (const [categoria, error, causa] of casosDeParada) {
+        const resumen = resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: [{ accion: "reparar", categoria }], diagnostico: { categoria, causa, error }, decision, etapa: "construir" });
+        const lineas = tresLineas(resumen, `${categoria}/${JSON.stringify(decision)}`);
+        if (categoria === "no_compila") assert.match(lineas[1], /src\/a\.ts\(12,3\)/);
+        if (categoria === "fallan_pruebas") assert.match(lineas[1], /pruebas/);
+        if (categoria === "otra") assert.match(lineas[0], /log del intento en aizen1/, "sin causa dice qué registro mirar");
+        if (decision.mismaCausa) assert.match(lineas[2], /misma causa/);
+        if (decision.topeReal) assert.match(lineas[2], /tope de 2 intentos/);
+      }
+    }
+    // Sin tope ni misma causa el formato de siempre no cambia.
+    const comun = resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: [], diagnostico: { categoria: "lint", causa: "El lint encontró errores nuevos" }, decision: { accion: "escalar" } });
+    assert.match(comun, /^Qué falló: /);
+  });
+
+  await prueba("3 líneas: resumenDeFallaAgotada con topeReal lleva el mismo formato; sin él, el de siempre", () => {
+    for (const [categoria, error, causa] of casosDeParada) {
+      tresLineas(resumenDeFallaAgotada({ tarjeta: { titulo: "T", reparaciones: 2 }, intentos: [], diagnostico: { categoria, causa, error }, decision: { accion: "escalar", agotado: true, topeReal: true }, etapa: "construir" }), categoria);
+    }
+    assert.match(resumenDeFallaAgotada({ tarjeta: { titulo: "T", reparaciones: 3 }, intentos: [], diagnostico: { categoria: "fallan_pruebas", causa: "x" }, decision: { agotado: true } }), /^Qué se intentó: /);
+  });
+
+  await prueba("3 líneas: una subida deshecha sin causa nombra el log de arranque y adjunta las últimas 30 líneas del log", () => {
+    const logs = Array.from({ length: 40 }, (_, i) => `linea ${i + 1} del contenedor sin nada raro`).join("\n");
+    const causa = causaDeLaSubidaFallida({ motivo: "", logs });
+    assert.equal(causa.clase, "desconocida");
+    assert.match(causa.sencilla, /log de arranque/);
+    assert.doesNotMatch(causa.sencilla, /No se pudo saber la causa/);
+    assert.equal(causa.ultimas.length, 30);
+    assert.equal(causa.ultimas[0], "linea 11 del contenedor sin nada raro");
+    assert.equal(causa.ultimas.at(-1), "linea 40 del contenedor sin nada raro");
+    // Sin logs: ultimas queda vacía y nunca lanza.
+    assert.deepEqual(causaDeLaSubidaFallida({ motivo: "", logs: "" }).ultimas, []);
+    // El error que va al CRM lleva primero el log y cabe en las 6000 letras.
+    const error = conElLogDeLaSubida("x".repeat(9000), causa.ultimas);
+    assert.match(error, /^Últimas 30 líneas del log de la subida:\nlinea 11/);
+    assert.ok(error.length <= 6000);
+    assert.equal(conElLogDeLaSubida("solo el error", []), "solo el error");
+  });
+
+  await prueba("3 líneas: la subida deshecha que llega al tope manda a /error el motivo de 3 líneas y las 30 líneas del log", async () => {
+    const llamadas = [];
+    const crm = {
+      error: async (id, motivo, zonas, reversion, extra) => (llamadas.push({ id, motivo, extra }), { ok: true }),
+      soltar: async () => ({ ok: true }),
+      causaExterna: async () => ({ ok: true }),
+      aviso: async () => ({ ok: true }),
+    };
+    const logs = Array.from({ length: 40 }, (_, i) => `arranque ${i + 1}: todo en silencio`).join("\n");
+    const causa = causaDeLaSubidaFallida({ motivo: "", logs });
+    const reversion = { ok: true, commit: "c".repeat(40), revert: "d".repeat(40), clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas, ultimas: causa.ultimas };
+    const diagnostico = { categoria: "otra", causa: "Se subió, no arrancó y se deshizo", error: "Se subió, no arrancó y se deshizo." };
+    const previos = [{ accion: "esperar", etapa: "subir", categoria: "subida_revertida", causa: "Subida deshecha" }];
+    const tarjeta = { id: "t9", titulo: "Cambio que no arranca", repo: "aizencrm", reparaciones: 0, topeReparaciones: 3, ultimosIntentos: previos };
+    const errorFalso = new ErrorDeEtapa("Se subió, no arrancó y se deshizo.", { reversion });
+    const salida = await resolverLaSubidaDeshecha({ crm, config: conElTope(), registro: registroFalso() }, tarjeta, "subir", errorFalso, {
+      diagnostico,
+      intento: { etapa: "subir", categoria: "otra", causa: diagnostico.causa, error: diagnostico.error },
+      motivo: errorFalso.message,
+      causaParaLaTarjeta: diagnostico.causa,
+    });
+    assert.equal(salida.accion, "escalar");
+    assert.equal(llamadas.length, 1);
+    const { motivo, extra } = llamadas[0];
+    const lineas = tresLineas(motivo, "subida deshecha");
+    assert.match(lineas[0], /log de arranque del despliegue \(contenedor de producción\)/);
+    assert.match(lineas[1], /arranque del despliegue/);
+    assert.match(extra.error, /^Últimas 30 líneas del log de la subida:\narranque 11: todo en silencio/);
+    assert.match(extra.error, /arranque 40: todo en silencio/);
+    assert.equal(extra.resumen, motivo, "el resumen que va al CRM es el mismo de 3 líneas");
+    // Lo que guarda el CRM como `motivo` (máximo 3 líneas) es ese mismo resumen.
+    assert.equal(reglas.resumenDeEscalada(motivo).split("\n").length, 3);
   });
 
   console.log(`\n${pruebas} pruebas OK`);

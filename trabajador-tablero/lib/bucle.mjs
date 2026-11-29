@@ -1179,7 +1179,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
   // 25-nov-2026 (parte 4): una falla repetida tras 3 intentos distintos escala UNA vez con `agotado`: el CRM deja una sola
   // alerta en /cliente/alertas, solo en la página (sin WhatsApp). Los intentos de antes no avisaron nada.
   if (decision.agotado && ESTRATEGIAS_DE_LAS_FALLAS[diagnostico.categoria]) {
-    const resumen = resumenDeFallaAgotada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico });
+    const resumen = resumenDeFallaAgotada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico, decision, etapa: hacer });
     try {
       await crm.error(tarjeta.id, resumen, error?.zonas, error?.reversion, { ...intento, resumen, agotado: true, porQue: resultado.porQue });
       registro.info(`${diagnostico.categoria} tras ${Number(tarjeta.reparaciones) || 0} intentos distintos: "${tarjeta.titulo}" queda en ERROR, una sola alerta solo en la página`);
@@ -1193,7 +1193,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
   const resumen =
     diagnostico.categoria === "revision_no_paso" && Array.isArray(error?.paraElDueno) && error.paraElDueno.length === 2
       ? error.paraElDueno.join("\n")
-      : resumenDeEscalada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico: { ...diagnostico, causa: causaParaLaTarjeta }, decision });
+      : resumenDeEscalada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico: { ...diagnostico, causa: causaParaLaTarjeta }, decision, etapa: hacer });
   try {
     await crm.error(tarjeta.id, resumen, error?.zonas, error?.reversion, { ...intento, resumen, porQue: resultado.porQue });
   } catch (otro) {
@@ -1265,6 +1265,21 @@ export function conElLogCompleto(errorDelIntento, rutaLog, textoDelLog) {
   return recortar(`${encabezado}${errorDelIntento ? `\n\nError:\n${errorDelIntento}` : ""}`, LARGO_DEL_ERROR_DEL_INTENTO);
 }
 
+/** Una subida deshecha sin causa conocida (clase desconocida): en el resumen la línea 1 dice qué registro mirar. */
+function sencillaSinCausa(reversion) {
+  return reversion?.clase === "desconocida" || !String(reversion?.sencilla ?? "").trim();
+}
+
+/**
+ * El error de una subida deshecha (29-nov-2026): primero las últimas 30 líneas del log del servidor o de GitHub (reversion.ultimas),
+ * después el error de siempre, recortado a lo que guarda el CRM (6000 letras). Así la tarjeta lleva el registro adjunto.
+ */
+export function conElLogDeLaSubida(errorDelIntento, ultimas) {
+  const cola = (Array.isArray(ultimas) ? ultimas : []).slice(-30).join("\n");
+  if (!cola) return errorDelIntento;
+  return recortar(`Últimas 30 líneas del log de la subida:\n${cola}${errorDelIntento ? `\n\nError:\n${errorDelIntento}` : ""}`, LARGO_DEL_ERROR_DEL_INTENTO);
+}
+
 /**
  * SUBIDA DESHECHA QUE SE RESUELVE SOLA (24-nov-2026, parte 3 de «si una subida falla, diagnosticar, arreglar y reintentar solo»).
  * La subida ya se deshizo (reversion.ok: producción volvió a la versión anterior) y trae su causa en sencillo (deshacerSubida).
@@ -1317,9 +1332,9 @@ async function decidirLaSubidaDeshecha({ crm, registro }, tarjeta, hacer, error,
     como.valor = "pasó a ERROR por el camino de siempre (aviso y resumen al dueño)";
     registro.aviso(`subida deshecha: ${porQue}; sigue el camino de siempre (aviso y ERROR)`);
     await avisarReversion(crm, registro, tarjeta, motivo, reversion);
-    const resumen = resumenDeEscalada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico: { ...diagnostico, causa: causaParaLaTarjeta }, decision });
+    const resumen = resumenDeEscalada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico: { ...diagnostico, causa: causaParaLaTarjeta }, decision, etapa: "subir" });
     try {
-      await crm.error(tarjeta.id, resumen, error?.zonas, reversion, { ...intento, resumen });
+      await crm.error(tarjeta.id, resumen, error?.zonas, reversion, { ...intento, resumen, error: conElLogDeLaSubida(intento.error, reversion.ultimas) });
     } catch (otro) {
       registro.error(`no se pudo avisar el error al CRM: ${otro.message}`);
     }
@@ -1329,13 +1344,17 @@ async function decidirLaSubidaDeshecha({ crm, registro }, tarjeta, hacer, error,
   // La 3.ª (o el CRM dijo `agotado`): queda en ERROR con 3 líneas, solo en Alertas.
   const agotar = async (veces) => {
     como.valor = "alertas";
-    const resumen = [
-      enUnaLinea(`Qué se intentó: se subió «${tarjeta.titulo}» ${veces} veces y cada vez se deshizo; producción volvió a la versión anterior.`, 240),
-      enUnaLinea(`Causa: ${sencilla}`, 240),
-      enUnaLinea("Qué decisión se necesita: mirar la causa (Detalles técnicos) y decir si se arregla a mano, se cambia lo pedido o se cierra; después tocar Reintentar.", 240),
-    ].join("\n");
+    // 29-nov-2026: con el tope de intentos o la misma causa, las 3 líneas fijas (error real, dónde, qué falta y qué propongo).
+    const resumen =
+      decision.topeReal || decision.mismaCausa
+        ? resumenDeFallaAgotada({ tarjeta, intentos: tarjeta.ultimosIntentos, diagnostico: { ...diagnostico, causa: sencillaSinCausa(reversion) ? "" : sencilla }, decision, etapa: "subir" })
+        : [
+            enUnaLinea(`Qué se intentó: se subió «${tarjeta.titulo}» ${veces} veces y cada vez se deshizo; producción volvió a la versión anterior.`, 240),
+            enUnaLinea(`Causa: ${sencilla}`, 240),
+            enUnaLinea("Qué decisión se necesita: mirar la causa (Detalles técnicos) y decir si se arregla a mano, se cambia lo pedido o se cierra; después tocar Reintentar.", 240),
+          ].join("\n");
     try {
-      await crm.error(tarjeta.id, resumen, error?.zonas, reversion, { ...deSubida, resumen });
+      await crm.error(tarjeta.id, resumen, error?.zonas, reversion, { ...deSubida, resumen, error: conElLogDeLaSubida(deSubida.error, reversion.ultimas) });
       registro.info(`subida deshecha ${veces} de ${TOPE_INTENTOS_DE_SUBIDA}: "${tarjeta.titulo}" queda en ERROR, solo en Alertas (sin WhatsApp)`);
     } catch (otro) {
       registro.error(`no se pudo avisar el error al CRM: ${otro.message}`);
