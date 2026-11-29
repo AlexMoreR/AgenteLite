@@ -13,6 +13,11 @@
 // También lee las dependencias: si el texto nombra otra tarjeta (su id) como molde o requisito, esa es una flecha
 // de dependencia ("Esperando a «X»").
 
+import { SIN_CHOQUE_POR_DEFECTO, archivosDeTexto, noChoca } from "./choques.mjs";
+
+/** Más de estos archivos de código nombrados en el texto = grande (29-nov-2026). */
+export const MAX_ARCHIVOS_ANTES_DE_PLANEAR = 8;
+
 /** Lo que viene por defecto en config.medir. */
 export const MEDIR_POR_DEFECTO = { activo: true, puntosGrande: 4, puntosDudosa: 2, consultaHaiku: true };
 
@@ -21,6 +26,18 @@ const cuenta = (texto, expresion) => (texto.match(expresion) ?? []).length;
 /** Los puntos que pide el texto: líneas numeradas o con viñeta. */
 function puntosPedidos(texto) {
   return cuenta(texto, /^[ \t]*(?:\d{1,2}[.)]|[-*•])[ \t]+\S/gm);
+}
+
+const TOCA_PLATA = /\b(?:abonos?|saldos?|total(?:es)?|comisi[oó]n(?:es)?|pagos?|cobros?)\b/i;
+const MANDA_A_CLIENTES = /whats\s?app|\benvi(?:ar|a|an|o|[oó]|ado|ados)\b|\brecibos?\b|\b(?:documentos?|pdf)\b[^\n]{0,40}\bclientes?\b|\bclientes?\b[^\n]{0,40}\b(?:documentos?|pdf)\b/i;
+
+/** El texto sin las líneas que dicen "No tocar ..." (lo que NO se toca no cuenta para las reglas de plata y mensajes). */
+const sinLineasDeNoTocar = (texto) => texto.split(/\r?\n/).filter((linea) => !/^[\s\-*•]*no\s+toc(?:ar|ar[aá]s?|ues?)\b/i.test(linea)).join("\n");
+
+/** ¿El texto toca plata y además manda mensajes o documentos a clientes? (caso T-1064) */
+export function tocaPlataYMandaMensajes(texto) {
+  const util = sinLineasDeNoTocar(String(texto ?? ""));
+  return TOCA_PLATA.test(util) && MANDA_A_CLIENTES.test(util);
 }
 
 /**
@@ -55,6 +72,17 @@ export function medirTarjeta(tarjeta, opciones = {}) {
   if (/agente\s+nuevo|nuevo\s+agente|crear\s+(?:un\s+)?agente/i.test(texto)) sumar(1, "un agente nuevo");
   const modulos = cuenta(texto, /\b(?:m[oó]dulo|pantalla|panel|bot|webhook|cron)\b/gi);
   if (modulos >= 6) sumar(1, `nombra ${modulos} módulos o pantallas`);
+
+  // Reglas que dan "grande" aunque los puntos no alcancen (se parte antes de planear).
+  if (tocaPlataYMandaMensajes(texto)) {
+    motivos.unshift("toca plata y manda mensajes a clientes");
+    return { tamano: "grande", puntos, motivos, regla: "plata_y_mensajes" };
+  }
+  const archivos = archivosDeTexto(texto).filter((ruta) => !ruta.includes("*") && !noChoca(ruta, SIN_CHOQUE_POR_DEFECTO));
+  if (archivos.length > MAX_ARCHIVOS_ANTES_DE_PLANEAR) {
+    motivos.unshift(`nombra ${archivos.length} archivos de código (más de ${MAX_ARCHIVOS_ANTES_DE_PLANEAR})`);
+    return { tamano: "grande", puntos, motivos, regla: "muchos_archivos" };
+  }
 
   const tamano = puntos >= puntosGrande ? "grande" : puntos >= puntosDudosa ? "dudosa" : "chica";
   return { tamano, puntos, motivos };

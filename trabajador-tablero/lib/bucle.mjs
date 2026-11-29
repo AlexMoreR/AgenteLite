@@ -664,6 +664,20 @@ const vecesConRepoEquivocado = (tarjeta) => (tarjeta.ultimosIntentos ?? []).filt
 const yaPasoPorElTope = (tarjeta) => vecesConRepoEquivocado(tarjeta) >= TOPE_DE_REPO_EQUIVOCADO;
 
 /**
+ * ¿Ya hay un intento repo_equivocado con la misma causa, o cuya causa nombra las mismas rutas faltantes? (29-nov-2026: no se
+ * manda a re-planear dos veces por lo mismo.)
+ */
+export function yaSePidioEsteReplan(tarjeta, causa, faltan = []) {
+  const rutas = [...new Set(faltan)];
+  return (tarjeta.ultimosIntentos ?? []).some((intento) => {
+    if (intento?.categoria !== "repo_equivocado") return false;
+    const anterior = String(intento.causa ?? "");
+    if (anterior && anterior === causa) return true;
+    return rutas.length > 0 && rutas.every((ruta) => anterior.includes(ruta));
+  });
+}
+
+/**
  * NUNCA CONSTRUIR EN EL REPO EQUIVOCADO (27-nov-2026). Mira con git si los archivos que el plan da por existentes están en el repo
  * de la tarjeta (revisarArchivosDelRepo). Si están en el otro repo, /cambiar-repo le cambia el repo; si no están en ninguno, la
  * vuelve a planear (sin repo). En los dos casos: no se construye, no se gasta intento y queda en la bitácora. Devuelve el resultado
@@ -680,6 +694,11 @@ async function cambiarDeRepoSiHaceFalta(contexto, tarjeta, { origen, etapa }) {
       ? `El plan nombra archivos que no están en ${tarjeta.repo} y sí en ${revision.repoCorrecto}: ${cuales}`
       : `El plan nombra archivos que no están en ${tarjeta.repo} ni en el otro repo: ${cuales}`,
   );
+  // 29-nov-2026: si ya se pidió este mismo re-plan (misma causa o mismas rutas faltantes), no se pide otra vez: se sigue como hoy.
+  if (yaSePidioEsteReplan(tarjeta, causa, revision.faltan)) {
+    contexto.registro?.aviso?.(`"${tarjeta.titulo}": ya se pidió volver a planear por lo mismo (${cuales}); no lo pido otra vez, sigo como hoy`);
+    return null;
+  }
   const salida = await pedirCambioDeRepo(contexto, tarjeta, {
     repo: revision.repoCorrecto,
     causa,
@@ -788,7 +807,7 @@ export async function medirAntesDePlanear({ crm, config, registro, contexto, par
   const causa = enUnaLinea(`Tarea grande: ${medida.motivos.join(", ") || "lo decidió la consulta corta"}. Se partió ANTES de planear para que no se corte a los ${config.tiempos?.planMinutos ?? 19} min.`);
   let partes;
   try {
-    partes = await partir(contexto, tarjeta, { causa, error: "" });
+    partes = await partir(contexto, tarjeta, { causa, error: "", ...(medida.regla === "plata_y_mensajes" ? { orden: "plata_y_mensajes" } : {}) });
   } catch (error) {
     if (error?.limiteDeUso || error?.sinSesion) throw error;
     registro.aviso(`no se pudo partir antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea entera`);

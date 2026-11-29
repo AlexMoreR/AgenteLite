@@ -96,7 +96,7 @@
   },
   "partir": {
     "archivosMinimos": 8,
-    "archivosAntes": 25,
+    "archivosAntes": 8,
     "archivosConMigracion": 15
   },
   "tiempos": {

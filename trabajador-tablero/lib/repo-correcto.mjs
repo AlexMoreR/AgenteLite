@@ -22,14 +22,14 @@ export function rutasDeLaTarjeta(tarjeta) {
   return [...new Set(rutas)].slice(0, MAX_RUTAS);
 }
 
-/** ¿La ruta está entre estos archivos? Con carpeta, completa (o como carpeta); un nombre suelto, por el final de la ruta. */
-function estaEn(archivos, ruta) {
-  if (ruta.includes("/")) return archivos.some((archivo) => archivo === ruta || archivo.startsWith(`${ruta}/`));
+/** ¿La ruta está entre estos archivos? Completa (o como carpeta), o por el final de la ruta (un nombre suelto o una ruta incompleta del plan). */
+export function estaEn(archivos, ruta) {
+  if (ruta.includes("/")) return archivos.some((archivo) => archivo === ruta || archivo.startsWith(`${ruta}/`) || archivo.endsWith(`/${ruta}`));
   return archivos.some((archivo) => archivo === ruta || archivo.endsWith(`/${ruta}`));
 }
 
 /** Los archivos de la rama base de un repo (git ls-tree), o null si no se pudo leer. */
-async function archivosDelRepo(repo) {
+export async function archivosDelRepo(repo) {
   try {
     // El main de hoy: un archivo que una dependencia acaba de subir no tiene que contar como faltante (igual que revisarArchivosDelRepo).
     await git(repo.ruta, ["fetch", repo.remoto ?? "origin"], { permitirFallo: true, timeoutMs: 2 * 60_000 });
