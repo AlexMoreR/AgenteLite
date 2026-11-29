@@ -15,6 +15,7 @@ import {
   cambiarZonasAction,
   esperaLaPantallaAction,
   marcarHechoAManoAction,
+  responderTarjetaAction,
 } from "@/app/actions/tableros-inteligentes-actions";
 import {
   NOMBRE_DE_LA_ZONA,
@@ -24,6 +25,7 @@ import {
   zonasQuePidenTuSi,
   type MomentoDeAprobacion,
 } from "../services/reglas-trabajador";
+import { mostrarCajaDeResponder, preguntaDeLaCaja } from "../services/caja-de-responder";
 import { dondeSeConstruyo, textoDeModelos } from "../services/modelos-del-coordinador";
 import { resumenCorto } from "../services/resumen-corto";
 import type { TarjetaVista } from "../services/tableros";
@@ -109,6 +111,7 @@ export function TrabajoDeLaTarjeta({
   const [hechoAMano, setHechoAMano] = useState(false);
   const [nota, setNota] = useState("");
   const [commit, setCommit] = useState("");
+  const [respuestaTexto, setRespuestaTexto] = useState("");
   const resultado = tarjeta.resultado;
   const conZona = tarjeta.zonaProtegida.length > 0;
   // Bot de ventas, Meta Ads y libro V3 ya no piden el sí final (24-oct-2026): suben solas. Solo chats lo sigue pidiendo.
@@ -170,6 +173,19 @@ export function TrabajoDeLaTarjeta({
     });
   };
 
+  // «Responder y seguir»: la respuesta queda en la tarjeta y vuelve a la fila (el servidor lo revisa de nuevo).
+  const responder = () => {
+    const vistaEn = tarjeta.actualizadoEn;
+    empezar(async () => {
+      const respuesta = await responderTarjetaAction(tarjeta.id, respuestaTexto, vistaEn);
+      if (respuesta.ok) {
+        toast.success("Respuesta guardada");
+        setRespuestaTexto("");
+      } else toast.error(respuesta.error);
+      alCambiar();
+    });
+  };
+
   const quitarZona = (zona: string) => {
     empezar(async () => {
       const respuesta = await cambiarZonasAction(
@@ -210,6 +226,15 @@ export function TrabajoDeLaTarjeta({
   const partes = resultado?.partida?.hijas?.length ?? 0;
   const huerfana = Boolean(tarjeta.repo) && (estado === "PLANEANDO" || estado === "EN_CURSO") && !tarjeta.trabajoVenceEn && !partes;
   const sePuedeCerrarComoFallida = puedeCerrarComoFallida && Boolean(tarjeta.repo) && (estado === "ERROR" || huerfana);
+  // La caja la ven los mismos que «Reintentar» y además pueden responder en el servidor (dueño o ADMIN).
+  const cajaDeResponder = mostrarCajaDeResponder({
+    estado,
+    plan: tarjeta.plan,
+    resultado,
+    puedeAprobar: puedeEstaTarjeta && puedeCerrarComoFallida,
+  });
+  const preguntaCaja = cajaDeResponder ? preguntaDeLaCaja({ estado, plan: tarjeta.plan, resultado }) : null;
+  const respuestaDelDueno = resultado?.respuestaDelDueno?.texto?.trim() || null;
   const espera = (texto: string) => (
     <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">{texto}</p>
   );
@@ -402,6 +427,30 @@ export function TrabajoDeLaTarjeta({
             Sí, subir
           </Button>
         )
+      ) : null}
+
+      {cajaDeResponder ? (
+        <div className="space-y-2 rounded-lg border-2 border-primary p-3">
+          <p className="text-base font-medium">El Coordinador te pregunta</p>
+          {preguntaCaja ? <p className="text-sm">{preguntaCaja}</p> : null}
+          <Textarea
+            value={respuestaTexto}
+            onChange={(e) => setRespuestaTexto(e.target.value)}
+            placeholder="Escribe tu respuesta"
+            rows={3}
+            disabled={ocupado}
+            aria-label="Tu respuesta al Coordinador"
+          />
+          <Button className={BOTON} onClick={responder} disabled={ocupado || !respuestaTexto.trim()}>
+            {ocupado ? <Loader2 className="animate-spin" /> : <Check />}
+            Responder y seguir
+          </Button>
+        </div>
+      ) : null}
+      {respuestaDelDueno ? (
+        <p className="rounded-lg border px-3 py-2 text-sm">
+          <span className="font-medium">Tu respuesta:</span> {respuestaDelDueno}
+        </p>
       ) : null}
 
       {estado === "ERROR" && puedeEstaTarjeta ? (
