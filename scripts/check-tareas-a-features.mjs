@@ -27,9 +27,9 @@ const leer = (ruta) => readFileSync(new URL(`../${ruta}`, import.meta.url), "utf
 await prueba("los textos de la regla y del aviso son los de la tarjeta", () => {
   assert.equal(
     f.REGLA_TAREAS_EN_FEATURES,
-    "Todo pedido de desarrollo nuevo o corrección en Gestión o en el CRM, venga del área o de la persona que venga (SEO, ventas, marketing, Ingrid, otro agente), se crea como Tarea dentro de Features (T-736), con repo y con el área de donde vino: ahí queda en la tabla Desarrollos y el Coordinador lo construye solo. No lo dejes como Idea en otra área. Lo que no es de código (una idea de negocio, un trámite) queda donde se pidió.",
+    "Todo pedido de desarrollo nuevo o corrección en Gestión o en el CRM, venga del área o de la persona que venga (SEO, ventas, marketing, Ingrid, otro agente), se crea como Tarea dentro del Área Desarrollos (T-736, antes llamada Features), con repo y con el área de donde vino: ahí queda en la tabla Desarrollos y el Coordinador lo construye solo. No lo dejes como Idea en otra área. Lo que no es de código (una idea de negocio, un trámite) queda donde se pidió.",
   );
-  assert.equal(f.AVISO_TAREA_FUERA_DE_FEATURES, "Esta Tarea no la va a tomar el Coordinador; muévela a Features (T-736).");
+  assert.equal(f.AVISO_TAREA_FUERA_DE_FEATURES, "Esta Tarea no la va a tomar el Coordinador; muévela a Desarrollos (T-736).");
   assert.equal(f.NOTA_PUESTA_EN_FEATURES, "puesta dentro de Features sola");
 });
 
@@ -103,7 +103,7 @@ await prueba("esTipoTarea y padreEstaEnFeatures", () => {
   assert.equal(f.padreEstaEnFeatures("suelta", []), false, "padre suelto");
 });
 
-const FRASE_MCP = "Una Tarea o Idea con repo gestion o aizencrm del tablero Empresa Magilus queda dentro de Features sola y conserva su área; lo demás queda donde se pidió; si una Tarea con repo queda fuera,";
+const FRASE_MCP = "Una Tarea o Idea con repo gestion o aizencrm del tablero Empresa Magilus queda dentro de Desarrollos (T-736) sola y conserva su área; lo demás queda donde se pidió; si una Tarea con repo queda fuera,";
 
 await prueba("la regla está en la descripción de crear_tarjeta y aviso_features sale en su respuesta", () => {
   const mcp = leer("src/lib/mcp/tableros-inteligentes.ts");

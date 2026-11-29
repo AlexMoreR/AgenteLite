@@ -7,3 +7,5 @@
 - `desarrollos_cinco_estados`: (28-nov-2026) la tabla Desarrollos muestra solo 5 estados: En fila (Idea, Por aprobar, Aprobado), En curso (Planeando, Plan listo, En curso, Subiendo), Por revisar, Hecho y Error (Error y Fallido). Es solo la vista: el Coordinador sigue con sus 12 estados y el modo Tablero con sus 10 columnas.
 
 - `desarrollos_orden`: (28-nov-2026) la tabla Desarrollos ordena primero lo que el Coordinador está trabajando ahora (En curso girando), después En curso esperando, Por revisar, Error y En fila. Lo Hecho no se muestra salvo con Filtros → Estado → Hecho. El botón cuadrado (⊞) también lleva a «Coordinador en vivo».
+
+- `area_desarrollos`: (28-nov-2026) el Área T-736 del espacio Empresa Magilus se llama **Desarrollos** (antes Features). El código y el Coordinador la reconocen por su id y su número, no por el nombre. La regla que lee Claude dice «dentro del Área Desarrollos (T-736, antes llamada Features)»; los textos internos del historial y del código siguen diciendo Features.

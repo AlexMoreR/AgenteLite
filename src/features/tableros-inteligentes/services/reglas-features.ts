@@ -55,10 +55,10 @@ export function esDeFeatures(
 
 /** La regla, escrita en un solo lugar: va en la descripción de crear_tarjeta y en las instrucciones del servidor MCP. */
 export const REGLA_TAREAS_EN_FEATURES =
-  "Todo pedido de desarrollo nuevo o corrección en Gestión o en el CRM, venga del área o de la persona que venga (SEO, ventas, marketing, Ingrid, otro agente), se crea como Tarea dentro de Features (T-736), con repo y con el área de donde vino: ahí queda en la tabla Desarrollos y el Coordinador lo construye solo. No lo dejes como Idea en otra área. Lo que no es de código (una idea de negocio, un trámite) queda donde se pidió.";
+  "Todo pedido de desarrollo nuevo o corrección en Gestión o en el CRM, venga del área o de la persona que venga (SEO, ventas, marketing, Ingrid, otro agente), se crea como Tarea dentro del Área Desarrollos (T-736, antes llamada Features), con repo y con el área de donde vino: ahí queda en la tabla Desarrollos y el Coordinador lo construye solo. No lo dejes como Idea en otra área. Lo que no es de código (una idea de negocio, un trámite) queda donde se pidió.";
 
 /** Lo que devuelve crear_tarjeta (aviso_features) cuando la Tarea no queda dentro de Features. */
-export const AVISO_TAREA_FUERA_DE_FEATURES = "Esta Tarea no la va a tomar el Coordinador; muévela a Features (T-736).";
+export const AVISO_TAREA_FUERA_DE_FEATURES = "Esta Tarea no la va a tomar el Coordinador; muévela a Desarrollos (T-736).";
 
 /** Lo que queda en la nota del historial de la creación cuando la regla la puso en Features. */
 export const NOTA_PUESTA_EN_FEATURES = "puesta dentro de Features sola";
