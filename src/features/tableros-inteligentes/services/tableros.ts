@@ -2335,7 +2335,7 @@ export async function personaQueAprueba(
 }
 
 /** El resumen, las pruebas y lo que espera, que escribió el Coordinador en `resultado`, más el motivo del riesgo (para el límite de dinero y Meta Ads). */
-function textosDelCoordinador(resultado: unknown, riesgoMotivo: string | null): string {
+export function textosDelCoordinador(resultado: unknown, riesgoMotivo: string | null): string {
   const datos = resultado && typeof resultado === "object" && !Array.isArray(resultado) ? (resultado as Record<string, unknown>) : {};
   const textos = ["resumen", "pruebas", "esperaPor", "error"].map((clave) => datos[clave]).filter((valor): valor is string => typeof valor === "string");
   return [...textos, riesgoMotivo ?? ""].join("\n");

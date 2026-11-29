@@ -1334,6 +1334,25 @@ export type PersonaQueAprueba = {
   cuenta?: CuentaQueAprueba;
 };
 
+/**
+ * ¿Esta persona puede responder por voz la pregunta del Coordinador en esta tarjeta? null = puede; si no, el texto del error.
+ * Nunca mientras el Coordinador la trabaja. La cuenta dueña siempre; Sistemas solo si vetoDeSistemas (ya calculado) no lo impide.
+ * Si la tarjeta no espera respuesta, lo dice el servicio («Esta tarjeta no está esperando una respuesta del dueño.»).
+ */
+export function puedeResponderPorVoz(datos: {
+  estado: string;
+  persona: PersonaQueAprueba;
+  vetoDeSistemas: string | null;
+}): string | null {
+  if (["PLANEANDO", "EN_CURSO", "SUBIENDO"].includes(datos.estado)) {
+    return "El Coordinador está trabajando esta tarjeta ahora: no se responde hasta que la suelte.";
+  }
+  const { persona } = datos;
+  if (persona.esDueno) return null;
+  if (persona.aprobador?.alcance === ALCANCE_SISTEMAS) return datos.vetoDeSistemas;
+  return `Solo responde el dueño del negocio (o Sistemas en tarjetas de Tecnología). Llegó la cuenta ${persona.cuenta?.nombre ?? "desconocida"}.`;
+}
+
 /** " " + el motivo de por qué no es la dueña, si se sabe la cuenta; "" si no. */
 function conLaCuenta(persona: PersonaQueAprueba, via: ViaDeAprobacion) {
   const motivo = persona.cuenta ? motivoNoEsDueno(persona.cuenta, via) : null;

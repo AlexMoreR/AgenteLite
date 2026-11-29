@@ -112,6 +112,8 @@ const aprobaciones = [];
 const alertasCerradas = [];
 let escrituras = 0;
 let perderCarrera = false;
+let areaDeLaTarjeta = "CRM Ventas";
+let personaActual = null;
 const falso = {
   tarjetaTablero: {
     findFirst: async () => filaActual,
@@ -137,8 +139,16 @@ const DbNull = Symbol("DbNull");
 const servicio = cargar("src/features/tableros-inteligentes/services/trabajador.ts", {
   "@/lib/prisma": { prisma: falso },
   "@prisma/client": { Prisma: { DbNull } },
-  "@/features/alertas/servicios/alertas": { cerrarAlertasDeTarjeta: async (...args) => void alertasCerradas.push(args) },
-  "./tableros": { QUIEN_TRABAJADOR: "trabajador:", linkDeLaTarjeta: (id) => `https://crm.test/tablero/${id}` },
+  "@/features/alertas/servicios/alertas": {
+    cerrarAlertasDeTarjeta: async (...args) => void alertasCerradas.push(args),
+    leerAreasDeTarjetas: async () => new Map([["t1", areaDeLaTarjeta]]),
+  },
+  "./tableros": {
+    QUIEN_TRABAJADOR: "trabajador:",
+    linkDeLaTarjeta: (id) => `https://crm.test/tablero/${id}`,
+    personaQueAprueba: async () => personaActual,
+    textosDelCoordinador: () => "",
+  },
 });
 const contexto = { claveId: "k1", workspaceId: "ws1", nombre: "Coordinador" };
 const RESPUESTA = { texto: "Sí, usa azul", quien: "dueño", cuando: AHORA.toISOString() };
@@ -286,6 +296,127 @@ await prueba("servicio responder: si la tarjeta cambió mientras tanto (0 filas)
   assert.equal(historial.length, 0);
   assert.equal(alertasCerradas.length, 0);
   assert.equal(filaActual.estado, "ERROR");
+});
+
+/* ---- responder por voz (herramienta responder_pregunta_de_tarjeta, parte 5) */
+
+const DUENO = { nombre: "Alexander", correo: "a@x.co", esDueno: true, esAdminPlataforma: false, aprobador: null, cuenta: { nombre: "Alexander" } };
+const SISTEMAS = { nombre: "Emanuel", correo: "e@x.co", esDueno: false, esAdminPlataforma: false, aprobador: { alcance: "SISTEMAS", puedeSubir: false }, cuenta: { nombre: "Emanuel" } };
+const OTRA = { nombre: "Ingrid", correo: "i@x.co", esDueno: false, esAdminPlataforma: false, aprobador: null, cuenta: { nombre: "Ingrid" } };
+const CTX_VOZ = { workspaceId: "ws1", userId: "u9", origen: "MCP", soloDe: null };
+const ANTES_DEL_VENCIMIENTO = new Date("2026-11-28T15:00:00Z");
+
+async function porVoz(estado, resultado, texto, plan, persona = DUENO, ahora = ANTES_DEL_VENCIMIENTO) {
+  tarjeta(estado, resultado);
+  if (plan !== undefined) filaActual.plan = plan;
+  historial.length = 0;
+  alertasCerradas.length = 0;
+  aprobaciones.length = 0;
+  escrituras = 0;
+  personaActual = persona;
+  return servicio.responderPorVoz(CTX_VOZ, "t1", texto, ahora);
+}
+async function fallaPorVoz(estado, resultado, texto, mensaje, plan, persona, ahora) {
+  await assert.rejects(
+    () => porVoz(estado, resultado, texto, plan, persona, ahora),
+    (e) => e.message.startsWith(mensaje),
+  );
+  assert.equal(escrituras, 0, "no escribió nada");
+  assert.equal(historial.length, 0);
+  assert.equal(alertasCerradas.length, 0);
+}
+
+await prueba("puedeResponderPorVoz: dueña sí; Sistemas sin veto sí y con veto recibe el texto; otra cuenta recibe su nombre", () => {
+  const p = (estado, persona, veto = null) => reglas.puedeResponderPorVoz({ estado, persona, vetoDeSistemas: veto });
+  assert.equal(p("ERROR", DUENO), null);
+  assert.equal(p("ERROR", SISTEMAS, null), null);
+  assert.equal(p("ERROR", SISTEMAS, reglas.MENSAJE_DINERO_O_META), reglas.MENSAJE_DINERO_O_META);
+  assert.match(p("ERROR", OTRA), /^Solo responde el dueño del negocio \(o Sistemas en tarjetas de Tecnología\)\. Llegó la cuenta Ingrid\./);
+  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO"]) {
+    for (const persona of [DUENO, SISTEMAS, OTRA]) assert.match(p(estado, persona), /^El Coordinador está trabajando esta tarjeta/, estado);
+  }
+});
+
+await prueba("por voz: ERROR que falló al construir queda PLAN_APROBADO; al planear, APROBADO", async () => {
+  await porVoz("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, "Sí, usa azul");
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+  assert.equal(json(filaActual.resultado).respuestaDelDueno.texto, "Sí, usa azul");
+  assert.equal(json(filaActual.resultado).respuestaDelDueno.quien, "Alexander");
+  await porVoz("ERROR", { error: { motivo: "x", en: "PLANEANDO" } }, "Sí");
+  assert.equal(filaActual.estado, "APROBADO");
+});
+
+await prueba("por voz: PLAN_LISTO con pregunta queda APROBADO y POR_REVISAR con pregunta queda PLAN_APROBADO", async () => {
+  const sal = await porVoz("PLAN_LISTO", null, "Usa azul", PLAN_PREGUNTA);
+  assert.equal(filaActual.estado, "APROBADO");
+  assert.equal(sal.antes, "PLAN_LISTO");
+  assert.equal(sal.pregunta, "una decisión: ¿usamos el color azul?");
+  await porVoz("POR_REVISAR", { resumen: RESUMEN_NECESITA }, "El token es X");
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+});
+
+await prueba("por voz: nunca queda POR_APROBAR ni hay fila «aprobar» ni aprobaciones", async () => {
+  for (const [estado, resultado, plan] of [
+    ["ERROR", { error: { motivo: "x", en: "SUBIENDO" } }],
+    ["ERROR", { error: { motivo: "x", en: "PLANEANDO" } }],
+    ["PLAN_LISTO", null, PLAN_PREGUNTA],
+    ["POR_REVISAR", { resumen: RESUMEN_SESION }],
+  ]) {
+    await porVoz(estado, resultado, "ok", plan);
+    assert.notEqual(filaActual.estado, "POR_APROBAR");
+    assert.ok(historial.every((h) => h.accion !== "aprobar"));
+    assert.equal(aprobaciones.length, 0);
+  }
+});
+
+await prueba("por voz: PLANEANDO, EN_CURSO y SUBIENDO dan «El Coordinador está trabajando esta tarjeta…» sin guardar nada", async () => {
+  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO"]) {
+    await fallaPorVoz(estado, { error: { motivo: "x", en: estado } }, "Sí", "El Coordinador está trabajando esta tarjeta");
+  }
+});
+
+await prueba("por voz: PLAN_LISTO o POR_REVISAR sin pregunta dan «Esta tarjeta no está esperando una respuesta del dueño.» sin guardar nada", async () => {
+  await fallaPorVoz("PLAN_LISTO", null, "Sí", "Esta tarjeta no está esperando una respuesta del dueño.");
+  await fallaPorVoz("POR_REVISAR", { resumen: "Se construyó bien." }, "Sí", "Esta tarjeta no está esperando una respuesta del dueño.");
+});
+
+await prueba("por voz: una cuenta que no es dueña ni Sistemas recibe el error con su nombre y no se guarda nada", async () => {
+  await fallaPorVoz("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, "Sí", "Solo responde el dueño del negocio", undefined, OTRA);
+});
+
+await prueba("por voz: Sistemas responde en una tarjeta de Tecnología; con dinero, Meta Ads, zona protegida o el permiso vencido no", async () => {
+  const error = { error: { motivo: "x", en: "EN_CURSO" } };
+  await porVoz("ERROR", error, "Sí", undefined, SISTEMAS);
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+  areaDeLaTarjeta = "Ventas";
+  await fallaPorVoz("ERROR", error, "Sí", "Tu permiso de Sistemas cubre solo tarjetas de Tecnología", undefined, SISTEMAS);
+  areaDeLaTarjeta = "CRM Ventas";
+  await fallaPorVoz("ERROR", error, "Sí", "El permiso de prueba de Sistemas ya venció", undefined, SISTEMAS, new Date("2026-12-01T15:00:00Z"));
+  tarjeta("ERROR", error);
+  filaActual.zonaProtegida = ["BOT_VENTAS"];
+  personaActual = SISTEMAS;
+  historial.length = 0;
+  await assert.rejects(() => servicio.responderPorVoz(CTX_VOZ, "t1", "Sí", ANTES_DEL_VENCIMIENTO), (e) => /zona protegida/.test(e.message));
+  filaActual.zonaProtegida = [];
+  filaActual.titulo = "Subir las comisiones de las asesoras";
+  await assert.rejects(() => servicio.responderPorVoz(CTX_VOZ, "t1", "Sí", ANTES_DEL_VENCIMIENTO), (e) => e.message === reglas.MENSAJE_DINERO_O_META);
+  assert.equal(historial.length, 0);
+});
+
+await prueba("por voz: historial con origen MCP y nota «respondida por voz desde Claude…», y se cierran las alertas con RESPUESTA", async () => {
+  await porVoz("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, "Usa la opción A");
+  assert.equal(historial.length, 1);
+  assert.equal(historial[0].origen, "MCP");
+  assert.equal(historial[0].quien, "u9");
+  assert.equal(historial[0].antes.estado, "ERROR");
+  assert.equal(historial[0].despues.estado, "PLAN_APROBADO");
+  assert.ok(historial[0].despues.nota.startsWith("respondida por voz desde Claude"));
+  assert.ok(historial[0].despues.nota.includes("Usa la opción A"));
+  assert.deepEqual(alertasCerradas, [["ws1", "t1", "RESPUESTA"]]);
+});
+
+await prueba("por voz: respuesta vacía da 400 sin guardar", async () => {
+  await fallaPorVoz("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, "   ", "Falta la respuesta");
 });
 
 console.log(`\n${pruebas} pruebas ok`);

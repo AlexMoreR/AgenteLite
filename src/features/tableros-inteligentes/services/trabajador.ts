@@ -113,6 +113,9 @@ import {
   reparacionesTrasResponder,
   respuestaDelDuenoDeEntrada,
   ALCANCE_SISTEMAS,
+  esRepo,
+  puedeResponderPorVoz,
+  vetoDeSistemas,
   viaConHerencia,
 } from "./reglas-trabajador";
 import {
@@ -161,8 +164,8 @@ import {
   SQL_TOMAR_UNA_EN_AREA,
   SQL_TRABAJANDO,
 } from "./sql-trabajador";
-import { cerrarAlertasDeTarjeta } from "@/features/alertas/servicios/alertas";
-import { QUIEN_TRABAJADOR, linkDeLaTarjeta } from "./tableros";
+import { cerrarAlertasDeTarjeta, leerAreasDeTarjetas } from "@/features/alertas/servicios/alertas";
+import { QUIEN_TRABAJADOR, linkDeLaTarjeta, personaQueAprueba, textosDelCoordinador, type ContextoTablero } from "./tableros";
 import { cerrarLaMadreDeLaParte, cerrarLaMadreSiToca as cerrarMadrePartida } from "./madre-partida";
 import { dondeTableroVivo } from "./tableros-archivados";
 
@@ -2274,9 +2277,33 @@ async function recogerTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrab
  * aprobación otra vez (nunca pasa por POR_APROBAR ni crea aprobaciones) y con una reparación más disponible.
  */
 async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  return responderPreguntaDeTarjeta({
+    workspaceId: contexto.workspaceId,
+    actual,
+    cuerpo,
+    ahora,
+    anotar: (tx, estadoAntes, vuelve, corto) =>
+      anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` }),
+  });
+}
+
+/**
+ * El servicio que comparten las dos puertas (28-nov-2026): el Coordinador con su clave (acción `responder`) y una persona por
+ * voz desde Claude (responder_pregunta_de_tarjeta). Revisa el texto y que la tarjeta espere una respuesta, la guarda en
+ * resultado.respuestaDelDueno, la devuelve a la fila (nunca POR_APROBAR, sin aprobaciones) y cierra las alertas. Quién anota
+ * en el historial lo decide `anotar`. El permiso de cada puerta se revisa ANTES de llamarla.
+ */
+export async function responderPreguntaDeTarjeta(pedido: {
+  workspaceId: string;
+  actual: FilaParaTrabajar;
+  cuerpo: Record<string, unknown>;
+  ahora: Date;
+  anotar: (tx: Tx, estadoAntes: string, vuelve: string, corto: string) => Promise<void>;
+}) {
+  const { actual, ahora } = pedido;
   const estadoAntes = actual.estado;
   const actualizadoEn = actual.actualizadoEn;
-  const respuesta = respuestaDelDuenoDeEntrada(cuerpo);
+  const respuesta = respuestaDelDuenoDeEntrada(pedido.cuerpo);
   if (typeof respuesta === "string") throw new ErrorDelTrabajador(respuesta, 400);
   const previo = resultadoComoObjeto(actual.resultado);
   const base = { estado: estadoAntes, plan: actual.plan, resultado: previo };
@@ -2302,13 +2329,64 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
       data: { estado: vuelve, trabajoVenceEn: null, reparaciones, resultado: resultado as Prisma.InputJsonValue },
     });
     if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
-    await anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` });
+    await pedido.anotar(tx, estadoAntes, vuelve, corto);
     await tocarTableros(tx, [actual.tableroId], ahora);
     return { ok: true, estado: vuelve, reparaciones, link: linkDeLaTarjeta(actual.id) };
   });
   // Ya hay respuesta: las alertas de esta tarjeta se cierran, igual que al editar el detalle en tableros.ts.
-  await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "RESPUESTA");
+  await cerrarAlertasDeTarjeta(pedido.workspaceId, actual.id, "RESPUESTA");
   return salida;
+}
+
+/**
+ * Responder por voz desde Claude (herramienta responder_pregunta_de_tarjeta). La clave es del negocio y la cuenta es la que la
+ * creó: solo responde el dueño (o Sistemas en tarjetas de Tecnología, mientras dure su permiso) y nunca mientras el Coordinador
+ * trabaja la tarjeta. Usa el mismo servicio que la acción `responder`; el historial queda con origen MCP y la cuenta de la persona.
+ */
+export async function responderPorVoz(contexto: ContextoTablero, tarjetaId: string, texto: unknown, ahora = new Date()) {
+  const actual = await tarjetaDelTrabajador({ claveId: "", workspaceId: contexto.workspaceId, nombre: "voz" }, tarjetaId);
+  const estadoAntes = actual.estado;
+  const tituloDeLaTarjeta = actual.titulo;
+  const persona = await personaQueAprueba(contexto.workspaceId, contexto.userId);
+  const esSistemas = !persona.esDueno && persona.aprobador?.alcance === ALCANCE_SISTEMAS;
+  const veto = esSistemas
+    ? vetoDeSistemas(
+        persona,
+        {
+          titulo: actual.titulo,
+          detalle: actual.detalle,
+          plan: actual.plan,
+          extra: textosDelCoordinador(actual.resultado, actual.riesgoMotivo),
+          area: (await leerAreasDeTarjetas(contexto.workspaceId, [actual.id])).get(actual.id) ?? null,
+        },
+        actual.repo && esRepo(actual.repo) ? actual.repo : null,
+        actual.zonaProtegida,
+        ahora,
+      )
+    : null;
+  const prohibido = puedeResponderPorVoz({ estado: actual.estado, persona, vetoDeSistemas: veto });
+  if (prohibido) throw new ErrorDelTrabajador(prohibido, 403);
+  const base = { estado: actual.estado, plan: actual.plan, resultado: resultadoComoObjeto(actual.resultado) };
+  const pregunta = esperaRespuestaDelDueno(base) ? preguntaDeLaTarjeta(base) : null;
+  const salida = await responderPreguntaDeTarjeta({
+    workspaceId: contexto.workspaceId,
+    actual,
+    cuerpo: { texto, quien: persona.nombre.slice(0, 100) },
+    ahora,
+    anotar: async (tx, estadoAntes, vuelve, corto) => {
+      await tx.historialTarjeta.create({
+        data: {
+          tarjetaId: actual.id,
+          quien: contexto.userId,
+          origen: "MCP",
+          accion: "estado",
+          antes: { estado: estadoAntes } as Prisma.InputJsonValue,
+          despues: { estado: vuelve, nota: `respondida por voz desde Claude: ${corto}` } as Prisma.InputJsonValue,
+        },
+      });
+    },
+  });
+  return { ...salida, antes: estadoAntes, titulo: tituloDeLaTarjeta, pregunta, quien: persona.nombre };
 }
 
 /* ───────────────────────────────────────────── tarjetas repetidas (27-nov-2026, parte 1 de 3: solo el CRM) ── */

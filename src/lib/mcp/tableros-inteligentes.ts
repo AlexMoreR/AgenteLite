@@ -1,3 +1,4 @@
+import { responderPorVoz } from "@/features/tableros-inteligentes/services/trabajador";
 import {
   aprobarTarjeta,
   esperaLaPantallaDeLaTarjeta,
@@ -79,7 +80,9 @@ import {
   o un NECESITO, si la tarea pasó sola sin el sí del dueño, si tiene zona protegida o si "Aprobar planes solo" está
   apagado), lo construye en una rama, el dueño da el sí final y lo
   sube. ver_plan_y_resultado muestra todo eso; aprobar_tarjeta aprueba la tarea, el plan o el sí final
-  SOLO cuando la persona lo dijo explícitamente en la conversación.
+  SOLO cuando la persona lo dijo explícitamente en la conversación. responder_pregunta_de_tarjeta (28-nov-2026) es la otra
+  puerta: cuando el dueño contesta por voz una pregunta que dejó parada a una tarjeta, la respuesta se guarda y la tarjeta
+  vuelve a la fila del Coordinador sin pasar otra vez por aprobación (no aprueba nada).
   Desde el 21-oct-2026 (Planear -> Aprobar plan -> Hacer): si todo pasa, el Coordinador sube solo a
   producción y la deja HECHO con el link del commit; si el despliegue falla, deshace el commit (revert)
   y queda ERROR. El sí final ('subir') queda para las tarjetas que tocan chats, agentes, el libro V3 o
@@ -569,6 +572,27 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
     annotations: ESCRIBE,
   },
   {
+    name: "responder_pregunta_de_tarjeta",
+    title: "Responder por voz una pregunta del Coordinador",
+    description:
+      "Úsala cuando el dueño CONTESTA una pregunta que dejó parada a una tarjeta del Coordinador: una tarjeta en ERROR, o un plan (PLAN_LISTO) o un resumen (POR_REVISAR) que dice 'el agente necesita…' o 'hizo una pregunta'. " +
+      "Antes, léele la pregunta con ver_plan_y_resultado y pasa su respuesta TAL CUAL, sin cambiarla ni inventarla. " +
+      "Guarda la respuesta en la tarjeta, la anota en el historial ('respondida por voz desde Claude'), cierra la alerta y la deja EN FILA para el Coordinador, que sigue donde se paró; no vuelve a POR_APROBAR y no hace falta aprobarla otra vez. " +
+      "NO APRUEBA nada: para aprobar la tarea, el plan o el sí final está aprobar_tarjeta, y para mover estados cambiar_estado_tarjeta. " +
+      "Solo responde la cuenta dueña del negocio (o la de Sistemas, hasta el 29-nov-2026, en tarjetas de Tecnología que no tocan dinero, Meta Ads ni zonas protegidas). Si el Coordinador está trabajando la tarjeta (PLANEANDO, EN_CURSO o SUBIENDO) no se puede: se espera a que la suelte. Si la tarjeta no espera una respuesta, el error lo dice." +
+      REGLA_DEL_TABLERO,
+    inputSchema: {
+      type: "object",
+      properties: {
+        tarjeta_id: { type: "string", description: "Id de la tarjeta (ver ver_tablero) o su código, por ejemplo T-123" },
+        respuesta: { type: "string", description: "Lo que contestó el dueño, tal cual (hasta 4000 letras)." },
+      },
+      required: ["tarjeta_id", "respuesta"],
+      additionalProperties: false,
+    },
+    annotations: ESCRIBE,
+  },
+  {
     name: "leer_base_de_datos",
     title: "Leer una base de datos del espacio (solo si te lo piden)",
     description:
@@ -674,7 +698,7 @@ function queFalta(
     case "PLANEANDO":
       return "El Coordinador está escribiendo el plan.";
     case "PLAN_LISTO":
-      return `El plan está listo y espera el sí del dueño (toca Meta Ads, tiene preguntas abiertas o un NECESITO, toca dinero de Gestión y la tarea pasó sola sin el sí del dueño, o 'Aprobar planes solo' está apagado), ${dondeAprobar}.`;
+      return `El plan está listo y espera el sí del dueño (toca Meta Ads, tiene preguntas abiertas o un NECESITO, toca dinero de Gestión y la tarea pasó sola sin el sí del dueño, o 'Aprobar planes solo' está apagado), ${dondeAprobar}. Si el plan trae una pregunta del agente, respóndela por voz con responder_pregunta_de_tarjeta.`;
     case "PLAN_APROBADO":
       return "Plan aprobado: el Coordinador la toma en el próximo minuto y la construye en una rama.";
     case "EN_CURSO":
@@ -682,7 +706,7 @@ function queFalta(
     case "POR_REVISAR":
       return conZona
         ? "Lista en su rama: toca una zona protegida y, en Meta Ads, algo que gasta plata (o le faltó una prueba extra de su zona), así que no sube sola. Espera el sí final del dueño, por voz con aprobar_tarjeta o en la pantalla."
-        : "Lista en su rama: espera el sí final del dueño para subir a producción.";
+        : "Lista en su rama: espera el sí final del dueño para subir a producción. Si en cambio el Coordinador dejó una pregunta (el resumen dice 'el agente necesita…'), respóndela por voz con responder_pregunta_de_tarjeta.";
     case "SUBIENDO":
       return "El Coordinador la está subiendo a producción (sube sola si pasó todo, o el dueño dio el sí final). Si el despliegue falla, la deshace y queda ERROR.";
     case "HECHO":
@@ -691,7 +715,7 @@ function queFalta(
       }
       return conRepo ? "Hecha: está en producción (ver resultado.subida, con el link del commit)." : "Hecha.";
     case "ERROR":
-      return "Falló (ver resultado.error). El dueño puede reintentar: aprobar la tarea de nuevo (planea otra vez) o el plan (construye otra vez).";
+      return "Falló (ver resultado.error). El dueño puede reintentar: aprobar la tarea de nuevo (planea otra vez) o el plan (construye otra vez); o, si falló por una pregunta o algo que solo el dueño sabe, respóndela por voz con responder_pregunta_de_tarjeta.";
     default:
       return "Nada pendiente del Coordinador.";
   }
@@ -1237,6 +1261,22 @@ export async function ejecutarHerramientaMcpTableros(
         aviso: `Aprobado por voz con la cuenta ${resultado.quien}${resultado.quienCorreo ? ` (${resultado.quienCorreo})` : ""}: ${NOMBRE_DEL_MOMENTO[resultado.momento]} de "${resultado.titulo}". Quedó ${resultado.ahora}${
           resultado.ahora === "SUBIENDO" ? ": el Coordinador la sube a producción en el próximo minuto" : ""
         }. Una aprobación no se deshace.`,
+        link: linkDeLaTarjeta(String(args.tarjeta_id ?? "")),
+      };
+    }
+    case "responder_pregunta_de_tarjeta": {
+      // Mismo servicio que la acción `responder` del Coordinador (services/trabajador.ts); el permiso lo revisa puedeResponderPorVoz.
+      const tablero = await tableroDeLaTarjeta(contexto, args.tarjeta_id);
+      const resultado = await responderPorVoz(contexto, String(args.tarjeta_id ?? ""), args.respuesta);
+      const codigo = await codigoDeLaTarjeta(contexto, args.tarjeta_id).catch(() => "");
+      return {
+        ok: true,
+        tablero: referencia(tablero),
+        ...(codigo ? { codigo } : {}),
+        antes: resultado.antes,
+        ahora: resultado.estado,
+        pregunta_respondida: resultado.pregunta,
+        aviso: `Respuesta guardada con la cuenta ${resultado.quien}: "${resultado.titulo}" quedó ${resultado.estado}, en fila para el Coordinador. No hace falta aprobarla otra vez.`,
         link: linkDeLaTarjeta(String(args.tarjeta_id ?? "")),
       };
     }
