@@ -2210,8 +2210,9 @@ async function vecinasDe(tx: Tx, actual: FilaParaTrabajar): Promise<Set<string>>
   }
 
   // Hacia abajo desde la raíz: las hijas por padreId y por resultado.partida.hijas, un nivel entero por consulta.
-  const bajadas = new Set<string>(raices);
-  let abajo = raices;
+  // La propia tarjeta también arranca la bajada, para que sus hijas nunca queden fuera aunque la raíz esté más lejos que el tope.
+  const bajadas = new Set<string>([...raices, actual.id]);
+  let abajo = [...new Set([...raices, actual.id])];
   for (let i = 0; i < NIVELES_DE_FAMILIA && abajo.length; i++) {
     const [porPadre, filas] = await Promise.all([
       tx.tarjetaTablero.findMany({ where: { padreId: { in: abajo } }, select: { id: true } }),
