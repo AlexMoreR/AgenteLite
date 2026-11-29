@@ -273,10 +273,10 @@ try {
   };
   const enError = { id: "cmyjn7ul5gd555555555555", titulo: "Algo", repo: "aizencrm", plan: "## 5. Archivos\n- src/a.ts", recogidas: 0, motivo: "Claude no cambió ningún archivo.", ultimoError: null, ultimosIntentos: [] };
 
-  await prueba("decidirRecogida: un «no cambió nada» ya no es «reintentar»", () => {
+  await prueba("decidirRecogida: un «no cambió nada» sin plan malo es «reintentar» (mismo plan)", () => {
     const decision = decidirRecogida(enError);
     assert.equal(decision.categoria, "no_cambio_nada");
-    assert.equal(decision.accion, "plan_nuevo");
+    assert.equal(decision.accion, "reintentar");
   });
 
   await prueba("recoger: «no cambió nada» ya en main -> decisión ya_hecha con el commit", async () => {
@@ -292,11 +292,18 @@ try {
     assert.equal(llamadas[0][2].repo, "gestion");
   });
 
-  await prueba("recoger: «no cambió nada» sin nada en main ni en otro repo -> plan_nuevo sin repo", async () => {
-    const { llamadas, resultado } = await recogerUna({ tarjeta: enError, yaEnMain: async () => null, repoCorrecto: async () => null });
+  await prueba("recoger: «no cambió nada» sin nada en main ni en otro repo y sin plan malo -> reintentar el mismo plan", async () => {
+    const { llamadas } = await recogerUna({ tarjeta: enError, yaEnMain: async () => null, repoCorrecto: async () => null });
+    assert.equal(llamadas[0][2].decision, "reintentar");
+    assert.equal(llamadas[0][2].repo, undefined);
+  });
+
+  await prueba("recoger: «no cambió nada» con plan malo -> plan_nuevo sin repo y causa «Plan mal: …»", async () => {
+    const malo = { ...enError, motivo: "Claude no cambió ningún archivo (NO_CAMBIE: falta una decisión del dueño sobre los índices)." };
+    const { llamadas } = await recogerUna({ tarjeta: malo, yaEnMain: async () => null, repoCorrecto: async () => null });
     assert.equal(llamadas[0][2].decision, "plan_nuevo");
     assert.equal(llamadas[0][2].repo, undefined);
-    assert.ok(!resultado.recogidas.some((r) => r.accion === "reintentar"));
+    assert.match(llamadas[0][2].causa, /^Plan mal: /);
   });
 } finally {
   fs.rmSync(T, { recursive: true, force: true });

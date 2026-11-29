@@ -4,6 +4,7 @@
 //   node trabajador-tablero/pruebas/probar-segundo-intento.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { TOPE_DE_REPO_EQUIVOCADO, conElLogCompleto } from "../lib/bucle.mjs";
+import { decidirRecogida } from "../lib/recoger-errores.mjs";
 import { decidir as decidirConTope, diagnosticar, elPlanEstabaMal, resumenDeEscalada, TOPE_DE_INTENTOS_REALES } from "../lib/diagnostico.mjs";
 
 let pruebas = 0;
@@ -104,6 +105,26 @@ await prueba("(e) conElLogCompleto con un error de build lleva la ruta del log y
 
 await prueba("(f) TOPE_DE_REPO_EQUIVOCADO es 1: con un cambio de repo ya hecho no se pide otro", () => {
   assert.equal(TOPE_DE_REPO_EQUIVOCADO, 1);
+});
+
+await prueba("(g) recogida: «no cambió nada» sin plan malo -> reintentar (no plan_nuevo)", () => {
+  const tarjeta = { id: "cmyjn7ul5g0000000000001", titulo: "T", plan: "Cambiar src/a.ts", recogidas: 0, motivo: "Claude no cambió ningún archivo (NO_CAMBIE: el botón ya hace lo que pide la tarea).", ultimosIntentos: [] };
+  const decision = decidirRecogida(tarjeta);
+  assert.equal(decision.categoria, "no_cambio_nada");
+  assert.equal(decision.accion, "reintentar");
+});
+
+await prueba("(h) recogida: NO_CAMBIE con decisión que faltaba o archivo inexistente -> plan_nuevo con «Plan mal: …»", () => {
+  const base = { id: "cmyjn7ul5g0000000000002", titulo: "T", plan: "Cambiar src/a.ts", recogidas: 0, ultimosIntentos: [] };
+  for (const motivo of [
+    "Claude no cambió ningún archivo (NO_CAMBIE: falta una decisión del dueño sobre qué índices crear).",
+    "Claude no cambió ningún archivo (NO_CAMBIE: el archivo src/lib/fantasma.ts no existe en el repo).",
+  ]) {
+    const decision = decidirRecogida({ ...base, motivo });
+    assert.equal(decision.accion, "plan_nuevo", motivo);
+    assert.match(decision.causa, /^Plan mal: /);
+    assert.ok(decision.causa.length <= 200 && !/\n/.test(decision.causa));
+  }
 });
 
 console.log(`\n${pruebas} pruebas OK`);
