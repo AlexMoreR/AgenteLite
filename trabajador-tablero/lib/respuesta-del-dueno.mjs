@@ -70,3 +70,35 @@ export function bloqueDeLaRespuesta(respuesta) {
     .filter(Boolean)
     .join("\n");
 }
+
+/** Las acciones que gastan otro intento con la misma tarea (reparar, otra estrategia dentro de reparar, partir). */
+const ACCIONES_QUE_REINTENTAN = new Set(["reparar", "partir"]);
+
+/**
+ * Un solo intento más con la respuesta del dueño (29-nov-2026, parte 3). Si hay una respuesta sin usar y la falla iba a repararse,
+ * partirse o probar otra estrategia, se escala: la tarjeta se para en ERROR con «Falló aun siguiendo tu respuesta: <causa>», sin
+ * `agotado` (así revisarParadas manda el aviso de parada UNA vez). Esperar (límite de Claude, Coordinador cortado, PC cargado,
+ * choque con main) y las demás decisiones siguen igual. Sin respuesta (o ya usada) devuelve la decisión tal cual.
+ */
+export function decisionConRespuesta(decision, tarjeta) {
+  if (!decision || !ACCIONES_QUE_REINTENTAN.has(decision.accion)) return decision;
+  if (!respuestaSinUsar(tarjeta)) return decision;
+  const causa = String(decision.causa ?? decision.motivo ?? "sin causa conocida").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+  return {
+    accion: "escalar",
+    cuenta: true,
+    conRespuestaDelDueno: true,
+    ...(decision.categoria ? { categoria: decision.categoria } : {}),
+    causa,
+    motivo: `Falló aun siguiendo tu respuesta: ${causa}`,
+  };
+}
+
+/** Regla pura de bucle.mjs: ¿lo que pide el agente es lo mismo que el dueño ya respondió (y esa respuesta aún no se probó)? -> motivo o null. */
+export function motivoDePreguntaRepetida(tarjeta, necesita) {
+  if (!respuestaSinUsar(tarjeta)) return null;
+  const respuesta = respuestaDeLaTarjeta(tarjeta);
+  const pedido = typeof necesita === "string" ? necesita : necesita?.detalle;
+  if (!respuesta?.pregunta || !esLaMismaPregunta(respuesta.pregunta, pedido)) return null;
+  return `Volvió a preguntar lo que ya respondiste: ${String(pedido).replace(/\s+/g, " ").trim().slice(0, 300)}`;
+}

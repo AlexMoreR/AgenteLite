@@ -3,7 +3,9 @@
 //   node trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
-import { bloqueDeLaRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
+import { decidir as decidirConTope } from "../lib/diagnostico.mjs";
+import { decidirRecogida } from "../lib/recoger-errores.mjs";
+import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, motivoDePreguntaRepetida, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
 
 let pruebas = 0;
 async function prueba(nombre, fn) {
@@ -77,6 +79,57 @@ await prueba("(e) promptDelPlan y promptDeConstruir traen el bloque justo despu�
     assert.ok(!armar(sinCampo).includes(TITULO), "sin respuesta no hay bloque");
     assert.equal(armar(conNull), armar(sinCampo), "sin respuesta el texto es idéntico");
   }
+});
+
+const fallaDeCodigo = { categoria: "no_compila", causa: "No compila: falta un import en src/a.ts" };
+const conRespuesta = { ...tarjetaBase, reparaciones: 0, topeReparaciones: 3, ultimosIntentos: [], respuestaDelDueno: respuesta };
+const sinRespuesta = { ...tarjetaBase, reparaciones: 0, topeReparaciones: 3, ultimosIntentos: [] };
+
+await prueba("(f) con respuesta sin usar, una falla de código escala sin agotado", () => {
+  const d = decidirConTope({ diagnostico: fallaDeCodigo, tarjeta: conRespuesta, etapa: "construir", config: {} });
+  assert.equal(d.accion, "escalar");
+  assert.equal(d.cuenta, true);
+  assert.ok(!d.agotado, "sin agotado: el aviso de parada sale una vez");
+  assert.ok(d.motivo.startsWith("Falló aun siguiendo tu respuesta: "), d.motivo);
+  assert.ok(d.motivo.includes("No compila"));
+});
+
+await prueba("(g) sin respuesta, la decisión es la de siempre", () => {
+  const sola = decidirConTope({ diagnostico: fallaDeCodigo, tarjeta: sinRespuesta, etapa: "construir", config: {} });
+  assert.equal(sola.accion, "reparar");
+  const nula = decidirConTope({ diagnostico: fallaDeCodigo, tarjeta: { ...sinRespuesta, respuestaDelDueno: null }, etapa: "construir", config: {} });
+  assert.deepEqual(nula, sola);
+  const decision = { accion: "reparar", cuenta: true, motivo: "x" };
+  assert.equal(decisionConRespuesta(decision, sinRespuesta), decision, "tal cual");
+});
+
+await prueba("(h) las fallas que no cuentan como intento siguen igual con respuesta", () => {
+  for (const categoria of ["limite_claude", "coordinador_cortado", "pc_sobrecargado", "choca_con_main"]) {
+    const con = decidirConTope({ diagnostico: { categoria, causa: categoria }, tarjeta: conRespuesta, etapa: "construir", config: {} });
+    const sin = decidirConTope({ diagnostico: { categoria, causa: categoria }, tarjeta: sinRespuesta, etapa: "construir", config: {} });
+    assert.equal(con.accion, "esperar", categoria);
+    assert.deepEqual(con, sin, categoria);
+  }
+});
+
+await prueba("(i) con la respuesta ya usada, decidirRecogida salta; sin usar no la toca", () => {
+  const fallida = { ...conRespuesta, motivo: "No compila: falta un import", resultado: { error: { motivo: "x", cuando: "2026-11-29T11:00:00.000Z" } } };
+  const d = decidirRecogida(fallida);
+  assert.equal(d.accion, "saltar");
+  assert.equal(d.motivo, "ya falló siguiendo tu respuesta: solo Reintentar del dueño");
+  const antes = { ...fallida, resultado: { error: { cuando: "2026-11-29T09:00:00.000Z" } } };
+  assert.notEqual(decidirRecogida(antes).motivo, d.motivo, "error anterior a la respuesta: sigue como hoy");
+  assert.notEqual(decidirRecogida({ ...sinRespuesta, motivo: "No compila" }).motivo, d.motivo, "sin respuesta: sigue como hoy");
+});
+
+await prueba("(j) la misma pregunta se para sin aviso «necesita»; una distinta sigue como hoy", () => {
+  const motivo = motivoDePreguntaRepetida(conRespuesta, { tipo: "decisión", detalle: "¿QUE precio uso?" });
+  assert.ok(motivo && motivo.startsWith("Volvió a preguntar lo que ya respondiste: "), motivo);
+  assert.equal(motivoDePreguntaRepetida(conRespuesta, { tipo: "decisión", detalle: "¿Qué color uso?" }), null, "distinta");
+  assert.equal(motivoDePreguntaRepetida(sinRespuesta, { tipo: "decisión", detalle: "¿Qué precio uso?" }), null, "sin respuesta");
+  const usada = { ...conRespuesta, resultado: { error: { cuando: "2026-11-29T11:00:00.000Z" } } };
+  assert.equal(motivoDePreguntaRepetida(usada, { tipo: "decisión", detalle: "¿Qué precio uso?" }), null, "respuesta ya usada");
+  assert.equal(motivoDePreguntaRepetida(conRespuesta, null), null);
 });
 
 console.log(`${pruebas} pruebas OK`);

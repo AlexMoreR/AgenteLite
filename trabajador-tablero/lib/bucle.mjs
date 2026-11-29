@@ -82,6 +82,7 @@ import { buscarDependenciaEnMain, esRamaDelTrabajador, idCorto, nombreDeRama } f
 import { MEDIR_POR_DEFECTO, medirTarjeta, referenciasParaDepender, textoDeLaMedida } from "./medir.mjs";
 import { anotarAvisoAlCto } from "./notas-boveda.mjs";
 import { notaDeYaHecho } from "./revision-previa.mjs";
+import { motivoDePreguntaRepetida } from "./respuesta-del-dueno.mjs";
 import { repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
 import { revisarRepetidas } from "./repetidas.mjs";
 import { modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
@@ -289,6 +290,12 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       } else if (avisoDeRepetida.aviso) {
         salida.plan = `${avisoDeRepetida.aviso}\n\n${salida.plan}`;
       }
+    }
+    // Respuesta del dueño (29-nov-2026, parte 3): si el agente vuelve a pedir lo que el dueño ya respondió (en el plan, al construir
+    // o en la pregunta de la nube), no sale el aviso «necesita»: la tarjeta se para en ERROR. Una pregunta distinta sigue como hoy.
+    if (salida.necesita) {
+      const repetida = motivoDePreguntaRepetida(tarjeta, salida.necesita);
+      if (repetida) throw new ErrorDeEtapa(repetida);
     }
     // Ya está en main (29-nov-2026): con el plan recién escrito, si main ya trae la migración, los archivos y las funciones, no se manda
     // el plan: la tarjeta pasa a HECHO con ese commit (y suelta a las que esperaban).
