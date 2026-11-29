@@ -1328,8 +1328,8 @@ function sencillaSinCausa(reversion) {
 }
 
 /**
- * El error de una subida deshecha (29-nov-2026): primero las últimas 30 líneas del log del servidor o de GitHub (reversion.ultimas),
- * después el error de siempre, recortado a lo que guarda el CRM (6000 letras). Así la tarjeta lleva el registro adjunto.
+ * El error de una subida deshecha (29-nov-2026): primero las últimas 30 líneas del log del servidor o de GitHub (reversion.ultimas:
+ * si se leyó antes de deshacer, 10 de actualizar.sh y 20 del arranque del contenedor), después el error de siempre, recortado a lo que guarda el CRM (6000 letras). Así la tarjeta lleva el registro adjunto.
  */
 export function conElLogDeLaSubida(errorDelIntento, ultimas) {
   const cola = (Array.isArray(ultimas) ? ultimas : []).slice(-30).join("\n");

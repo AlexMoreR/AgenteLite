@@ -2461,8 +2461,10 @@ async function comprobarArranque(contexto, urlArranque, plazoMs, reloj) {
 
 /** "listo: version <sha>": la línea que escribe /opt/crm/actualizar.sh cuando la versión nueva quedó arriba. */
 const LISTO_CON_VERSION = /listo:\s*version\s+([0-9a-f]{7,40})/gi;
-/** Cuántas líneas del log de actualizar.sh van en la causa (las últimas). */
-const LINEAS_DEL_LOG_EN_LA_CAUSA = 20;
+/** Cuántas líneas de cada log (actualizar.sh y el arranque del contenedor) van en la causa (las últimas). */
+const LINEAS_DEL_LOG_EN_LA_CAUSA = 30;
+/** De las 30 líneas de reversion.ultimas ("Últimas 30 líneas…" en la tarjeta): 10 de actualizar.sh y el resto del arranque. */
+const LINEAS_DE_ACTUALIZAR_EN_ULTIMAS = 10;
 
 /** El reloj de esperarVersion: el de verdad, o el falso de las pruebas (contexto.tiempo: { ahora, dormir }). */
 const tiempoDe = (contexto) => ({
@@ -2472,8 +2474,9 @@ const tiempoDe = (contexto) => ({
 
 /**
  * Antes de deshacer una versión que "no arrancó" (25-nov-2026, T-902 470c7f1 y T-800): se pregunta otra vez a /api/version y
- * se leen las últimas líneas del log de actualizar.sh por ssh (subida.logActualizar, solo lectura). Nunca lanza.
- * -> { version, arriba, falsa, ssh, lineas, texto }
+ * se leen las últimas líneas del log de actualizar.sh por ssh (subida.logActualizar, solo lectura) y, en otra lectura también de
+ * solo lectura, las del arranque del contenedor (repo.logsArranque o, si no está, ssh.logs; 29-nov-2026). Nunca lanza.
+ * -> { version, arriba, falsa, ssh, lineas, arranque: { ok, lineas }, texto }
  *   arriba  /api/version ya dice el commit (o uno que lo incluye): no se deshace.
  *   falsa   el log no muestra "listo: version <sha>" de una versión que incluye la subida, o pasaron menos de pisoMinutos
  *           desde la subida: la reversión no cuenta como falla del código. Sin ssh decide solo el piso.
@@ -2484,7 +2487,7 @@ async function revisarAntesDeDeshacer(contexto, repo, commit, subidoEn) {
   const piso = Math.max(Number(pisoMinutos) || PISO_VERSION_MINUTOS, PISO_VERSION_MINUTOS);
   const version = await leerVersion(urlVersion, campoVersion);
   if (version !== null && (await versionIncluye(repo, version, commit).catch(() => false))) {
-    return { version, arriba: true, falsa: false, ssh: null, lineas: [], texto: "" };
+    return { version, arriba: true, falsa: false, ssh: null, lineas: [], arranque: { ok: false, lineas: [] }, texto: "" };
   }
   const minutos = (ahora() - subidoEn) / MINUTO;
   const antesDelPiso = minutos < piso;
@@ -2498,13 +2501,33 @@ async function revisarAntesDeDeshacer(contexto, repo, commit, subidoEn) {
     }
   }
   const sshOk = Boolean(lectura?.ok);
-  const lineas = sshOk
-    ? lectura.salida
-        .split(/\r?\n/)
-        .map((linea) => linea.trimEnd())
-        .filter((linea) => linea.trim())
-        .slice(-LINEAS_DEL_LOG_EN_LA_CAUSA)
-    : [];
+  const lineasDe = (salida) =>
+    String(salida ?? "")
+      .split(/\r?\n/)
+      .map((linea) => linea.trimEnd())
+      .filter((linea) => linea.trim())
+      .slice(-LINEAS_DEL_LOG_EN_LA_CAUSA);
+  const lineas = sshOk ? lineasDe(lectura.salida) : [];
+  // Segunda lectura, solo lectura: el arranque del contenedor (el de Gestión es su propio contenedor: repo.logsArranque).
+  const comandoArranque = repo.logsArranque ?? config?.ssh?.logs ?? null;
+  let lecturaArranque = null;
+  let falloArranque = "";
+  if (!comandoArranque) {
+    falloArranque = "no hay comando de logs configurado";
+  } else if (!config?.ssh?.destino || !Array.isArray(config.ssh.comando)) {
+    falloArranque = "no hay ssh configurado";
+  } else {
+    try {
+      lecturaArranque = await leerDelServidor(config, comandoArranque, contexto.senal);
+      if (!lecturaArranque.ok) falloArranque = enUnaLinea(lecturaArranque.salida, 160) || "sin respuesta";
+    } catch (error) {
+      lecturaArranque = null;
+      falloArranque = enUnaLinea(String(error?.message ?? error), 160) || "error al leer";
+    }
+  }
+  const arranqueOk = Boolean(lecturaArranque?.ok) && Boolean(lecturaArranque.salida.trim());
+  if (lecturaArranque?.ok && !arranqueOk) falloArranque = "el log salió vacío";
+  const lineasArranque = arranqueOk ? lineasDe(lecturaArranque.salida) : [];
   let listo = false;
   if (sshOk) {
     const shas = [...new Set([...lectura.salida.matchAll(LISTO_CON_VERSION)].map((calce) => calce[1].toLowerCase()))];
@@ -2524,10 +2547,13 @@ async function revisarAntesDeDeshacer(contexto, repo, commit, subidoEn) {
   const deLaLectura = sshOk
     ? `Log del servidor (${logActualizar}), últimas ${lineas.length} líneas:\n${lineas.join("\n") || "(vacío)"}`
     : `No se pudo leer el log del servidor (${logActualizar ?? "sin comando"}${lectura ? `: ${enUnaLinea(lectura.salida, 160) || "sin respuesta"}` : ""}): decide solo ${urlVersion} con el piso de ${piso} min.`;
-  const texto = [`${urlVersion} dice "${version ?? "nada"}" justo antes de deshacer.`, deLaLectura, falsa ? `Reversión falsa: ${porQue}. No cuenta como falla del código.` : ""]
+  const deArranque = arranqueOk
+    ? `Arranque del contenedor (${comandoArranque}), últimas ${lineasArranque.length} líneas:\n${lineasArranque.join("\n")}`
+    : `No se pudo leer el arranque del contenedor (${comandoArranque ?? "sin comando"}): ${falloArranque}.`;
+  const texto = [`${urlVersion} dice "${version ?? "nada"}" justo antes de deshacer.`, deLaLectura, deArranque, falsa ? `Reversión falsa: ${porQue}. No cuenta como falla del código.` : ""]
     .filter(Boolean)
     .join("\n");
-  return { version, arriba: false, falsa, ssh: sshOk, lineas, texto };
+  return { version, arriba: false, falsa, ssh: sshOk, lineas, arranque: { ok: arranqueOk, lineas: lineasArranque }, texto };
 }
 
 /**
@@ -3281,13 +3307,23 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
       ? { clase: "falsa", sencilla: FRASES_DE_LA_CAUSA.falsa, lineas: (antesDeDeshacer.lineas ?? []).slice(-8).map((linea) => recortar(linea, 300)), ultimas: [] }
       : await causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia });
     if (causa.clase === "falsa") registro.info(`causa de la subida que se deshizo: falsa — ${causa.sencilla}`);
+    // 29-nov-2026: lo que se adjunta a la tarjeta (conElLogDeLaSubida, 30 líneas) = 10 de actualizar.sh y 20 del arranque del
+    // contenedor; si esa lectura falló, las que ya leyó causaDeLaSubida. Sin la revisión, queda lo de siempre.
+    const ultimas = antesDeDeshacer
+      ? [
+          ...(antesDeDeshacer.lineas ?? []).slice(-LINEAS_DE_ACTUALIZAR_EN_ULTIMAS),
+          ...(antesDeDeshacer.arranque?.ok ? antesDeDeshacer.arranque.lineas : (causa.ultimas ?? [])).slice(-(30 - LINEAS_DE_ACTUALIZAR_EN_ULTIMAS)),
+        ].map((linea) => recortar(String(linea), 300))
+      : Array.isArray(causa.ultimas)
+        ? causa.ultimas
+        : [];
     const sencilla = `Causa (en sencillo): ${causa.sencilla}`;
     // La 1ª línea de la vigilancia sigue empezando con "Revertida:" (causaExterna la busca así): la sencilla va después.
     return new ErrorDeEtapa(
       vigilancia
         ? `Revertida: ${motivo}\n${sencilla}\nSubió sola, la vigilancia de 30 min vio la falla y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).`
         : `Se subió, no arrancó y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).\n${sencilla}\nDetalle técnico: ${motivo}`,
-      { reversion: { ok: true, commit, revert, clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas, ultimas: Array.isArray(causa.ultimas) ? causa.ultimas : [] }, ...(vigilancia ? { categoria: "otra" } : {}) },
+      { reversion: { ok: true, commit, revert, clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas, ultimas }, ...(vigilancia ? { categoria: "otra" } : {}) },
     );
   } catch (error) {
     registro.error(`URGENTE: no se pudo deshacer ${commit}: ${error.message}`);
