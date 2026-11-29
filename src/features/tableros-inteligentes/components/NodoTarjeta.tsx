@@ -8,7 +8,7 @@ import { ANCHO_CENTRO, ANCHO_TARJETA } from "../services/disposicion";
 import type { Contadores } from "../services/niveles";
 import { colorDeTipoValido, inicialDeLaPersona } from "../services/reglas";
 import { NOMBRE_DE_PRIORIDAD, type Prioridad } from "../services/reglas-trabajador";
-import { COLOR_DE_PRIORIDAD } from "./colores";
+import { COLOR_DE_PRIORIDAD, COLOR_ESPERANDO_RESPUESTA } from "./colores";
 import { IconoDeTipo } from "./IconoDeTipo";
 import { esTipoBaseDeDatos } from "../services/reglas-base-de-datos";
 
@@ -33,6 +33,8 @@ export type DatosNodoTarjeta = {
   alAbrirFicha: () => void;
   /** La prioridad (21-nov-2026): Urgente, Alta y Baja llevan etiqueta de color; Media (o sin dato) no. */
   prioridad?: Prioridad;
+  /** La pregunta previa del Coordinador sin contestar, en una línea (29-nov-2026); ausente o null si no espera respuesta. */
+  preguntaPrevia?: string | null;
 };
 
 export type NodoDeTarjeta = Node<DatosNodoTarjeta, "tarjeta">;
@@ -137,6 +139,14 @@ function NodoTarjetaBase({ data, selected }: NodeProps<NodoDeTarjeta>) {
           {NOMBRE_DE_PRIORIDAD[data.prioridad]}
         </span>
       ) : null}
+      {data.preguntaPrevia ? (
+        <span
+          className={cn("mt-0.5 rounded-full border px-1.5 text-[10px] font-medium leading-tight", COLOR_ESPERANDO_RESPUESTA)}
+          title={data.preguntaPrevia}
+        >
+          Esperando respuesta
+        </span>
+      ) : null}
       {/* El título: hasta 3 líneas (con o sin contadores) y entero al pasar el mouse. */}
       <p className={cn("line-clamp-3 max-w-full break-words font-semibold", centro ? "text-sm" : "text-xs")}>
         {colorTipo ? (
@@ -144,6 +154,9 @@ function NodoTarjetaBase({ data, selected }: NodeProps<NodoDeTarjeta>) {
         ) : null}
         {data.titulo}
       </p>
+      {data.preguntaPrevia ? (
+        <p className="max-w-full truncate text-[11px] text-amber-800 dark:text-amber-200">{data.preguntaPrevia}</p>
+      ) : null}
       {lineas.map((linea) => (
         <p
           key={linea}

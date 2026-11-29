@@ -81,4 +81,31 @@ await prueba("si no hay nada, la pregunta es null", () => {
   assert.equal(pregunta("HECHO", null, null), null);
 });
 
+const PREGUNTA_PREVIA = { pregunta: "¿Usamos el color azul?\nO el verde", categoria: "DECISION", ronda: 1, cuando: "2026-11-29T10:00:00.000Z" };
+const previa = (extra = {}) => ({ preguntaPrevia: { ...PREGUNTA_PREVIA, ...extra } });
+const sinContestar = (estado, resultado) => caja.preguntaPreviaSinContestar({ estado, plan: null, resultado });
+
+await prueba("pregunta previa: la caja sale en APROBADO sin respondidaEn si puede aprobar", () => {
+  assert.equal(mostrar("APROBADO", null, previa()), true);
+});
+
+await prueba("pregunta previa: no sale si ya está respondida, si es PLANEANDO o si puedeAprobar es false", () => {
+  assert.equal(mostrar("APROBADO", null, previa({ respondidaEn: "2026-11-29T11:00:00.000Z" })), false);
+  assert.equal(mostrar("PLANEANDO", null, previa()), false);
+  assert.equal(mostrar("APROBADO", null, previa(), false), false);
+});
+
+await prueba("pregunta previa: preguntaPreviaSinContestar da la pregunta en una línea o null", () => {
+  assert.equal(sinContestar("APROBADO", previa()), "¿Usamos el color azul? O el verde");
+  assert.equal(sinContestar("APROBADO", previa({ respondidaEn: "2026-11-29T11:00:00.000Z" })), null);
+  assert.equal(sinContestar("PLANEANDO", previa()), null);
+  assert.equal(sinContestar("APROBADO", null), null);
+  const larga = sinContestar("APROBADO", previa({ pregunta: "palabra ".repeat(100) }));
+  assert.ok(larga && larga.length <= 200 && larga.endsWith("…") && !/\n/.test(larga));
+});
+
+await prueba("pregunta previa: el texto de ayuda es el pedido", () => {
+  assert.equal(caja.AYUDA_PREGUNTA_PREVIA, "Contesta y el Coordinador vuelve a planearla");
+});
+
 console.log(`\n${pruebas} pruebas de la caja de responder: todas ok`);

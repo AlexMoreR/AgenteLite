@@ -19,6 +19,7 @@ import {
   LIMITE_AMARILLO,
   LIMITE_ROJO,
   META_TRABAJANDO_MAXIMA,
+  MEDICION_DE_PREGUNTAS_VACIA,
   META_TRABAJANDO_MINIMA,
   MINUTOS_BAJO_META_PARA_AVISAR,
   duracionTexto,
@@ -327,6 +328,10 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
   const apagado = !vista.enLinea;
   const hora = horaDeBogotaTexto(vista.ultimoLatidoEn);
   const { hoy, fila, uso } = vista;
+  // Las preguntas antes de planear (29-nov-2026): si el dato no llega, se ve en cero.
+  const preguntas = vista.preguntasPrevias ?? MEDICION_DE_PREGUNTAS_VACIA;
+  const { mediana, maximo } = preguntas.minutosEsperando;
+  const tiempoEsperando = mediana === null || maximo === null ? "—" : `${mediana} / ${maximo} min`;
   return (
     <div className="space-y-6">
       {apagado ? (
@@ -436,6 +441,21 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
             ))}
           </ul>
         ) : null}
+      </Bloque>
+
+      <Bloque titulo="Preguntas antes de planear (7 días)" id="cev-preguntas">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          {[
+            { nombre: "Tarjetas preguntadas", valor: String(preguntas.tarjetasPreguntadas) },
+            { nombre: "Respuestas llegadas", valor: String(preguntas.respuestasLlegadas) },
+            { nombre: "Tiempo esperando", valor: tiempoEsperando },
+          ].map(({ nombre, valor }) => (
+            <div key={nombre} className="rounded-xl border bg-card px-2 py-2">
+              <p className="text-xl font-semibold tabular-nums">{valor}</p>
+              <p className="text-xs text-muted-foreground">{nombre}</p>
+            </div>
+          ))}
+        </div>
       </Bloque>
 
       <Bloque titulo="Uso de Claude" id="cev-uso" atenuado={apagado}>

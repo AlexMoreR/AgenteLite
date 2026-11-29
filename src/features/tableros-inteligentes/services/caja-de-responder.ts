@@ -1,6 +1,7 @@
 // Caja «Responder y seguir» de la ficha de la tarjeta: reglas puras (sin Prisma ni React).
 // Las reglas de fondo viven en reglas-trabajador.ts; aquí solo se importan, no se copian.
 import {
+  esperaPreguntaPrevia,
   esperaRespuestaDelDueno,
   preguntaDeLaTarjeta,
   recogidaDelResultado,
@@ -29,4 +30,16 @@ export function preguntaDeLaCaja({ estado, plan, resultado }: EntradaDeLaCaja): 
   if (!texto) return null;
   if (texto.length <= LETRAS_MAXIMAS_PREGUNTA_CAJA) return texto;
   return `${texto.slice(0, LETRAS_MAXIMAS_PREGUNTA_CAJA - 1).trimEnd()}…`;
+}
+
+/** Texto de ayuda de la caja cuando la tarjeta espera una pregunta previa (antes de planear). */
+export const AYUDA_PREGUNTA_PREVIA = "Contesta y el Coordinador vuelve a planearla";
+
+/**
+ * La pregunta previa sin contestar en una línea (máximo 200 letras), o null si la tarjeta no la espera.
+ * Usa esperaPreguntaPrevia (APROBADO con pregunta sin `respondidaEn`) y preguntaDeLaCaja: no copia reglas.
+ */
+export function preguntaPreviaSinContestar({ estado, plan, resultado }: EntradaDeLaCaja): string | null {
+  if (!esperaPreguntaPrevia({ estado, resultado })) return null;
+  return preguntaDeLaCaja({ estado, plan, resultado });
 }

@@ -38,7 +38,8 @@ import { NOMBRE_DEL_ESTADO, esEstado, textoDelLink, type MiembroDelNegocio } fro
 import { NOMBRE_DE_PRIORIDAD, PRIORIDADES, esPrioridad } from "../services/reglas-trabajador";
 import type { ConexionVista, TarjetaVista, TipoVista } from "../services/tableros";
 import { areasParaMover, filtrarAreas } from "../services/areas-para-mover";
-import { COLOR_DE_PRIORIDAD, COLOR_DEL_ESTADO } from "./colores";
+import { COLOR_DE_PRIORIDAD, COLOR_DEL_ESTADO, COLOR_ESPERANDO_RESPUESTA } from "./colores";
+import { preguntaPreviaSinContestar } from "../services/caja-de-responder";
 import { IconoDeTipo } from "./IconoDeTipo";
 import { PasarAlCerebro } from "./PasarAlCerebro";
 import { sePuedePasarAlCerebro } from "@/features/cerebro/services/reglas";
@@ -361,6 +362,9 @@ export function FichaTarjeta({
   };
 
   const color = tarjeta ? COLOR_DEL_ESTADO[tarjeta.estado] : null;
+  const preguntaPrevia = tarjeta
+    ? preguntaPreviaSinContestar({ estado: tarjeta.estado, plan: tarjeta.plan, resultado: tarjeta.resultado })
+    : null;
 
   return (
     <Sheet open={abierta} onOpenChange={(abrir) => (!abrir ? alCerrar() : undefined)}>
@@ -389,6 +393,11 @@ export function FichaTarjeta({
                 {usaEstados && NOMBRE_DEL_ESTADO[tarjeta.estado].toLowerCase() !== tipo?.nombre.trim().toLowerCase() ? (
                   <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", color.pastilla)}>
                     {NOMBRE_DEL_ESTADO[tarjeta.estado]}
+                  </span>
+                ) : null}
+                {preguntaPrevia ? (
+                  <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", COLOR_ESPERANDO_RESPUESTA)} title={preguntaPrevia}>
+                    Esperando respuesta
                   </span>
                 ) : null}
                 {tarjeta.area ? (

@@ -91,3 +91,6 @@ export const COLOR_DEL_ESTADO: Record<
     trazo: "#dc2626",
   },
 };
+
+/** Etiqueta «Esperando respuesta» (29-nov-2026): el mismo ámbar de «te toca a ti» (POR_APROBAR.pastilla). */
+export const COLOR_ESPERANDO_RESPUESTA = COLOR_DEL_ESTADO.POR_APROBAR.pastilla;

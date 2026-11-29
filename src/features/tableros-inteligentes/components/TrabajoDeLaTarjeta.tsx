@@ -25,7 +25,7 @@ import {
   zonasQuePidenTuSi,
   type MomentoDeAprobacion,
 } from "../services/reglas-trabajador";
-import { mostrarCajaDeResponder, preguntaDeLaCaja } from "../services/caja-de-responder";
+import { AYUDA_PREGUNTA_PREVIA, mostrarCajaDeResponder, preguntaDeLaCaja, preguntaPreviaSinContestar } from "../services/caja-de-responder";
 import { dondeSeConstruyo, textoDeModelos } from "../services/modelos-del-coordinador";
 import { resumenCorto } from "../services/resumen-corto";
 import type { TarjetaVista } from "../services/tableros";
@@ -234,6 +234,7 @@ export function TrabajoDeLaTarjeta({
     puedeAprobar: puedeEstaTarjeta && puedeCerrarComoFallida,
   });
   const preguntaCaja = cajaDeResponder ? preguntaDeLaCaja({ estado, plan: tarjeta.plan, resultado }) : null;
+  const esPreguntaPrevia = cajaDeResponder && preguntaPreviaSinContestar({ estado, plan: tarjeta.plan, resultado }) !== null;
   const respuestaDelDueno = resultado?.respuestaDelDueno?.texto?.trim() || null;
   const espera = (texto: string) => (
     <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">{texto}</p>
@@ -433,6 +434,7 @@ export function TrabajoDeLaTarjeta({
         <div className="space-y-2 rounded-lg border-2 border-primary p-3">
           <p className="text-base font-medium">El Coordinador te pregunta</p>
           {preguntaCaja ? <p className="text-sm">{preguntaCaja}</p> : null}
+          {esPreguntaPrevia ? <p className="text-xs text-muted-foreground">{AYUDA_PREGUNTA_PREVIA}</p> : null}
           <Textarea
             value={respuestaTexto}
             onChange={(e) => setRespuestaTexto(e.target.value)}

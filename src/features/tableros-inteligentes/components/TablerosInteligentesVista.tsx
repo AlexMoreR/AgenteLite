@@ -1,5 +1,6 @@
 "use client";
 
+import { preguntaPreviaSinContestar } from "../services/caja-de-responder";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Controls, ReactFlow, applyNodeChanges, type NodeChange, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -247,6 +248,7 @@ function construirNodos(
         iconoTipo: tipo?.icono ?? null,
         nombreTipo: tipo?.nombre ?? null,
         prioridad: tarjeta.prioridad,
+        preguntaPrevia: preguntaPreviaSinContestar({ estado: tarjeta.estado, plan: tarjeta.plan, resultado: tarjeta.resultado }),
         alAbrirFicha: () => alAbrirFicha(id),
       },
     };
