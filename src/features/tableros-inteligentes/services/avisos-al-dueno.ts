@@ -25,6 +25,7 @@ import { prisma } from "@/lib/prisma";
 import { leerAreaFeatures, ultimoLatido, vistaDelCoordinador } from "./coordinador-en-vivo";
 import { avanzarEstadoDeMeta, decidirAvisoDeMeta, guardarEstadoDeMeta, leerEstadoDeMeta } from "./meta-de-trabajo";
 import { tareaAprobadaPorElDueno } from "./aprobacion-automatica";
+import { estaParada, marcaDeLaParada, textoDelAvisoDeParada } from "./aviso-de-parada";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
 import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
@@ -109,6 +110,14 @@ import { linkDeHoy, linkDeLaTarjeta, linkDelCoordinador, pendientesDelDueno, tod
   (no para Emanuel) y, con "solo urgentes" apagado, le manda el motivo en una línea por WhatsApp. El mismo motivo se repite
   como mucho una vez por hora; uno nuevo sale enseguida; nunca de 9 p. m. a 7 a. m. (decidirAvisoDeMeta). Al volver a la
   meta, la alerta pasa a Resuelta. Va en su propio try/catch: si falla, los demás avisos siguen.
+
+  AVISO DE PARADA (27-nov-2026, parte 2 de «aviso de WhatsApp con formato fijo cuando una tarjeta se para»): EXCEPCIÓN a casi
+  todo lo anterior. Una tarjeta que se para esperando al dueño (estaParada: ERROR, PLAN_LISTO o POR_REVISAR con pregunta) le manda
+  SIEMPRE un WhatsApp de 3 líneas (👩‍💻 *COORDINADOR*, «T-123: la pregunta» y el link), UNO por parada (la marca
+  `estado|pregunta` queda en `paradas` del mismo JSON de estado y solo se guarda si el envío salió; una parada nueva avisa de
+  nuevo). Por eso se salta el silencio de 9 p. m. a 7 a. m., el tope de 1 aviso cada 3 horas, «solo urgentes», «aprobaciones sin
+  WhatsApp» y el desvío a Emanuel: siempre va al dueño, por la línea Admin. SÍ respeta el interruptor general de avisos. Va en su
+  propio try/catch (revisarParadas): si falla, los demás avisos siguen. Los demás avisos no cambian en nada.
 
   Todo se guarda en AppSetting (sin tablas nuevas). El reloj del servidor (api/cron/follows) llama a
   revisarAvisosAlDueno cada minuto. Antes de este archivo el aviso del Coordinador devolvía 412 porque nadie
@@ -309,7 +318,8 @@ export async function destinoDeSistemas(workspaceId: string): Promise<{ numero: 
 /* ───────────────────────────────────────────────────────────────────── lo ya avisado ── */
 
 export type AvisoAnotado = { cuando: string; tipo: string; texto: string; salio: boolean; motivo: string | null };
-type EstadoDeAvisos = { avisados: Record<string, string>; historial: AvisoAnotado[] };
+/** `paradas`: tarjetaId → marca de la parada ya avisada (aviso-de-parada.ts). */
+type EstadoDeAvisos = { avisados: Record<string, string>; historial: AvisoAnotado[]; paradas: Record<string, string> };
 
 export async function leerEstadoDeAvisos(workspaceId: string): Promise<EstadoDeAvisos> {
   const fila = await prisma.appSetting.findUnique({ where: { key: claveEstadoDeAvisos(workspaceId) }, select: { value: true } });
@@ -318,9 +328,10 @@ export async function leerEstadoDeAvisos(workspaceId: string): Promise<EstadoDeA
     return {
       avisados: leido.avisados && typeof leido.avisados === "object" ? leido.avisados : {},
       historial: Array.isArray(leido.historial) ? leido.historial.slice(0, MAXIMO_HISTORIAL) : [],
+      paradas: leido.paradas && typeof leido.paradas === "object" && !Array.isArray(leido.paradas) ? leido.paradas : {},
     };
   } catch {
-    return { avisados: {}, historial: [] };
+    return { avisados: {}, historial: [], paradas: {} };
   }
 }
 
@@ -398,6 +409,10 @@ async function enviarDesdeAdmin(workspaceId: string, numero: string, texto: stri
 export type TarjetaActiva = { id: string; titulo: string; estado: string; desde: Date };
 export type TarjetaEsperando = {
   id: string;
+  /** El número de la tarjeta (T-123) para el aviso de parada. */
+  numero?: number | null;
+  /** Lo que dejó el Coordinador (para saber si la parada tiene pregunta). */
+  resultado?: unknown;
   titulo: string;
   detalle: string;
   estado: string;
@@ -902,6 +917,8 @@ export async function leerSituacion(workspaceId: string): Promise<SituacionDeSis
     enFila,
     esperando: pendientesFilas.map((p) => ({
       id: p.id,
+      numero: p.numero,
+      resultado: p.resultado,
       titulo: p.titulo,
       detalle: p.detalle,
       estado: p.estado,
@@ -965,8 +982,54 @@ export async function revisarNegocio(workspaceId: string, ahora: Date): Promise<
   } catch (error) {
     console.warn("[avisos-al-dueno] falló la revisión de la meta de tareas trabajando", error instanceof Error ? error.message : String(error));
   }
+  // Avisos de parada (27-nov-2026): su propio try/catch; si falla, los demás avisos siguen.
+  let enviadosDeParadas = 0;
+  try {
+    if (await avisosPrendidos(workspaceId)) {
+      const [situacion, estado] = await Promise.all([leerSituacion(workspaceId), leerEstadoDeAvisos(workspaceId)]);
+      enviadosDeParadas = await revisarParadas(workspaceId, ahora, situacion, estado);
+    }
+  } catch (error) {
+    console.warn("[avisos-al-dueno] falló la revisión de las paradas", error instanceof Error ? error.message : String(error));
+  }
   const resultado = await revisarAvisosDelNegocio(workspaceId, ahora);
-  return { enviados: resultado.enviados + enviadosDeMeta };
+  return { enviados: resultado.enviados + enviadosDeMeta + enviadosDeParadas };
+}
+
+/** Tres líneas del aviso de parada: que `aTresLineas` no recorte el link (el máximo es 3 o más). */
+const LINEAS_DEL_AVISO_DE_PARADA = 3;
+
+/**
+ * Avisos de parada (27-nov-2026): una vez por parada, siempre al dueño por la línea Admin. No mira el silencio, el tope de 3 h,
+ * «solo urgentes», las aprobaciones ni a Emanuel (el interruptor general lo mira quien llama). Solo guarda la marca si el
+ * mensaje salió, así que un fallo se reintenta en la siguiente vuelta. Las tarjetas que ya no están paradas se olvidan, para que
+ * una parada nueva avise. Devuelve cuántos WhatsApp salieron. Guarda el estado solo si algo cambió.
+ */
+export async function revisarParadas(workspaceId: string, ahora: Date, situacion: SituacionDeSistemas, estado: EstadoDeAvisos): Promise<number> {
+  const paradas = situacion.esperando.filter((tarjeta) => estaParada(tarjeta));
+  const idsParadas = new Set(paradas.map((tarjeta) => tarjeta.id));
+  let cambio = false;
+  for (const id of Object.keys(estado.paradas)) {
+    if (!idsParadas.has(id)) {
+      delete estado.paradas[id];
+      cambio = true;
+    }
+  }
+  let salieron = 0;
+  for (const tarjeta of paradas) {
+    const marca = marcaDeLaParada(tarjeta);
+    if (estado.paradas[tarjeta.id] === marca) continue;
+    const texto = textoDelAvisoDeParada(tarjeta);
+    const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DEL_AVISO_DE_PARADA);
+    if (envio.salio) {
+      estado.paradas[tarjeta.id] = marca;
+      salieron += 1;
+    }
+    anotarEnHistorial(estado, { cuando: ahora.toISOString(), tipo: "parada", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
+    cambio = true;
+  }
+  if (cambio) await guardarEstadoDeAvisos(workspaceId, estado);
+  return salieron;
 }
 
 export const CLAVE_ALERTA_META_TRABAJANDO = "meta:trabajando";

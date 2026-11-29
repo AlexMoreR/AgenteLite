@@ -26,6 +26,7 @@ const reiniciar = () => {
     fueraPorLaVia: [],
     historial: new Map(),
     enviados: [],
+    enviadosDeParada: [],
     alertas: [],
     fallaElEnvio: false,
     // La vista del Coordinador que lee la meta de tareas trabajando (27-nov-2026): por defecto la meta está cumplida.
@@ -121,7 +122,10 @@ const mocks = {
   "@/lib/evolution": {
     sendEvolutionTextMessageWithReconnect: async (datos) => {
       if (estado.fallaElEnvio) throw new Error("línea caída");
-      estado.enviados.push(datos);
+      // Aviso de parada (27-nov-2026): es otro aviso, con sus propias pruebas (check-tablero-aviso-de-parada.mjs). Acá no se
+      // cuenta, para que estas pruebas sigan midiendo solo las reglas viejas con tarjetas en ERROR.
+      if (String(datos.text).startsWith("👩‍💻 *COORDINADOR*")) estado.enviadosDeParada.push(datos);
+      else estado.enviados.push(datos);
     },
   },
   "./aprobacion-automatica": { tareaAprobadaPorElDueno: async (id) => estado.tareasDelDueno.has(id) },
