@@ -1987,6 +1987,93 @@ export function estadoTrasReparar(estado: EstadoTarjetaTablero, estrategia: Estr
   return estado === "PLANEANDO" ? "APROBADO" : "PLAN_APROBADO";
 }
 
+/*
+  TOPE DE INTENTOS REALES (28-nov-2026, parte 2 de «máximo 2 intentos por tarjeta»): el CRM guarda los intentos, así que el tope
+  también se hace cumplir aquí, aunque el Coordinador tenga un error o sea una versión vieja. El criterio es el MISMO de la parte 1
+  (trabajador-tablero/lib/diagnostico.mjs: TOPE_DE_INTENTOS_REALES, intentosReales, intentosRealesDeUnaTarjetaEnError): si uno
+  cambia, hay que cambiar el otro. TOPE_DE_REPARACIONES, TOPE_INTENTOS_DE_SUBIDA y TOPE_DE_RECOGIDAS_POR_TARJETA siguen existiendo.
+*/
+
+/** Cuántos intentos reales aguanta una tarjeta: con la falla que lo completa se para en ERROR y solo el dueño la mueve (Reintentar). */
+export const TOPE_DE_INTENTOS_REALES = 2;
+
+/** Un intento guardado, con lo mínimo que hace falta para contarlo. */
+export type IntentoParaContar = { accion?: string | null; categoria?: string | null; causa?: string | null; cuentaComoIntento?: boolean };
+
+/** Marca que dejan las esperas por causa externa en la causa del intento (igual que MARCA_DE_CAUSA_EXTERNA de diagnostico.mjs). */
+const MARCA_DE_CAUSA_EXTERNA = "[causa externa]";
+
+/**
+ * Categorías que NO son falla de la tarea y no cuentan como intento real.
+ * DEBE SER IGUAL a NO_CUENTAN_COMO_INTENTO de trabajador-tablero/lib/diagnostico.mjs.
+ */
+const NO_CUENTAN_COMO_INTENTO: ReadonlySet<string> = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion"]);
+
+/** ¿Este intento guardado cuenta como intento real? (sin mirar dónde empezó la cuenta) */
+function cuentaComoIntentoReal(intento: IntentoParaContar | null | undefined): boolean {
+  if (!intento) return false;
+  const categoria = String(intento.categoria ?? "");
+  if (NO_CUENTAN_COMO_INTENTO.has(categoria)) return false;
+  // La reversión falsa y las esperas por causa externa no son falla de la tarea.
+  if (categoria === "reversion_falsa" || /reversi[oó]n falsa|no suma al tope de subidas/i.test(String(intento.causa ?? ""))) return false;
+  if (intento.accion === "depender" || intento.accion === "causa_externa" || String(intento.causa ?? "").includes(MARCA_DE_CAUSA_EXTERNA)) return false;
+  // Cada reparación o escalada.
+  if (intento.accion === "reparar" || intento.accion === "escalar") return true;
+  // Cada subida deshecha y cada cambio de repo equivocado.
+  if (categoria === "subida_revertida" || categoria === "repo_equivocado") return true;
+  // Cada vuelta soltada sin error pero con categoría (nube_sin_acceso_repo, coordinador_cortado…).
+  return intento.accion === "esperar" && categoria !== "";
+}
+
+/** Los intentos desde la última escalada (la fila que dejó la tarjeta en ERROR): ahí empieza la cuenta tras un Reintentar. */
+function intentosDesdeLaUltimaEscalada<T extends IntentoParaContar>(intentos: readonly (T | null | undefined)[] | null | undefined): T[] {
+  const lista = (Array.isArray(intentos) ? intentos : []).filter((intento): intento is T => Boolean(intento));
+  const indice = lista.map((intento) => intento.accion).lastIndexOf("escalar");
+  return indice >= 0 ? lista.slice(indice + 1) : lista;
+}
+
+/** Cuántos intentos reales lleva la tarjeta (`intentos` del más viejo al más nuevo), contando desde la última escalada. Puro. */
+export function intentosReales(intentos: readonly (IntentoParaContar | null | undefined)[] | null | undefined): number {
+  return intentosDesdeLaUltimaEscalada(intentos).filter(cuentaComoIntentoReal).length;
+}
+
+/** Los intentos reales de una tarjeta que YA está en ERROR: su última fila es la `escalar` que la dejó ahí y cuenta como el último. */
+export function intentosRealesDeUnaTarjetaEnError(intentos: readonly (IntentoParaContar | null | undefined)[] | null | undefined): number {
+  const lista = (Array.isArray(intentos) ? intentos : []).filter((intento): intento is IntentoParaContar => Boolean(intento));
+  return lista.at(-1)?.accion === "escalar" ? intentosReales(lista.slice(0, -1)) + 1 : intentosReales(lista);
+}
+
+/** ¿Una falla con esta categoría y esta causa sumaría un intento real? (para `soltar` y `reparar`, antes de guardar su fila) */
+export function laFallaCuentaComoIntentoReal(categoria: string | null | undefined, causa?: string | null): boolean {
+  return cuentaComoIntentoReal({ accion: "esperar", categoria: categoria ?? "", causa: causa ?? "" });
+}
+
+/**
+ * ¿Se puede intentar una vez más? `intentos` son los de ANTES de la falla de ahora. Contando esa falla, con TOPE_DE_INTENTOS_REALES
+ * ya no: devuelve el texto. Con `categoriaDeAhora` de las que no cuentan (límite de Claude, choque con main…) siempre se puede.
+ */
+export function puedeIntentarOtraVez(
+  intentos: readonly (IntentoParaContar | null | undefined)[] | null | undefined,
+  categoriaDeAhora: string | null = null,
+): Veredicto {
+  if (categoriaDeAhora !== null && !laFallaCuentaComoIntentoReal(categoriaDeAhora)) return null;
+  const reales = intentosReales(intentos) + 1;
+  return reales >= TOPE_DE_INTENTOS_REALES
+    ? `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos: ya van ${reales} intentos reales, se queda en ERROR y solo el dueño la mueve con Reintentar.`
+    : null;
+}
+
+/**
+ * ¿Se puede recoger (reintentar) una tarjeta que YA está en ERROR? `intentos` son todos los suyos, del más viejo al más nuevo. Si en
+ * ERROR ya lleva TOPE_DE_INTENTOS_REALES (la fila `escalar` que la dejó ahí cuenta), no: solo el dueño la mueve con Reintentar.
+ */
+export function puedeRecogerPorIntentos(intentos: readonly (IntentoParaContar | null | undefined)[] | null | undefined): Veredicto {
+  const reales = intentosRealesDeUnaTarjetaEnError(intentos);
+  return reales >= TOPE_DE_INTENTOS_REALES
+    ? `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos: ya van ${reales} intentos reales, no se recoge sola otra vez y solo el dueño la mueve con Reintentar.`
+    : null;
+}
+
 /** ¿Se puede reparar una vez más? Con TOPE_DE_REPARACIONES hechas, no: el Coordinador tiene que escalar (/error). */
 export function puedeReparar(reparaciones: number): Veredicto {
   return reparaciones >= TOPE_DE_REPARACIONES

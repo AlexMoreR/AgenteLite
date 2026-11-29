@@ -15,6 +15,10 @@ import {
   REPOS_DEL_TRABAJADOR,
   TOPE_DE_ESPERAS_SEGUIDAS,
   TOPE_DE_REPARACIONES,
+  TOPE_DE_INTENTOS_REALES,
+  laFallaCuentaComoIntentoReal,
+  puedeIntentarOtraVez,
+  puedeRecogerPorIntentos,
   TOPE_DE_CHOQUES_SEGUIDOS,
   TRANSICIONES_DEL_TRABAJADOR,
   categoriaDeEntrada,
@@ -1026,6 +1030,17 @@ async function tarjetaDelTrabajador(contexto: ContextoTrabajador, tarjetaId: str
   return fila;
 }
 
+/** Los intentos guardados de la tarjeta, del más viejo al más nuevo (los últimos 50): con ellos se cuentan los intentos reales. */
+async function intentosParaContar(tarjetaId: string) {
+  const filas = await prisma.intentoTarjeta.findMany({
+    where: { tarjetaId },
+    orderBy: { numero: "desc" },
+    take: 50,
+    select: { accion: true, categoria: true, causa: true, cuentaComoIntento: true },
+  });
+  return [...filas].reverse();
+}
+
 const resultadoComoObjeto = (valor: unknown) =>
   valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
 
@@ -1073,10 +1088,11 @@ export async function accionDelTrabajador(
 
   if (accion === "soltar") {
     // Claude llegó a su límite de uso o choca con otra que corre: vuelve a esperar su turno, sin ERROR y
-    // sin gastar el intento (una SUBIENDO queda pendiente, como recién aprobada).
+    // sin gastar el intento (una SUBIENDO queda pendiente, como recién aprobada). Con una categoría que cuenta (28-nov-2026)
+    // la soltada es un intento real: al llegar al tope de 2 pasa a ERROR (abajo).
     const vuelve: EstadoTarjetaTablero = estado === "PLANEANDO" ? "APROBADO" : estado === "EN_CURSO" ? "PLAN_APROBADO" : "SUBIENDO";
     const motivo = motivoDeEntrada(cuerpo.motivo ?? "El Coordinador la soltó para reintentarla después.");
-    // Con `categoria` queda una fila de intentos: esperar (no cuenta como intento).
+    // Con `categoria` queda una fila de intentos: esperar (cuenta como intento real si la categoría cuenta).
     const categoria = categoriaDeEntrada(cuerpo.categoria);
     const intento: IntentoPorGuardar | null = categoria
       ? {
@@ -1088,6 +1104,28 @@ export async function accionDelTrabajador(
           cuentaComoIntento: false,
         }
       : null;
+    // 28-nov-2026 (tope de 2 intentos reales): una soltada con una categoría que cuenta y que completa el tope no vuelve a la fila:
+    // pasa a ERROR con su explicación y deja su fila `escalar`, para que el Reintentar del dueño reinicie la cuenta.
+    if (intento && laFallaCuentaComoIntentoReal(intento.categoria, intento.causa)) {
+      const tope = puedeIntentarOtraVez(await intentosParaContar(actual.id), intento.categoria);
+      if (tope) {
+        const causaDelTope = intento.causa;
+        const motivoDelTope = `${tope.split(":")[0]}: ${causaDelTope}`;
+        const error = { motivo: motivoDelTope, en: estado, cuando: ahora.toISOString(), categoria: intento.categoria, causa: causaDelTope };
+        const previo = resultadoComoObjeto(actual.resultado);
+        return prisma.$transaction(async (tx) => {
+          const hecho = await tx.tarjetaTablero.updateMany({
+            where: { id: actual.id, estado: actual.estado, borradoEn: null },
+            data: { estado: "ERROR", trabajoVenceEn: null, resultado: { ...previo, error } as Prisma.InputJsonValue },
+          });
+          if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+          await anotarTrabajador(tx, contexto, actual.id, { estado }, { estado: "ERROR", motivo: motivoDelTope, nota: `soltada y parada en el tope de ${TOPE_DE_INTENTOS_REALES} intentos: ${motivo}` });
+          await anotarIntento(tx, actual.id, { ...intento, accion: "escalar", cuentaComoIntento: true }, ahora);
+          await tocarTableros(tx, [actual.tableroId], ahora);
+          return { ok: true, estado: "ERROR", topeDeIntentos: true, link: linkDeLaTarjeta(actual.id) };
+        });
+      }
+    }
     return prisma.$transaction(async (tx) => {
       const hecho = await tx.tarjetaTablero.updateMany({
         where: { id: actual.id, estado: actual.estado, borradoEn: null },
@@ -1105,7 +1143,7 @@ export async function accionDelTrabajador(
 
   if (accion === "cambiar-repo") {
     // El plan nombra archivos del otro repo: se le cambia el repo (si llegó) y vuelve a APROBADO para planearla otra vez, sin
-    // ERROR, sin sumar reparación y sin gastar el intento (igual que soltar). Tope: TOPE_DE_CAMBIOS_DE_REPO cambios por tarjeta.
+    // ERROR y sin sumar reparación; desde el 28-nov-2026 cuenta como intento real. Tope: TOPE_DE_CAMBIOS_DE_REPO cambios por tarjeta.
     let nuevo: string | null;
     try {
       nuevo = repoDeEntrada(cuerpo.repo) ?? null;
@@ -1129,7 +1167,7 @@ export async function accionDelTrabajador(
       causa: causaDeEntrada(nota),
       error: null,
       accion: "esperar",
-      cuentaComoIntento: false,
+      cuentaComoIntento: true,
     };
     return prisma.$transaction(async (tx) => {
       const hecho = await tx.tarjetaTablero.updateMany({
@@ -1199,6 +1237,9 @@ export async function accionDelTrabajador(
     // Algo falló y el Coordinador sabe la causa: vuelve a la fila sin ERROR y suma una reparación.
     const tope = puedeReparar(actual.reparaciones);
     if (tope) throw new ErrorDelTrabajador(tope, 409);
+    // 28-nov-2026: a la segunda falla real ya no se repara, aunque falten reparaciones del tope viejo: el Coordinador tiene que escalar.
+    const topeReal = puedeIntentarOtraVez(await intentosParaContar(actual.id), categoriaDeEntrada(cuerpo.categoria) ?? "otra");
+    if (topeReal) throw new ErrorDelTrabajador(topeReal, 409);
     // Con la estrategia plan_nuevo vuelve a APROBADO: se planea otra vez con el main de hoy (estadoTrasReparar).
     const vuelve = estadoTrasReparar(estado, estrategiaDeEntrada(cuerpo.estrategia));
     const etapa = etapaDeEntrada(cuerpo.etapa, estado);
@@ -2107,6 +2148,11 @@ async function recogerTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrab
 
   const tope = puedeRecoger(previo);
   if (tope) throw new ErrorDelTrabajador(tope, 409);
+  // 28-nov-2026: reintentar una tarjeta que ya llegó al tope de intentos reales no se puede (partir sí: cambia la tarea).
+  if (decision === "reintentar") {
+    const topeReal = puedeRecogerPorIntentos(await intentosParaContar(actual.id));
+    if (topeReal) throw new ErrorDelTrabajador(topeReal, 409);
+  }
   const recogida = { veces: antes.veces + 1, ultima: ahora.toISOString(), linea: null };
 
   if (decision === "partir") {
