@@ -115,6 +115,10 @@ await prueba("(h) con la respuesta ya usada, decidirRecogida salta", () => {
   const decision = decidirRecogida(usada);
   assert.equal(decision.accion, "saltar");
   assert.match(decision.motivo, /ya falló siguiendo tu respuesta: solo Reintentar del dueño/);
+  // La forma real de /errores: la respuesta, sin `resultado` ni la hora del error.
+  const deErrores = decidirRecogida({ ...tarjetaBase, respuestaDelDueno: respuesta, motivo: "error TS2304", ultimoError: "error TS2304", ultimosIntentos: [] });
+  assert.equal(deErrores.accion, "saltar");
+  assert.match(deErrores.motivo, /ya falló siguiendo tu respuesta/);
   const sinUsar = decidirRecogida({ ...usada, resultado: { error: { cuando: "2026-11-29T09:00:00.000Z" } } });
   assert.notEqual(sinUsar.motivo, decision.motivo, "con la respuesta sin usar no aplica");
 });

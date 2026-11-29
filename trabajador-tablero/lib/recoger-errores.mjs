@@ -59,7 +59,10 @@ export function decidirRecogida(tarjeta, { maximoPorTarjeta = RECOGER_POR_DEFECT
     return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos: solo Reintentar del dueño` };
   }
   // 29-nov-2026: si ya falló siguiendo la respuesta del dueño (hay respuesta y un error posterior a ella), no se reintenta sola.
-  if (respuestaDeLaTarjeta(tarjeta) && !respuestaSinUsar(tarjeta)) {
+  // /errores trae la respuesta pero no la hora del error: una tarjeta en ERROR con respuesta y sin esa hora ya falló con ella (al responder
+  // vuelve a la fila). Si la hora viene, tiene que ser posterior a la respuesta.
+  const horaDelError = tarjeta?.resultado?.error?.cuando;
+  if (respuestaDeLaTarjeta(tarjeta) && (typeof horaDelError !== "string" || !respuestaSinUsar(tarjeta))) {
     const anterior = diagnosticar({ error: [tarjeta?.motivo, tarjeta?.ultimoError].filter(Boolean).join("\n"), etapa: tarjeta?.plan ? "construir" : "planear", tarjeta });
     return { categoria: anterior.categoria, causa: anterior.causa, accion: "saltar", motivo: "ya falló siguiendo tu respuesta: solo Reintentar del dueño" };
   }
