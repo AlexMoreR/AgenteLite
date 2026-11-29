@@ -27,6 +27,7 @@ import {
   type Semaforo,
 } from "../services/reglas-coordinador-en-vivo";
 import { linkDeLaTarjetaEnPantalla } from "./DialogoDeTablero";
+import { ConsumoDeClaude } from "./ConsumoDeClaude";
 import { CuadritosDeRevision, LineaDePasos } from "./PasosDelCoordinador";
 
 const UMBRALES_DE_PAUSA = [50, 60, 70, 75, 80, 85, 90, 95];
@@ -441,6 +442,12 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
         <UsoDeClaude uso={vista.usoDeClaude} sesionVencida={Boolean(vista.sesionClaude?.texto)} />
         {uso.limiteAlcanzado ? <p className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm font-medium">{uso.texto}</p> : null}
       </Bloque>
+
+      {esDueno ? (
+        <Bloque titulo="Consumo de la semana" id="cev-consumo" atenuado={apagado}>
+          <ConsumoDeClaude />
+        </Bloque>
+      ) : null}
     </div>
   );
 }

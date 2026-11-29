@@ -56,6 +56,7 @@ import {
 } from "./reglas-trabajador";
 import { VIA_REGLA_FEATURES } from "./reglas-features";
 import { diaDeBogota } from "./archivadas";
+import { horaBogota } from "./reglas-consumo-claude";
 import { leerPausaPorUso } from "./pausa-por-uso-de-claude";
 import {
   ESTADO_DE_META_VACIO,
@@ -242,6 +243,19 @@ async function avisarNubeLarga(workspaceId: string, anterior: LatidoGuardado | n
   }
 }
 
+/** El % de sesión y de semana del latido, en la fila de esta hora (Bogotá). Sin % de sesión no se guarda nada. */
+async function guardarUsoDeLaHora(workspaceId: string, pausaUso: LatidoGuardado["pausaUso"], ahora: Date) {
+  const sesionPct = pausaUso?.sesion?.porcentaje;
+  if (typeof sesionPct !== "number") return;
+  const semanaPct = pausaUso?.semana?.porcentaje ?? null;
+  const hora = horaBogota(ahora);
+  await prisma.usoClaudeHora.upsert({
+    where: { workspaceId_hora: { workspaceId, hora } },
+    create: { workspaceId, hora, sesionPct, semanaPct },
+    update: { sesionPct, semanaPct },
+  });
+}
+
 /** POST /latido: guarda el último latido de esta clave. Un cuerpo que no es un objeto es un 400. */
 export async function guardarLatido(contexto: ContextoTrabajador, cuerpo: unknown, ahora = new Date()) {
   const latido = latidoDeEntrada(cuerpo, ahora, HOST_DEL_CRM);
@@ -275,6 +289,10 @@ export async function guardarLatido(contexto: ContextoTrabajador, cuerpo: unknow
   // Los máximos del día para el resumen de las 9 p. m.: si fallan, el latido sigue.
   await guardarCuposDelDia(contexto.workspaceId, cuerpo, ahora).catch((error) =>
     console.warn("[coordinador-en-vivo] no se pudieron guardar los máximos del día", error instanceof Error ? error.message : String(error)),
+  );
+  // El % de uso de Claude de esta hora (una fila por hora, el último latido gana): si falla, el latido sigue.
+  await guardarUsoDeLaHora(contexto.workspaceId, latido.pausaUso, ahora).catch((error) =>
+    console.warn("[coordinador-en-vivo] no se pudo guardar el uso de la hora", error instanceof Error ? error.message : String(error)),
   );
   // El interruptor y el umbral de la pausa por uso viajan en la respuesta: así el Coordinador los recibe cada 15 s. Si no se
   // pueden leer, se omiten (el Coordinador sigue con lo suyo).

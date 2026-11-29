@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
+import { costoDePorcentaje, lunesAMediodia, resumenSemanal, semanaBogota, semanaDeLunes, type ResumenSemanal } from "./reglas-consumo-claude";
 import type { ContextoTrabajador } from "./trabajador";
 
 /*
@@ -99,4 +100,77 @@ export async function guardarCorridas(contexto: ContextoTrabajador, filas: unkno
   if (!buenas.length) return { guardadas: 0, rechazadas };
   const resultado = await prisma.consumoClaude.createMany({ data: buenas, skipDuplicates: true });
   return { guardadas: resultado.count, rechazadas };
+}
+
+/* ──────────────────────────────────────────────────────────────── lo que se ve en el panel ── */
+
+const MAX_COSTO_A_MANO_USD = 10_000;
+
+/** La semana pedida ('AAAA-MM-DD' del lunes) o, si no sirve o no viene, la de hoy. */
+const semanaPedida = (semana: unknown) => (semana == null ? semanaBogota(new Date()) : semanaDeLunes(semana));
+
+async function leerFilasEHistorial(workspaceId: string, semana: ReturnType<typeof semanaBogota>) {
+  const [filas, horas] = await Promise.all([
+    prisma.consumoClaude.findMany({
+      where: { workspaceId, fecha: { gte: semana.desde, lt: semana.hasta } },
+      select: { pieza: true, paso: true, modelo: true, intento: true, ok: true, costoUsd: true, origen: true },
+    }),
+    prisma.usoClaudeHora.findMany({
+      where: { workspaceId, hora: { gte: semana.horaDesde, lte: semana.horaHasta } },
+      select: { hora: true, sesionPct: true, semanaPct: true },
+      orderBy: { hora: "asc" },
+    }),
+  ]);
+  return { filas, horas };
+}
+
+/** El consumo de la semana (lunes a domingo, Bogotá) del negocio: por pieza y el % de uso hora por hora. */
+export async function leerConsumoSemana(contexto: { workspaceId: string }, semana?: string | null): Promise<ResumenSemanal & { semana: string }> {
+  const s = semanaPedida(semana);
+  if (!s) throw new Error("La semana no es válida.");
+  const { filas, horas } = await leerFilasEHistorial(contexto.workspaceId, s);
+  return { ...resumenSemanal(filas, horas), semana: s.lunes };
+}
+
+/**
+ * Anota a mano lo que no se mide solo (rutinas, Coach, agentes de área, conversaciones de Alexander): una fila origen 'manual'
+ * con un idCorrida único. Con un % en vez de dólares, se pasa a dólares con lo medido de la semana (costoDePorcentaje).
+ */
+export async function anotarConsumoAMano(
+  contexto: { workspaceId: string },
+  datos: { pieza: unknown; semana: unknown; costoUsd?: unknown; porcentaje?: unknown },
+): Promise<{ ok: true; costoUsd: number } | { ok: false; error: string }> {
+  const pieza = typeof datos.pieza === "string" ? datos.pieza.trim() : "";
+  if (!pieza || pieza === "coordinador" || !PIEZA_VALIDA.test(pieza)) return { ok: false, error: "Elige la pieza: una rutina, el Coach, un agente de área o las conversaciones de Alexander." };
+  const semana = semanaDeLunes(datos.semana);
+  if (!semana) return { ok: false, error: "La semana no es válida." };
+  let costoUsd: number | null = null;
+  if (datos.costoUsd != null && datos.costoUsd !== "") {
+    const n = Number(datos.costoUsd);
+    if (!Number.isFinite(n) || n <= 0 || n > MAX_COSTO_A_MANO_USD) return { ok: false, error: `El costo va entre 0 y ${MAX_COSTO_A_MANO_USD.toLocaleString("es-CO")} dólares.` };
+    costoUsd = n;
+  } else if (datos.porcentaje != null && datos.porcentaje !== "") {
+    const p = Number(datos.porcentaje);
+    if (!Number.isFinite(p) || p <= 0 || p > 100) return { ok: false, error: "El % va entre 0 y 100." };
+    const { filas, horas } = await leerFilasEHistorial(contexto.workspaceId, semana);
+    costoUsd = costoDePorcentaje(p, filas, horas);
+    if (costoUsd === null || costoUsd > MAX_COSTO_A_MANO_USD) return { ok: false, error: "Todavía no hay con qué pasar el % a dólares en esa semana. Anota el costo en dólares." };
+  } else {
+    return { ok: false, error: "Escribe el costo en dólares o el %." };
+  }
+  await prisma.consumoClaude.create({
+    data: {
+      workspaceId: contexto.workspaceId,
+      fecha: lunesAMediodia(semana),
+      pieza,
+      paso: "manual",
+      modelo: "desconocido",
+      intento: 1,
+      ok: true,
+      costoUsd,
+      origen: "manual",
+      idCorrida: `manual:${crypto.randomUUID()}`,
+    },
+  });
+  return { ok: true, costoUsd };
 }
