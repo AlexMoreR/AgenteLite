@@ -559,7 +559,8 @@ export type AccionDelTrabajador =
   | "rescatar"
   | "causa-externa"
   | "parecidas"
-  | "repetida";
+  | "repetida"
+  | "responder";
 export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "latido",
   "plan",
@@ -580,6 +581,7 @@ export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "causa-externa",
   "parecidas",
   "repetida",
+  "responder",
 ];
 
 /**
@@ -648,6 +650,9 @@ export const TRANSICIONES_DEL_TRABAJADOR: Record<
   // "posible" -> ERROR con la categoría posible_repetida, para que decida el dueño. a = null: el destino lo elige trabajador.ts según
   // el tipo (destinoDeRepetida), igual que en reparar y soltar. La otra tarjeta nunca cambia de estado.
   repetida: { desde: ["PLANEANDO"], a: null },
+  // Responder (28-nov-2026): el dueño contesta la pregunta del Coordinador (ERROR, o PLAN_LISTO / POR_REVISAR con pregunta). La tarjeta
+  // vuelve a la fila en la etapa donde se paró (estadoTrasResponder), sin pedir aprobación otra vez. a = null: depende de dónde estaba.
+  responder: { desde: ["ERROR", "PLAN_LISTO", "POR_REVISAR"], a: null },
 };
 
 /** La nota de una tarjeta que ya estaba hecha (27-oct-2026): "ya estaba hecho (commit X)". */

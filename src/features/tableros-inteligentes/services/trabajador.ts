@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { cerrarAlertasDeTarjeta } from "@/features/alertas/servicios/alertas";
 import { archivarAlTerminar } from "./archivadas";
 import { codigoDeTarjeta, esEstado, type EstadoTarjetaTablero } from "./reglas";
 import {
@@ -18,6 +19,11 @@ import {
   TOPE_DE_CHOQUES_SEGUIDOS,
   TRANSICIONES_DEL_TRABAJADOR,
   categoriaDeEntrada,
+  esperaRespuestaDelDueno,
+  estadoTrasResponder,
+  preguntaDeLaTarjeta,
+  reparacionesTrasResponder,
+  respuestaDelDuenoDeEntrada,
   causaConEstrategia,
   causaDeEntrada,
   causaExternaDeEntrada,
@@ -876,6 +882,39 @@ export async function porRevisarDelTrabajador(contexto: ContextoTrabajador) {
  * minutos. `sube: false` con `motivo`: sigue POR_REVISAR y el motivo queda en el resultado (por ejemplo, un envío nuevo en chats).
  * El CRM vuelve a comprobar lo suyo: que haya pasado todo, que ninguna zona pida el sí, que no toque dinero ni gasto en Meta Ads.
  */
+/**
+ * POST /:id/responder (28-nov-2026): el dueño contestó la pregunta del Coordinador. Guarda la respuesta en resultado.respuestaDelDueno
+ * y devuelve la tarjeta a la fila en la etapa donde se paró (estadoTrasResponder: APROBADO o PLAN_APROBADO), con las reparaciones en
+ * el tope de una sola más, sin tocar `intentos`, sin aprobaciones nuevas y sin pasar por POR_APROBAR. Si la tarjeta no espera
+ * respuesta, 409 y no escribe nada. Cierra sus alertas con el motivo RESPUESTA.
+ */
+async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  const entrada = respuestaDelDuenoDeEntrada(cuerpo);
+  if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  const espera = { estado: actual.estado, plan: actual.plan, resultado: actual.resultado };
+  if (!esperaRespuestaDelDueno(espera)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
+  const estadoAntes = actual.estado;
+  const vuelve = estadoTrasResponder(espera);
+  const pregunta = preguntaDeLaTarjeta(espera);
+  const { error: _error, ...previo } = resultadoComoObjeto(actual.resultado);
+  void _error;
+  const resultado = { ...previo, respuestaDelDueno: { texto: entrada.texto, quien: entrada.quien, cuando: ahora.toISOString(), pregunta, estadoAntes } };
+  const reparaciones = reparacionesTrasResponder(actual.reparaciones);
+  const corto = entrada.texto.replace(/\s+/g, " ").slice(0, 200);
+  const respuesta = await prisma.$transaction(async (tx) => {
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: { id: actual.id, estado: estadoAntes, actualizadoEn: actual.actualizadoEn, borradoEn: null },
+      data: { estado: vuelve, trabajoVenceEn: null, reparaciones, resultado: resultado as Prisma.InputJsonValue },
+    });
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    await anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: vuelve, reparaciones, link: linkDeLaTarjeta(actual.id) };
+  });
+  await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "RESPUESTA");
+  return respuesta;
+}
+
 async function rescatarTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
   const previo = resultadoComoObjeto(actual.resultado);
   if (previo.paso !== true) throw new ErrorDelTrabajador("Solo se rescata una tarjeta que pasó build y pruebas.", 409);
@@ -1237,6 +1276,7 @@ export async function accionDelTrabajador(
     });
   }
 
+  if (accion === "responder") return responderTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);

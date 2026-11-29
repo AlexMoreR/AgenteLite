@@ -63,6 +63,10 @@ export const dynamic = "force-dynamic";
               gasto en Meta Ads) -> SUBIENDO pendiente (subeSolo) o ERROR "construido, no sube: <motivo>". 409 en cualquier otro caso.
               Con subeSolo, `commit` y `base` (sha de la rama tras el rebase del Coordinador y de main) y las pruebas quedan en el
               resultado: subir() no vuelve a compilar la rama ya probada. 400 si commit o base no son un sha.
+  responder   { texto, quien? }   ERROR, o PLAN_LISTO / POR_REVISAR con una pregunta del agente (28-nov-2026): guarda la respuesta del dueño en
+              resultado.respuestaDelDueno y devuelve la tarjeta a la fila donde se paró (APROBADO o PLAN_APROBADO), sin pedir aprobación
+              otra vez y sin pasar por POR_APROBAR; cierra sus alertas. Solo con la clave del Coordinador (la sesión del dueño, la pantalla,
+              va en otra ruta). 400 si el texto no vale; 409 si la tarjeta no espera respuesta. -> { ok, estado, reparaciones, link }
   (El arranque del Coordinador es otra ruta: /api/trabajador/tablero/arranque.)
   409 si la tarjeta no está en el estado de esa acción. Ver services/trabajador.ts.
 */
