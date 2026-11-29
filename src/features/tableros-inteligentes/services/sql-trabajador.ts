@@ -338,6 +338,14 @@ export const TABLERO_NO_ARCHIVADO = `NOT EXISTS (
     )`;
 
 /**
+ * Una tarjeta que espera una pregunta previa (29-nov-2026): la MISMA regla que esperaPreguntaPrevia (reglas-trabajador.ts), APROBADO con
+ * resultado.preguntaPrevia sin `respondidaEn`. No se toma ni sale de candidata: si no, se tomaría, se soltaría y se repetiría en bucle.
+ */
+const ESPERA_PREGUNTA_PREVIA = `(c."estado" = 'APROBADO'
+      AND COALESCE(c."resultado" -> 'preguntaPrevia' ->> 'pregunta', '') <> ''
+      AND c."resultado" -> 'preguntaPrevia' ->> 'respondidaEn' IS NULL)`;
+
+/**
  * Lo que se pide para tomar, MENOS la vía de la aprobación (y solo de tableros sin archivar, TABLERO_NO_ARCHIVADO): solo tipos con aprobación, con repo de la lista
  * (`repos`, el parámetro text[]), sin borrar, en APROBADO, PLAN_APROBADO (con plan) o SUBIENDO pendiente (sin
  * candado). Una APROBADO o PLAN_APROBADO con una dependencia sin terminar (flecha esDependencia cuyo origen, sin
@@ -348,6 +356,7 @@ const whereSinLaVia = (repos: string) => `
   WHERE b."workspaceId" = $1
     AND ${TABLERO_NO_ARCHIVADO}
     AND c."borradoEn" IS NULL
+    AND NOT ${ESPERA_PREGUNTA_PREVIA}
     AND k."requiereAprobacion" AND k."usaEstados"
     AND c."repo" = ANY(${repos}::text[])
     AND (

@@ -49,6 +49,7 @@ import {
   esperaASusPartes,
   marcaHechoAManoPorSistemas,
   esRepo,
+  esperaPreguntaPrevia,
   esperaRespuestaDelDueno,
   estadoAlPonerRepo,
   estadoTrasResponder,
@@ -71,8 +72,9 @@ import {
   registroDeCierreComoFallida,
   registroDeHechoAMano,
   repoDeEntrada,
-  reparacionesTrasResponder,
+  reparacionesAlResponder,
   respuestaDelDuenoDeEntrada,
+  resultadoConPreguntaRespondida,
   textoDeAprobarEnPantalla,
   textoDeConfirmacionParaBorrar,
   unirZonas,
@@ -2324,9 +2326,10 @@ export async function responderEnPantalla(contexto: ContextoTablero, tarjetaId: 
   const CAMBIO = "La tarjeta cambió mientras la mirabas. Revísala de nuevo antes de responder.";
   if (vistaEn && vistaEn !== actual.actualizadoEn.toISOString()) throw new Error(CAMBIO);
   const vuelve = estadoTrasResponder(base);
-  const sinError = { ...previo };
-  delete sinError.error;
   const ahora = new Date();
+  // Una pregunta previa se marca respondida (respondidaEn); lo demás, igual que siempre.
+  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora) } : { ...previo };
+  delete sinError.error;
   const resultado = {
     ...sinError,
     respuestaDelDueno: {
@@ -2351,7 +2354,7 @@ export async function responderEnPantalla(contexto: ContextoTablero, tarjetaId: 
       data: {
         estado: vuelve,
         trabajoVenceEn: null,
-        reparaciones: reparacionesTrasResponder(actual.reparaciones),
+        reparaciones: reparacionesAlResponder(base, actual.reparaciones),
         resultado: resultado as Prisma.InputJsonValue,
       },
     });

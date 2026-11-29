@@ -36,6 +36,11 @@ export const dynamic = "force-dynamic";
   - responder { texto, quien? }                   ERROR | PLAN_LISTO / POR_REVISAR con pregunta del agente (28-nov-2026): guarda la respuesta del dueño
               en la tarjeta y la devuelve a la fila donde se paró (APROBADO o PLAN_APROBADO, nunca POR_APROBAR), con una reparación más.
               Solo con la clave del Coordinador (la sesión del dueño, desde la pantalla, va en otra parte). 400 sin texto; 409 si no espera respuesta.
+  - preguntar { pregunta, categoria }             PLANEANDO (29-nov-2026): el agente tiene una duda ANTES de planear. La tarjeta vuelve a APROBADO
+              («esperando respuesta»), sin candado, sin ERROR, sin sumar intento ni reparación ni fila de intento (el contador que subió al
+              tomarla baja 1); queda en el historial «Esperando respuesta: <pregunta>». categoria: plata | politica | caso_raro | clienta.
+              /candidatas y /tomar no la devuelven hasta que se responda (con `responder`, que también vale desde APROBADO: la deja lista
+              para planear, sin sumar reparación). 400 sin pregunta o con otra categoría; 409 si ya hizo 3 rondas (TOPE_DE_RONDAS_PREVIAS).
   - partir    { causa, error, partes: [{ titulo, detalle }] }   EN_CURSO | PLANEANDO: crea de 2 a 4 hijas en orden
               (dependencia), la madre queda donde estaba, sin candado. Desde EN_CURSO las hijas quedan
               PLAN_APROBADO con su parte como plan; desde PLANEANDO (medir antes de planear) quedan APROBADO,

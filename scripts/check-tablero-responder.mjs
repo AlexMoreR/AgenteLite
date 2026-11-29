@@ -124,11 +124,11 @@ await prueba("reparacionesTrasResponder: sube a 3 y nunca baja", () => {
   assert.equal(reglas.reparacionesTrasResponder(5), 5);
 });
 
-await prueba("puedeElTrabajador(responder): null en ERROR, PLAN_LISTO y POR_REVISAR; un texto en los demás", () => {
+await prueba("puedeElTrabajador(responder): null en ERROR, PLAN_LISTO, POR_REVISAR y APROBADO (pregunta previa); un texto en los demás", () => {
   assert.ok(reglas.ACCIONES_DEL_TRABAJADOR.includes("responder"));
   assert.equal(reglas.TRANSICIONES_DEL_TRABAJADOR.responder.a, null);
-  for (const estado of ["ERROR", "PLAN_LISTO", "POR_REVISAR"]) assert.equal(reglas.puedeElTrabajador("responder", estado), null, estado);
-  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO", "APROBADO", "PLAN_APROBADO", "POR_APROBAR", "HECHO", "FALLIDO"]) {
+  for (const estado of ["ERROR", "PLAN_LISTO", "POR_REVISAR", "APROBADO"]) assert.equal(reglas.puedeElTrabajador("responder", estado), null, estado);
+  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO", "PLAN_APROBADO", "POR_APROBAR", "HECHO", "FALLIDO"]) {
     assert.equal(typeof reglas.puedeElTrabajador("responder", estado), "string", estado);
   }
 });

@@ -110,7 +110,13 @@ import {
   esperaRespuestaDelDueno,
   estadoTrasResponder,
   preguntaDeLaTarjeta,
-  reparacionesTrasResponder,
+  reparacionesAlResponder,
+  esperaPreguntaPrevia,
+  historialDePreguntasPrevias,
+  puedePreguntarAntes,
+  preguntaPreviaDeEntrada,
+  resultadoConPreguntaPrevia,
+  resultadoConPreguntaRespondida,
   respuestaDelDuenoDeEntrada,
   respuestaDelDuenoDelResultado,
   ALCANCE_SISTEMAS,
@@ -1290,6 +1296,7 @@ export async function accionDelTrabajador(
   }
 
   if (accion === "responder") return responderTarjeta(contexto, actual, cuerpo, ahora);
+  if (accion === "preguntar") return preguntarAntesDePlanear(contexto, actual, cuerpo, ahora);
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);
@@ -1332,7 +1339,8 @@ export async function accionDelTrabajador(
       datos.plan = plan;
       // Un plan nuevo deja atrás el resultado (y el error) de un intento anterior.
       // Salvo la respuesta del dueño a una pregunta del Coordinador: esa se conserva.
-      datos.resultado = previo.respuestaDelDueno ? ({ respuestaDelDueno: previo.respuestaDelDueno } as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+      const conservado = { ...(previo.respuestaDelDueno ? { respuestaDelDueno: previo.respuestaDelDueno } : {}), ...historialDePreguntasPrevias(previo) };
+      datos.resultado = Object.keys(conservado).length ? (conservado as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
       despues.plan = plan;
       // Segunda revisión de riesgo: el CRM lee el plan (su línea RIESGO, la zona, la migración y los archivos).
       // Una tarjeta BAJO sigue BAJO solo si el plan lo confirma; si no, sube a ALTO y espera al dueño.
@@ -1511,7 +1519,8 @@ export async function accionDelTrabajador(
       }
       resultado.subeSolo = subeSolo;
       // Mismo formato que deja /error: { motivo, en, cuando }.
-      const conRespuesta = previo.respuestaDelDueno ? { ...resultado, respuestaDelDueno: previo.respuestaDelDueno } : resultado;
+      // También se conserva el historial de preguntas previas: si se perdiera, el tope de rondas volvería a cero.
+      const conRespuesta = { ...resultado, ...(previo.respuestaDelDueno ? { respuestaDelDueno: previo.respuestaDelDueno } : {}), ...historialDePreguntasPrevias(previo) };
       const resultadoGuardado = motivoDeError ? { ...conRespuesta, error: { motivo: motivoDeError, en: estado, cuando: ahora.toISOString() } } : conRespuesta;
       datos.resultado = resultadoGuardado as unknown as Prisma.InputJsonValue;
       despues.resultado = resultadoGuardado;
@@ -2292,6 +2301,31 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
 }
 
 /**
+ * POST /:id/preguntar { pregunta, categoria } (29-nov-2026): mientras planea, el agente tiene una duda. La tarjeta vuelve a APROBADO
+ * («esperando respuesta»), sin candado, sin ERROR, sin sumar reparación ni fila de intento, y el contador de intentos que subió al
+ * tomarla baja 1. 400 sin pregunta o con otra categoría; 409 si ya hizo TOPE_DE_RONDAS_PREVIAS rondas. /tomar no la vuelve a tomar
+ * hasta que el dueño responda (sql-trabajador.ts).
+ */
+async function preguntarAntesDePlanear(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  const entrada = preguntaPreviaDeEntrada(cuerpo);
+  if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  const tope = puedePreguntarAntes(actual.resultado);
+  if (tope) throw new ErrorDelTrabajador(tope, 409);
+  const estadoAntes = actual.estado;
+  const resultado = resultadoConPreguntaPrevia(actual.resultado, entrada, ahora);
+  return prisma.$transaction(async (tx) => {
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: { id: actual.id, estado: estadoAntes, borradoEn: null },
+      data: { estado: "APROBADO", trabajoVenceEn: null, intentos: Math.max(0, actual.intentos - 1), resultado: resultado as Prisma.InputJsonValue },
+    });
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    await anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: "APROBADO", nota: `Esperando respuesta: ${entrada.pregunta}`, categoria: entrada.categoria });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: "APROBADO", ronda: resultado.preguntaPrevia.ronda, link: linkDeLaTarjeta(actual.id) };
+  });
+}
+
+/**
  * El servicio que comparten las dos puertas (28-nov-2026): el Coordinador con su clave (acción `responder`) y una persona por
  * voz desde Claude (responder_pregunta_de_tarjeta). Revisa el texto y que la tarjeta espere una respuesta, la guarda en
  * resultado.respuestaDelDueno, la devuelve a la fila (nunca POR_APROBAR, sin aprobaciones) y cierra las alertas. Quién anota
@@ -2313,8 +2347,9 @@ export async function responderPreguntaDeTarjeta(pedido: {
   const base = { estado: estadoAntes, plan: actual.plan, resultado: previo };
   if (!esperaRespuestaDelDueno(base)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
   const vuelve = estadoTrasResponder(base);
-  const reparaciones = reparacionesTrasResponder(actual.reparaciones);
-  const sinError = { ...previo };
+  const reparaciones = reparacionesAlResponder(base, actual.reparaciones);
+  // Una pregunta previa se marca respondida (respondidaEn) y no suma reparación: no fue una falla.
+  const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora) } : { ...previo };
   delete sinError.error;
   const resultado = {
     ...sinError,

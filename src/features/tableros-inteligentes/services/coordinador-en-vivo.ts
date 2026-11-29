@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { registrarAlerta, resolverAlertasPorClave } from "@/features/alertas/servicios/alertas";
 
@@ -41,6 +42,12 @@ import {
   claveAlertaNubeLarga,
 } from "./reglas-coordinador-en-vivo";
 import {
+  DIAS_DE_MEDICION_DE_PREGUNTAS,
+  MEDICION_DE_PREGUNTAS_VACIA,
+  medicionDePreguntasPrevias,
+  type MedicionDePreguntas,
+} from "./reglas-coordinador-en-vivo";
+import {
   NOMBRE_DE_LA_ZONA,
   areaPermitidaDeEntrada,
   esZona,
@@ -71,7 +78,7 @@ import {
 import { ErrorDelTrabajador, type ContextoTrabajador } from "./trabajador";
 import { linkDeLaTarjeta } from "./tableros";
 import { quienTraba, type FlechaDeDependencia } from "./aviso-de-bloqueo";
-import { codigoDeTarjeta } from "./reglas";
+import { codigoDeTarjeta, ESTADOS_TARJETA } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
 
 /*
@@ -407,7 +414,34 @@ export type VistaDelCoordinador = {
   horasConMetaHoy: number;
   /** La tarjeta en ERROR que deja más tarjetas esperando (la primera de la cadena); null si ninguna traba a otra. */
   trabaMas: TrabaMas | null;
+  /** Las preguntas antes de planear de los últimos 7 días (29-nov-2026): tarjetas, respuestas y minutos esperando. Solo datos, sin pantalla. */
+  preguntasPrevias: MedicionDePreguntas;
 };
+
+/**
+ * La medición de las preguntas previas de los últimos 7 días (29-nov-2026). Lee los resultados de las tarjetas que tienen
+ * `preguntaPrevia` y la calcula con la regla pura. Si la lectura falla, sale vacía y el resto de la vista sale igual.
+ */
+export async function medirPreguntasPrevias(workspaceId: string, ahora: Date): Promise<MedicionDePreguntas> {
+  try {
+    const desde = new Date(ahora.getTime() - DIAS_DE_MEDICION_DE_PREGUNTAS * 86_400_000);
+    const filas = await prisma.tarjetaTablero.findMany({
+      where: {
+        tablero: { workspaceId },
+        borradoEn: null,
+        estado: { in: [...ESTADOS_TARJETA] },
+        // Una pregunta de los últimos 7 días deja la tarjeta tocada desde entonces.
+        actualizadoEn: { gte: desde },
+        resultado: { path: ["preguntaPrevia"], not: Prisma.DbNull },
+      },
+      take: 500,
+      select: { resultado: true },
+    });
+    return medicionDePreguntasPrevias(filas.map((fila) => fila.resultado), ahora);
+  } catch {
+    return { ...MEDICION_DE_PREGUNTAS_VACIA };
+  }
+}
 
 /** Quién traba más (28-nov-2026): la tarjeta en ERROR de la que más dependen, con su link y cuántas espera. */
 export type TrabaMas = { tarjetaId: string; numero: number | null; codigo: string; titulo: string; link: string; esperan: number };
@@ -783,6 +817,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     bajoMetaDesde: motivo ? estadoDeMeta.bajoMetaDesde : null,
     horasConMetaHoy: horasConMetaDeHoy(estadoDeMeta, ahora),
     trabaMas: fila.trabaMas,
+    preguntasPrevias: await medirPreguntasPrevias(workspaceId, ahora),
   };
 }
 

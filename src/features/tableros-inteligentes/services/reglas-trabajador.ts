@@ -551,6 +551,7 @@ export type AccionDelTrabajador =
   | "repo"
   | "reparar"
   | "responder"
+  | "preguntar"
   | "partir"
   | "depender"
   | "recoger"
@@ -572,6 +573,7 @@ export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "repo",
   "reparar",
   "responder",
+  "preguntar",
   "partir",
   "depender",
   "recoger",
@@ -617,7 +619,11 @@ export const TRANSICIONES_DEL_TRABAJADOR: Record<
   // Responder (28-nov-2026): la tarjeta está parada esperando al dueño (ERROR, o PLAN_LISTO / POR_REVISAR con una pregunta del agente).
   // El Coordinador guarda su respuesta y la devuelve a la fila donde se paró (estadoTrasResponder), sin pasar por POR_APROBAR.
   // a = null: depende de dónde estaba. Que de verdad haya una pregunta lo comprueba esperaRespuestaDelDueno (409 si no).
-  responder: { desde: ["ERROR", "PLAN_LISTO", "POR_REVISAR"], a: null },
+  // 29-nov-2026: también desde APROBADO, cuando espera una pregunta previa (esperaPreguntaPrevia).
+  responder: { desde: ["ERROR", "PLAN_LISTO", "POR_REVISAR", "APROBADO"], a: null },
+  // Preguntar antes de planear (29-nov-2026): el agente tiene una duda mientras planea. La tarjeta vuelve a APROBADO («esperando
+  // respuesta»), sin candado, sin ERROR, sin sumar intento ni reparación ni fila de intento. Tope TOPE_DE_RONDAS_PREVIAS (409).
+  preguntar: { desde: ["PLANEANDO"], a: "APROBADO" },
   // Partir: una tarjeta muy grande se divide en 2 a 4 partes en orden. Desde EN_CURSO (ya hay plan: las hijas
   // quedan PLAN_APROBADO con su parte como plan) y, desde el 26-oct-2026, también desde PLANEANDO: se mide el
   // tamaño ANTES de planear y las hijas quedan APROBADO ("por planear"), sin plan copiado.
@@ -2519,8 +2525,95 @@ function resumenConPregunta(resultado: unknown): boolean {
   return texto.startsWith(INICIO_RESUMEN_NECESITA) || RESUMEN_DE_SESION_CON_PREGUNTA.test(texto);
 }
 
-/** ¿La tarjeta está esperando que el dueño conteste? ERROR (cualquier motivo), PLAN_LISTO o POR_REVISAR con pregunta. */
+/** Las categorías de una pregunta previa (29-nov-2026). */
+export const CATEGORIAS_DE_PREGUNTA_PREVIA = ["plata", "politica", "caso_raro", "clienta"] as const;
+export type CategoriaDePreguntaPrevia = (typeof CATEGORIAS_DE_PREGUNTA_PREVIA)[number];
+
+/** Cuántas veces puede preguntar antes de planear una misma tarjeta (la 4.ª ronda da 409). */
+export const TOPE_DE_RONDAS_PREVIAS = 3;
+
+/** La pregunta previa guardada en resultado.preguntaPrevia: { pregunta, categoria, ronda, cuando, respondidaEn? }. */
+export type PreguntaPrevia = {
+  pregunta: string;
+  categoria: CategoriaDePreguntaPrevia;
+  ronda: number;
+  cuando: string;
+  respondidaEn?: string;
+};
+
+function preguntaPreviaDe(resultado: unknown): PreguntaPrevia | null {
+  const dato = objetoDe(resultado).preguntaPrevia;
+  if (!dato || typeof dato !== "object" || Array.isArray(dato)) return null;
+  const d = dato as Record<string, unknown>;
+  if (typeof d.pregunta !== "string" || !d.pregunta.trim()) return null;
+  return d as unknown as PreguntaPrevia;
+}
+
+/** Cuántas rondas de preguntas previas lleva la tarjeta: las del historial `preguntasPrevias[]`. */
+export function rondasPrevias(resultado: unknown): number {
+  const historial = objetoDe(resultado).preguntasPrevias;
+  const guardadas = Array.isArray(historial) ? historial.length : 0;
+  return Math.max(guardadas, preguntaPreviaDe(resultado) ? 1 : 0);
+}
+
+/** ¿La tarjeta espera una pregunta previa? APROBADO con resultado.preguntaPrevia sin `respondidaEn`. */
+export function esperaPreguntaPrevia({ estado, resultado }: { estado: string; resultado?: unknown }): boolean {
+  if (estado !== "APROBADO") return false;
+  const previa = preguntaPreviaDe(resultado);
+  return previa !== null && !previa.respondidaEn;
+}
+
+/** Un texto (para el 409) si la tarjeta ya hizo TOPE_DE_RONDAS_PREVIAS rondas; null si todavía puede preguntar. */
+export function puedePreguntarAntes(resultado: unknown): string | null {
+  return rondasPrevias(resultado) >= TOPE_DE_RONDAS_PREVIAS
+    ? `Esta tarjeta ya hizo ${TOPE_DE_RONDAS_PREVIAS} rondas de preguntas antes de planear: que el agente decida con lo que tiene.`
+    : null;
+}
+
+/** La entrada de `preguntar`: la pregunta (una línea, máximo 500 letras) y su categoría; un texto si algo falta o está mal. */
+export function preguntaPreviaDeEntrada(cuerpo: Record<string, unknown>): { pregunta: string; categoria: CategoriaDePreguntaPrevia } | string {
+  const pregunta = typeof cuerpo?.pregunta === "string" ? cuerpo.pregunta.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+  if (!pregunta) return "Falta la pregunta.";
+  const categoria = cuerpo.categoria;
+  if (typeof categoria !== "string" || !(CATEGORIAS_DE_PREGUNTA_PREVIA as readonly string[]).includes(categoria)) {
+    return `La categoría tiene que ser una de: ${CATEGORIAS_DE_PREGUNTA_PREVIA.join(", ")}.`;
+  }
+  return { pregunta, categoria: categoria as CategoriaDePreguntaPrevia };
+}
+
+/** El resultado con la pregunta nueva: queda en `preguntaPrevia` y se suma al historial `preguntasPrevias[]`. */
+export function resultadoConPreguntaPrevia(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia }, ahora: Date) {
+  const previo = objetoDe(resultado);
+  const historial = Array.isArray(previo.preguntasPrevias) ? previo.preguntasPrevias : [];
+  const nueva: PreguntaPrevia = { ...entrada, ronda: rondasPrevias(resultado) + 1, cuando: ahora.toISOString() };
+  const sinError = { ...previo };
+  delete sinError.error;
+  return { ...sinError, preguntaPrevia: nueva, preguntasPrevias: [...historial, nueva] };
+}
+
+/** Marca la pregunta previa como respondida (en `preguntaPrevia` y en su fila del historial). */
+export function resultadoConPreguntaRespondida(resultado: unknown, ahora: Date) {
+  const previo = objetoDe(resultado);
+  const previa = preguntaPreviaDe(resultado);
+  if (!previa) return previo;
+  const respondida = { ...previa, respondidaEn: ahora.toISOString() };
+  const historial = Array.isArray(previo.preguntasPrevias) ? (previo.preguntasPrevias as Record<string, unknown>[]) : [];
+  const nuevo = historial.map((fila) => (fila && fila.ronda === previa.ronda && !fila.respondidaEn ? { ...fila, respondidaEn: respondida.respondidaEn } : fila));
+  return { ...previo, preguntaPrevia: respondida, preguntasPrevias: nuevo.length ? nuevo : [respondida] };
+}
+
+/** Lo que se conserva del historial de preguntas previas cuando el plan o el resultado reemplazan el resultado (si no, el tope volvería a cero). */
+export function historialDePreguntasPrevias(resultado: unknown): Record<string, unknown> {
+  const previo = objetoDe(resultado);
+  return {
+    ...(previo.preguntaPrevia ? { preguntaPrevia: previo.preguntaPrevia } : {}),
+    ...(previo.preguntasPrevias ? { preguntasPrevias: previo.preguntasPrevias } : {}),
+  };
+}
+
+/** ¿La tarjeta está esperando que el dueño conteste? ERROR (cualquier motivo), PLAN_LISTO o POR_REVISAR con pregunta, o una pregunta previa. */
 export function esperaRespuestaDelDueno({ estado, plan, resultado }: TarjetaConPregunta): boolean {
+  if (esperaPreguntaPrevia({ estado, resultado })) return true;
   if (estado === "ERROR") return true;
   if (estado === "PLAN_LISTO") return planConPregunta(plan);
   if (estado === "POR_REVISAR") return resumenConPregunta(resultado);
@@ -2529,6 +2622,7 @@ export function esperaRespuestaDelDueno({ estado, plan, resultado }: TarjetaConP
 
 /** A qué estado vuelve la tarjeta al contestar: APROBADO si se paró al planear, PLAN_APROBADO si se paró al construir o subir. Nunca POR_APROBAR. */
 export function estadoTrasResponder({ estado, plan, resultado }: TarjetaConPregunta): EstadoTarjetaTablero {
+  if (esperaPreguntaPrevia({ estado, resultado })) return "APROBADO";
   if (estado === "PLAN_LISTO" && planConPregunta(plan)) return "APROBADO";
   if (estado === "POR_REVISAR" && resumenConPregunta(resultado)) return "PLAN_APROBADO";
   if (estado === "ERROR") {
@@ -2542,6 +2636,7 @@ export function estadoTrasResponder({ estado, plan, resultado }: TarjetaConPregu
 /** La pregunta que se le hizo al dueño, en una sola línea de máximo 500 letras; null si no hay. */
 export function preguntaDeLaTarjeta({ estado, plan, resultado }: TarjetaConPregunta): string | null {
   const unaLinea = (texto: string) => texto.replace(/\s+/g, " ").trim().slice(0, 500) || null;
+  if (esperaPreguntaPrevia({ estado, resultado })) return unaLinea(preguntaPreviaDe(resultado)?.pregunta ?? "");
   if (estado === "ERROR") {
     const motivo = objetoDe(objetoDe(resultado).error).motivo;
     return typeof motivo === "string" ? unaLinea(motivo) : null;
@@ -2562,4 +2657,9 @@ export const REPARACIONES_TRAS_RESPONDER = TOPE_DE_REPARACIONES;
 
 export function reparacionesTrasResponder(actuales: number): number {
   return Math.max(actuales, REPARACIONES_TRAS_RESPONDER);
+}
+
+/** Las reparaciones tras responder: una pregunta previa NO suma reparación (no fue una falla); lo demás, igual que reparacionesTrasResponder. */
+export function reparacionesAlResponder(tarjeta: TarjetaConPregunta, actuales: number): number {
+  return esperaPreguntaPrevia(tarjeta) ? actuales : reparacionesTrasResponder(actuales);
 }

@@ -130,6 +130,7 @@
     "test:tablero-avisos-al-dueno": "node scripts/check-tablero-avisos-al-dueno.mjs",
     "test:arreglo-de-subida": "node scripts/check-arreglo-de-subida.mjs",
     "test:tablero-responder": "node scripts/check-tablero-responder.mjs",
+    "test:pregunta-previa": "npx tsx --test src/features/tableros-inteligentes/services/pregunta-previa.test.ts",
     "test:tablero-aviso-de-parada": "node scripts/check-tablero-aviso-de-parada.mjs",
     "test:tablero-aviso-de-bloqueo": "node scripts/check-tablero-aviso-de-bloqueo.mjs",
     "test:tablero-caja-responder": "node scripts/check-tablero-caja-responder.mjs",

@@ -789,3 +789,68 @@ export function rangoDeHoyEnBogota(ahora: Date): { desde: Date; hasta: Date } {
   const desde = new Date(local - (((local % DIA) + DIA) % DIA) + CINCO_HORAS);
   return { desde, hasta: new Date(desde.getTime() + DIA) };
 }
+
+/** Cuántos días mira la medición de preguntas previas (29-nov-2026). */
+export const DIAS_DE_MEDICION_DE_PREGUNTAS = 7;
+
+export type MedicionDePreguntas = {
+  dias: number;
+  /** Tarjetas distintas que preguntaron antes de planear en esos días. */
+  tarjetasPreguntadas: number;
+  /** Preguntas hechas (una tarjeta puede hacer hasta 3 rondas). */
+  preguntas: number;
+  respuestasLlegadas: number;
+  esperando: number;
+  /** Minutos de cada espera: de `cuando` a `respondidaEn`, o a ahora si sigue sin respuesta. */
+  minutosEsperando: { mediana: number | null; maximo: number | null };
+};
+
+export const MEDICION_DE_PREGUNTAS_VACIA: MedicionDePreguntas = {
+  dias: DIAS_DE_MEDICION_DE_PREGUNTAS,
+  tarjetasPreguntadas: 0,
+  preguntas: 0,
+  respuestasLlegadas: 0,
+  esperando: 0,
+  minutosEsperando: { mediana: null, maximo: null },
+};
+
+/**
+ * La medición de las preguntas previas (resultado.preguntasPrevias[]) de los últimos 7 días. Pura: recibe los resultados de las
+ * tarjetas y la hora de ahora. Una pregunta cuenta si se hizo en los últimos 7 días.
+ */
+export function medicionDePreguntasPrevias(resultados: readonly unknown[], ahora: Date): MedicionDePreguntas {
+  const desde = ahora.getTime() - DIAS_DE_MEDICION_DE_PREGUNTAS * 86_400_000;
+  const esperas: number[] = [];
+  let tarjetas = 0;
+  let respuestas = 0;
+  let esperando = 0;
+  for (const resultado of resultados) {
+    const dato = resultado && typeof resultado === "object" && !Array.isArray(resultado) ? (resultado as Record<string, unknown>) : {};
+    const historial = Array.isArray(dato.preguntasPrevias) ? dato.preguntasPrevias : dato.preguntaPrevia ? [dato.preguntaPrevia] : [];
+    let cuenta = false;
+    for (const fila of historial) {
+      if (!fila || typeof fila !== "object") continue;
+      const { cuando, respondidaEn } = fila as Record<string, unknown>;
+      const inicio = typeof cuando === "string" ? Date.parse(cuando) : NaN;
+      if (Number.isNaN(inicio) || inicio < desde || inicio > ahora.getTime()) continue;
+      cuenta = true;
+      const fin = typeof respondidaEn === "string" ? Date.parse(respondidaEn) : NaN;
+      if (Number.isNaN(fin)) esperando += 1;
+      else respuestas += 1;
+      const hasta = Number.isNaN(fin) ? ahora.getTime() : fin;
+      esperas.push(Math.max(0, Math.round((hasta - inicio) / 60_000)));
+    }
+    if (cuenta) tarjetas += 1;
+  }
+  const orden = [...esperas].sort((a, b) => a - b);
+  const mitad = Math.floor(orden.length / 2);
+  const mediana = orden.length ? (orden.length % 2 ? orden[mitad] : Math.round((orden[mitad - 1] + orden[mitad]) / 2)) : null;
+  return {
+    dias: DIAS_DE_MEDICION_DE_PREGUNTAS,
+    tarjetasPreguntadas: tarjetas,
+    preguntas: esperas.length,
+    respuestasLlegadas: respuestas,
+    esperando,
+    minutosEsperando: { mediana, maximo: orden.length ? orden[orden.length - 1] : null },
+  };
+}
