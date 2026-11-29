@@ -152,12 +152,14 @@ await prueba("(k) manejarFalla con la pregunta repetida: ERROR con el motivo, si
     error: async (id, resumen) => (llamadas.push(["error", resumen]), { ok: true }),
   };
   const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), "respuesta-dueno-"));
-  const config = completarConfig({ urlCrm: "https://crm.ejemplo.com", claveTrabajador: "aizen_trab_x", carpetaTrabajo: carpeta, nube: { activa: false }, repos: { aizencrm: { ruta: carpeta, subirSolo: false, ramaBase: "main", remoto: "origin" } } });
-  const registro = { info() {}, aviso() {}, error() {} };
+  const config = completarConfig({ reparar: { diagnosticoConClaude: true }, urlCrm: "https://crm.ejemplo.com", claveTrabajador: "aizen_trab_x", carpetaTrabajo: carpeta, nube: { activa: false }, repos: { aizencrm: { ruta: carpeta, subirSolo: false, ramaBase: "main", remoto: "origin" } } });
+  const lineas = [];
+  const registro = { info() {}, aviso: (m) => lineas.push(m), error() {}, guardarIntento: () => path.join(carpeta, "intento.log") };
   const motivo = motivoDePreguntaRepetida(conRespuesta, { tipo: "decisión", detalle: "¿Qué precio uso?" });
   const error = Object.assign(new ErrorDeEtapa(motivo), { preguntaRepetida: true });
   const salida = await manejarFalla({ crm, config, registro, contexto: { config, registro }, bitacora: [] }, { ...conRespuesta, repo: "aizencrm", plan: "Plan" }, "construir", error);
   assert.equal(salida.accion, "escalar");
+  assert.ok(!lineas.some((linea) => linea.includes("diagnosticar con Claude")), "no abre una sesión de Claude para diagnosticar");
   assert.deepEqual(llamadas.map((una) => (Array.isArray(una) ? una[0] : una)), ["error"]);
   assert.ok(llamadas[0][1].includes("Volvió a preguntar lo que ya respondiste: "), llamadas[0][1]);
   fs.rmSync(carpeta, { recursive: true, force: true });
