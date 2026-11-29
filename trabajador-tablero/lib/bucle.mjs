@@ -1170,8 +1170,9 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
     // 160 + la marca (19) + lo que agrega el CRM (" (estrategia: opus)", 19) caben en sus 200 letras: la marca no se corta.
     // 25-nov-2026: con el link de la sesión de la nube en la causa, el link no se corta (causaConMarca).
     // 29-nov-2026: el plan_nuevo lleva el intento anterior como lección (en la causa, con su marca): nunca el mismo reintento.
-    const leccion = decision.estrategia === "plan_nuevo" ? leccionDelIntentoAnterior(tarjeta.ultimosIntentos) : "";
-    const causa = decision.estrategia ? causaConMarca(leccion ? `${enUnaLinea(intento.causa, 70)} ${leccion}` : intento.causa, decision.estrategia) : intento.causa;
+    // Con plan malo (elPlanEstabaMal) la causa es «Plan mal: <por qué>» en una línea: ya dice qué estaba mal, sin lección aparte.
+    const leccion = decision.estrategia === "plan_nuevo" && !decision.causa?.startsWith("Plan mal:") ? leccionDelIntentoAnterior(tarjeta.ultimosIntentos) : "";
+    const causa = decision.estrategia === "plan_nuevo" && decision.causa?.startsWith("Plan mal:") ? causaConMarca(decision.causa, "plan_nuevo") : decision.estrategia ? causaConMarca(leccion ? `${enUnaLinea(intento.causa, 70)} ${leccion}` : intento.causa, decision.estrategia) : intento.causa;
     // Antes de reparar, la causa y qué cambia frente al intento anterior (el siguiente intento los recibe en su prompt).
     const queCambia = decision.queCambia ?? queCambiaFrenteAlAnterior(diagnostico, tarjeta.ultimosIntentos, decision.estrategia);
     registro.info(`CAUSA: ${intento.causa} | QUÉ CAMBIA: ${queCambia}`);

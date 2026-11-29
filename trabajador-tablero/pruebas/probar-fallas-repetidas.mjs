@@ -545,7 +545,8 @@ try {
     };
     const { crm, llamadas } = crmDeNoCambio(tarjeta);
     const carpeta = fs.mkdtempSync(path.join(T, "trabajo-plan-nuevo-"));
-    const salida = await procesar({ crm, config: { ...config, carpetaTrabajo: carpeta }, registro: registroFalso() }, tarjeta, NO_CAMBIO);
+    // 29-nov-2026: sin plan malo, el primer arreglo corrige solo el error (arreglo); plan_nuevo queda para el plan malo.
+    const salida = await procesar({ crm, config: { ...config, carpetaTrabajo: carpeta }, registro: registroFalso() }, tarjeta, "Claude no cambió ningún archivo (NO_CAMBIE: falta una decisión del dueño sobre el filtro).");
     assert.equal(salida.accion, "reparar");
     assert.equal(salida.estrategia, "plan_nuevo");
     assert.deepEqual(llamadas.map(([que]) => que), ["reparar"]);
@@ -559,12 +560,13 @@ try {
     assert.equal(reglas.estadoTrasReparar("EN_CURSO", "opus"), "PLAN_APROBADO");
     const texto = fs.readFileSync(path.join(carpeta, "incidentes", "aizencrm.md"), "utf8");
     assert.match(texto, /^- Cómo se resolvió: se vuelve a planear la tarea$/m);
-    // Parte 4: con la misma causa, plan_nuevo no se repite (sigue opus) y la alerta llega con la 4.ª falla, tras 3 intentos distintos.
-    const previa = { accion: "reparar", etapa: "construir", categoria: "no_cambio_nada", causa: datos.causa };
+    // Parte 4 (y 29-nov-2026): con la misma causa las estrategias van en orden y no se repiten: arreglo, plan_nuevo, opus; la alerta llega tras 3 intentos distintos.
     const diagnostico = { categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo" };
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 1, ultimosIntentos: [previa] }, etapa: "construir" }).estrategia, "opus");
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 2, ultimosIntentos: [previa, previa] }, etapa: "construir" }).accion, "reparar");
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 3, ultimosIntentos: [previa, previa, previa] }, etapa: "construir" }).agotado, true);
+    const previa = (estrategia) => ({ accion: "reparar", etapa: "construir", categoria: "no_cambio_nada", causa: causaConMarca(diagnostico.causa, estrategia) });
+    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 0, ultimosIntentos: [] }, etapa: "construir" }).estrategia, "arreglo", "sin plan malo, el primer paso corrige solo el error");
+    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 1, ultimosIntentos: [previa("arreglo")] }, etapa: "construir" }).estrategia, "plan_nuevo");
+    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 2, ultimosIntentos: [previa("arreglo"), previa("plan_nuevo")] }, etapa: "construir" }).estrategia, "opus");
+    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 3, ultimosIntentos: [previa("arreglo"), previa("plan_nuevo"), previa("opus")] }, etapa: "construir" }).agotado, true);
   });
 
   /* ── parte 4: una sola alerta, y solo tras 3 intentos distintos ── */
@@ -786,15 +788,15 @@ try {
     const decision = decidir({ diagnostico, tarjeta: { reparaciones: 2, topeReparaciones: 3, ultimosIntentos: previas() }, etapa: "construir" });
     assert.deepEqual([decision.accion, decision.mismaCausa, decision.reparaciones], ["escalar", true, 2], JSON.stringify(decision));
     assert.match(decision.porQueEsDistinto, /no hay nada distinto que probar/);
-    // Sin el motivo de NO_CAMBIE, sus estrategias siguen como hoy (queda "nube").
+    // Sin el motivo de NO_CAMBIE, sus estrategias siguen en orden (29-nov-2026: arreglo, plan_nuevo, opus: la 3.ª reparación es opus).
     const sinMotivo = { categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo" };
     const previaSinMotivo = [
+      { accion: "reparar", categoria: "no_cambio_nada", causa: `${sinMotivo.causa} [estrategia: arreglo]` },
       { accion: "reparar", categoria: "no_cambio_nada", causa: `${sinMotivo.causa} [estrategia: plan_nuevo]` },
-      { accion: "reparar", categoria: "no_cambio_nada", causa: `${sinMotivo.causa} [estrategia: opus]` },
     ];
     assert.deepEqual(
       ["accion", "estrategia"].map((campo) => decidir({ diagnostico: sinMotivo, tarjeta: { reparaciones: 2, ultimosIntentos: previaSinMotivo }, etapa: "construir" })[campo]),
-      ["reparar", "nube"],
+      ["reparar", "opus"],
     );
 
     // De punta a punta: no hay tercera llamada a crm.reparar; queda ERROR con el motivo, el porqué y la bitácora del corte.
@@ -956,7 +958,8 @@ try {
     const motivoDeLaParada = llamadas.find(([que]) => que === "error")[2];
     const lineasDeLaParada = motivoDeLaParada.split("\n");
     assert.equal(lineasDeLaParada.length, 3, motivoDeLaParada);
-    assert.deepEqual(lineasDeLaParada.map((l) => l.split(":")[0]), ["Error real", "Dónde falló", "Qué faltó y qué propongo"]);
+    assert.match(lineasDeLaParada[0], /^Falló \d+ veces \(.+\): ¿.+\?$/, "la primera línea es la pregunta al dueño");
+    assert.deepEqual(lineasDeLaParada.slice(1).map((l) => l.split(":")[0]), ["Dónde falló", "Qué faltó y qué propongo"]);
   });
 
   await prueba("tope en el bucle: una vuelta de coordinador_cortado que llega al tope va a /error y no se suelta", async () => {
@@ -1012,7 +1015,7 @@ try {
   const tresLineas = (resumen, contexto) => {
     const lineas = resumen.split("\n");
     assert.equal(lineas.length, 3, `${contexto}: ${resumen}`);
-    assert.match(lineas[0], /^Error real: ./, contexto);
+    assert.match(lineas[0], /^Falló \d+ veces \(.+\): ¿.+\?$/, contexto);
     assert.match(lineas[1], /^Dónde falló: ./, contexto);
     assert.match(lineas[2], /^Qué faltó y qué propongo: ./, contexto);
     assert.doesNotMatch(resumen, /No se pudo saber la causa/i, contexto);
@@ -1024,7 +1027,7 @@ try {
     ["otra", "", "No se reconoció la causa"],
   ];
 
-  await prueba("3 líneas: resumenDeEscalada con topeReal o mismaCausa lleva Error real / Dónde falló / Qué faltó y qué propongo", () => {
+  await prueba("3 líneas: resumenDeEscalada con topeReal o mismaCausa lleva la pregunta / Dónde falló / Qué faltó y qué propongo", () => {
     for (const decision of [{ accion: "escalar", topeReal: true }, { accion: "escalar", mismaCausa: true }]) {
       for (const [categoria, error, causa] of casosDeParada) {
         const resumen = resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: [{ accion: "reparar", categoria }], diagnostico: { categoria, causa, error }, decision, etapa: "construir" });

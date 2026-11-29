@@ -232,12 +232,14 @@ try {
     const previo = { etapa: "construir", categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo: no había nada que cambiar", accion: "reparar" };
     const tarjeta = tarjetaCon("cmyjn7ul5gd333333333333", "## 5. Archivos\n- src/lo-que-pide.ts", { titulo: "Cosa distinta sin parecido", ultimosIntentos: [previo] });
     const { crm, llamadas, que } = crmFalso();
-    const error = new ErrorDeEtapa("Claude no cambió ningún archivo.", { categoria: "no_cambio_nada" });
+    // 29-nov-2026: plan_nuevo solo con plan malo (aquí Claude dice que faltaba una decisión del dueño).
+    const error = new ErrorDeEtapa("Claude no cambió ningún archivo (NO_CAMBIE: falta una decisión del dueño sobre el filtro).", { categoria: "no_cambio_nada" });
     await manejarFalla({ crm, config, registro, contexto: { config, registro }, bitacora: [] }, tarjeta, "construir", error);
     assert.deepEqual(que(), ["reparar"]);
     const [, , datos] = llamadas[0];
     assert.equal(datos.estrategia, "plan_nuevo");
-    assert.match(datos.causa, /Lección: el intento anterior/);
+    assert.match(datos.causa, /Plan mal:/);
+    assert.match(datos.causa, /^Plan mal: /);
     assert.match(datos.causa, /\[estrategia: plan_nuevo\]$/);
     assert.equal(leccionDelIntentoAnterior([]), "");
   });
