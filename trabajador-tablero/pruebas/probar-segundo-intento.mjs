@@ -22,9 +22,10 @@ await prueba("(a) 1 intento real con no_cambio_nada sin plan malo, o con build, 
   assert.deepEqual(elPlanEstabaMal({ diagnostico: sinPlanMalo, tarjeta: tarjetaCon() }), { malo: false });
   const sinMotivo = { categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo" };
   const build = { categoria: "no_compila", causa: "Error TS2322 en src/a.ts", error: "src/a.ts(12,3): error TS2322: Type 'string' is not assignable to type 'number'." };
+  const buildTs2339 = { categoria: "no_compila", causa: "Error TS2339 en src/a.ts", error: "src/a.ts(7,5): error TS2339: Property 'foo' does not exist on type 'Bar'." };
   const lint = { categoria: "lint", causa: "El lint encontró errores nuevos" };
   const otra = { categoria: "otra", causa: "Falló algo raro sin archivo" };
-  for (const diagnostico of [sinPlanMalo, sinMotivo, build, lint, otra]) {
+  for (const diagnostico of [sinPlanMalo, sinMotivo, build, buildTs2339, lint, otra]) {
     const decision = decidir(diagnostico);
     assert.equal(decision.accion, "reparar", JSON.stringify(decision));
     assert.equal(decision.estrategia, "arreglo", `${diagnostico.categoria}: ${JSON.stringify(decision)}`);
