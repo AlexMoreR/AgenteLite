@@ -70,3 +70,32 @@ export function bloqueDeLaRespuesta(respuesta) {
     .filter(Boolean)
     .join("\n");
 }
+
+/** Las decisiones que prueban otro intento: con respuesta del dueño sin usar, ya no hay otro (la respuesta da UN intento más). */
+const DECISIONES_DE_OTRO_INTENTO = new Set(["reparar", "partir"]);
+
+/**
+ * Con la respuesta del dueño sin usar, un solo intento más: si ese intento falla, la tarjeta NO prueba otra reparación, otra
+ * estrategia ni se parte: se escala UNA vez (sin `agotado`, para que revisarParadas mande el aviso de parada). Lo que no es
+ * culpa de la tarea (límite de Claude, Coordinador cortado, PC cargado, choque con main) llega aquí como «esperar» y no cambia.
+ * Sin respuesta (o ya usada), devuelve la decisión tal cual.
+ */
+export function decisionConRespuesta(decision, tarjeta) {
+  if (!decision || !DECISIONES_DE_OTRO_INTENTO.has(decision.accion) || !respuestaSinUsar(tarjeta)) return decision;
+  const causa = String(decision.causa || decision.motivo || "sin causa conocida").replace(/\s+/g, " ").trim().slice(0, 240);
+  return { accion: "escalar", cuenta: true, conRespuestaDelDueno: true, causa, motivo: `Falló aun siguiendo tu respuesta: ${causa}` };
+}
+
+/**
+ * Regla pura de bucle.mjs: el agente pidió algo (NECESITO o pregunta de la nube) y el dueño ya había respondido y no se había
+ * probado. Si pide LO MISMO, la tarjeta se para en ERROR (sin aviso «necesita»); si es otra cosa, sigue el camino de hoy.
+ * -> { repite: true, motivo } | { repite: false }
+ */
+export function volvioAPreguntarLoRespondido(tarjeta, pedido) {
+  const respuesta = respuestaDeLaTarjeta(tarjeta);
+  if (!respuesta?.pregunta || !respuestaSinUsar(tarjeta)) return { repite: false };
+  const detalle = typeof pedido === "string" ? pedido : pedido?.detalle;
+  if (!esLaMismaPregunta(respuesta.pregunta, detalle)) return { repite: false };
+  const corto = String(detalle).replace(/\s+/g, " ").trim().slice(0, 240);
+  return { repite: true, motivo: `Volvió a preguntar lo que ya respondiste: ${corto}` };
+}

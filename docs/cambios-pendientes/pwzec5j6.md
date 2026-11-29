@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `respuesta-del-dueno`: la respuesta del dueño a una pregunta del Coordinador da UN solo intento más. Si ese intento falla, o el agente vuelve a preguntar lo mismo que ya se respondió, la tarjeta se para en ERROR con el aviso de parada (sin otra reparación ni el aviso «necesita») y el recogedor de errores no la reintenta sola: solo Reintentar del dueño. Una pregunta distinta sigue como antes, con su aviso «necesita».

@@ -3,7 +3,9 @@
 //   node trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
-import { bloqueDeLaRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
+import { decidir, diagnosticar } from "../lib/diagnostico.mjs";
+import { decidirRecogida } from "../lib/recoger-errores.mjs";
+import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestaSinUsar, volvioAPreguntarLoRespondido } from "../lib/respuesta-del-dueno.mjs";
 
 let pruebas = 0;
 async function prueba(nombre, fn) {
@@ -77,6 +79,76 @@ await prueba("(e) promptDelPlan y promptDeConstruir traen el bloque justo despu�
     assert.ok(!armar(sinCampo).includes(TITULO), "sin respuesta no hay bloque");
     assert.equal(armar(conNull), armar(sinCampo), "sin respuesta el texto es idéntico");
   }
+});
+
+// ---- Parte 3 (29-nov-2026): un solo intento más con la respuesta del dueño ----
+// `decidir` es el decidirConTope de este repo: aplica el tope real (TOPE_DE_INTENTOS_REALES) con la config por defecto.
+const fallaDeCodigo = () => diagnosticar({ error: "error TS2322: Type 'string' is not assignable to type 'number'.", etapa: "construir", tarjeta: {} });
+const conRespuesta = { ...tarjetaBase, respuestaDelDueno: respuesta };
+const conRespuestaUsada = { ...conRespuesta, resultado: { error: { motivo: "x", cuando: "2026-11-29T11:00:00.000Z" } } };
+
+await prueba("(f) con respuesta sin usar y una falla de código: escalar, sin agotado", () => {
+  const diagnostico = fallaDeCodigo();
+  const sin = decidir({ diagnostico, tarjeta: tarjetaBase, etapa: "construir" });
+  assert.equal(sin.accion, "reparar", "sin respuesta sigue reparando");
+  const con = decidir({ diagnostico, tarjeta: conRespuesta, etapa: "construir" });
+  assert.equal(con.accion, "escalar");
+  assert.equal(con.agotado, undefined, "sin agotado: sale el aviso de parada");
+  assert.ok(con.motivo.startsWith("Falló aun siguiendo tu respuesta: "), con.motivo);
+  // También partir y otra estrategia.
+  const partir = decisionConRespuesta({ accion: "partir", cuenta: false, motivo: "es muy grande" }, conRespuesta);
+  assert.equal(partir.accion, "escalar");
+  const estrategia = decisionConRespuesta({ accion: "reparar", cuenta: true, estrategia: "opus", causa: "otra causa", motivo: "m" }, conRespuesta);
+  assert.equal(estrategia.accion, "escalar");
+  assert.equal(estrategia.motivo, "Falló aun siguiendo tu respuesta: otra causa");
+});
+
+await prueba("(g) sin respuesta (o ya usada) la decisión es idéntica a la de hoy", () => {
+  const diagnostico = fallaDeCodigo();
+  const base = decidir({ diagnostico, tarjeta: tarjetaBase, etapa: "construir" });
+  assert.deepEqual(decidir({ diagnostico, tarjeta: { ...tarjetaBase, respuestaDelDueno: null }, etapa: "construir" }), base);
+  assert.deepEqual(decidir({ diagnostico, tarjeta: conRespuestaUsada, etapa: "construir" }).accion, base.accion, "ya usada: como hoy");
+  const decision = { accion: "reparar", cuenta: true, motivo: "m" };
+  assert.equal(decisionConRespuesta(decision, tarjetaBase), decision);
+  assert.equal(decisionConRespuesta(null, conRespuesta), null);
+});
+
+await prueba("(h) límite de Claude, Coordinador cortado, PC cargado y choque con main siguen en esperar", () => {
+  for (const categoria of ["limite_claude", "coordinador_cortado", "pc_sobrecargado", "choca_con_main"]) {
+    const diagnostico = { categoria, causa: categoria, error: categoria };
+    const sin = decidir({ diagnostico, tarjeta: tarjetaBase, etapa: "construir" });
+    const con = decidir({ diagnostico, tarjeta: conRespuesta, etapa: "construir" });
+    assert.equal(sin.accion, "esperar", `${categoria} sin respuesta`);
+    assert.deepEqual(con, sin, `${categoria} con respuesta`);
+  }
+});
+
+await prueba("(i) decidirRecogida: con la respuesta ya usada devuelve saltar; sin respuesta o sin usar, como hoy", () => {
+  const enError = { ...conRespuestaUsada, titulo: "T", plan: "Plan", recogidas: 0, motivo: "Se acabó el límite de uso de Claude", ultimoError: "", ultimosIntentos: [] };
+  const salto = decidirRecogida(enError);
+  assert.equal(salto.accion, "saltar");
+  assert.equal(salto.motivo, "ya falló siguiendo tu respuesta: solo Reintentar del dueño");
+  const sinRespuesta = decidirRecogida({ ...enError, respuestaDelDueno: null, resultado: undefined });
+  assert.notEqual(sinRespuesta.accion, "saltar", "sin respuesta no se salta por este motivo");
+  const sinUsar = decidirRecogida({ ...enError, resultado: { error: { cuando: "2026-11-29T09:00:00.000Z" } } });
+  assert.notEqual(sinUsar.motivo, salto.motivo, "error anterior a la respuesta: no es este salto");
+});
+
+await prueba("(j) la misma pregunta se para sin aviso «necesita»; una distinta sigue como hoy", () => {
+  const igual = volvioAPreguntarLoRespondido(conRespuesta, { tipo: "decisión", detalle: "¿QUE precio uso?" });
+  assert.equal(igual.repite, true);
+  assert.equal(igual.motivo, "Volvió a preguntar lo que ya respondiste: ¿QUE precio uso?");
+  assert.equal(volvioAPreguntarLoRespondido(conRespuesta, "¿Qué precio uso?").repite, true, "también con texto suelto (pregunta de la nube)");
+  assert.equal(volvioAPreguntarLoRespondido(conRespuesta, { detalle: "¿Qué color uso?" }).repite, false, "pregunta distinta");
+  assert.equal(volvioAPreguntarLoRespondido(tarjetaBase, { detalle: "¿Qué precio uso?" }).repite, false, "sin respuesta");
+  assert.equal(volvioAPreguntarLoRespondido(conRespuestaUsada, { detalle: "¿Qué precio uso?" }).repite, false, "respuesta ya usada");
+  assert.equal(volvioAPreguntarLoRespondido({ ...tarjetaBase, respuestaDelDueno: { texto: "Sí", cuando: respuesta.cuando } }, { detalle: "x" }).repite, false, "respuesta sin pregunta guardada");
+  // El motivo viaja por la decisión normal: escala (aviso de parada), nunca repara con la respuesta sin usar.
+  const diagnostico = diagnosticar({ error: igual.motivo, etapa: "construir", tarjeta: conRespuesta });
+  const decision = decidir({ diagnostico, tarjeta: conRespuesta, etapa: "construir" });
+  assert.equal(decision.accion, "escalar");
+  assert.equal(decision.agotado, undefined);
+  assert.ok(decision.motivo.includes("Volvió a preguntar lo que ya respondiste"));
 });
 
 console.log(`${pruebas} pruebas OK`);

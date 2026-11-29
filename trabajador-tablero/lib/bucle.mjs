@@ -30,6 +30,7 @@ import { agenteDelRepo, anotarLeccion, leccionDe, tresLineasDe } from "./agentes
 import { crearAjusteDeCupos, motivoDelSemaforo, semaforoDeLaCarga } from "./ajuste-de-cupos.mjs";
 import { anotarIncidente } from "./bitacora.mjs";
 import { repoCorrecto } from "./repo-correcto.mjs";
+import { volvioAPreguntarLoRespondido } from "./respuesta-del-dueno.mjs";
 import { candidatasQueChocan, huellaDeTarjeta, motivoDeChoque } from "./choques.mjs";
 import { crearColaPesada } from "./cola.mjs";
 import { debePartirAntes, ordenarCandidatas, partesSinAlcanceNuevo } from "./reparto.mjs";
@@ -279,6 +280,13 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       const porRepo = await cambiarDeRepoPorElPlan({ crm, config, registro }, tarjeta, { ...salida.otroRepo, origen: "plan", etapa: hacer });
       if (porRepo) return porRepo;
     }
+    // 29-nov-2026: el dueño ya respondió y el agente vuelve a pedir LO MISMO (NECESITO al planear o al construir, o la pregunta de la
+    // nube en modo orquestador): no se manda el aviso «necesita»; la tarjeta se para en ERROR con el motivo (aviso de parada).
+    // Una pregunta distinta sigue el camino de siempre, con su aviso «necesita».
+    if ((hacer === "planear" || hacer === "construir") && salida.necesita) {
+      const repite = volvioAPreguntarLoRespondido(tarjeta, salida.necesita);
+      if (repite.repite) throw new ErrorDeEtapa(repite.motivo, { categoria: "otra" });
+    }
     // Repetida dudosa (29-nov-2026): con aviso, el plan empieza con esa línea; con pregunta, queda en "Plan listo" esperando el sí
     // con el aviso "necesita" de siempre (UN aviso). Si la sesión ya pidió algo con NECESITO, ese plan manda y no se toca.
     if (hacer === "planear" && avisoDeRepetida && typeof salida.plan === "string" && !salida.necesita) {
@@ -339,7 +347,9 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     // estado = SUBIENDO: se construyó y sube sola; el que llama la toma enseguida, sin esperar el minuto.
     return { ok: true, estado: respuesta?.estado ?? null };
   } catch (error) {
-    const motivo = error instanceof Error ? error.message : String(error);
+    // 29-nov-2026: la sesión de la nube volvió a preguntar lo que el dueño ya respondió: el motivo lo dice (sin aviso «necesita»; escala).
+    const repiteLaPregunta = error?.pregunta ? volvioAPreguntarLoRespondido(tarjeta, error.pregunta) : { repite: false };
+    const motivo = repiteLaPregunta.repite ? repiteLaPregunta.motivo : error instanceof Error ? error.message : String(error);
     if (vencida) {
       registro.error(`"${tarjeta.titulo}" venció en el CRM: ${motivo}`);
       return { ok: false, motivo, vencida: true };
