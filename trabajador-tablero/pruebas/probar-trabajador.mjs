@@ -1415,7 +1415,7 @@ await prueba("30-oct: dos fallas seguidas con la MISMA causa en planear terminan
   assert.equal(resumen.split("\n").length, 3);
   // 29-nov-2026: con la misma causa, las 3 líneas fijas (error real, dónde falló, qué faltó y qué propongo).
   const [error, donde, falta] = resumen.split("\n");
-  assert.match(error, /^Error real: /);
+  assert.match(error, /^Falló .*\): ¿la reintento con otro plan, la parto o la cierro\?$/);
   assert.match(donde, /^Dónde falló: /);
   assert.match(falta, /^Qué faltó y qué propongo: .*misma causa que el intento anterior, nada distinto que probar/);
   // Una espera en medio (límite de Claude) no cuenta como intento anterior: se compara con la reparación.
@@ -4254,7 +4254,7 @@ process.exit(real.status ?? 1);
     const lineas = error.motivo.split("\n");
     assert.equal(lineas.length, 3, error.motivo);
     // 29-nov-2026: con el tope de intentos reales, las 3 líneas fijas (error real, dónde falló, qué faltó y qué propongo).
-    assert.match(lineas[0], /^Error real: El cambio tiene un error en el programa/);
+    assert.match(lineas[0], /^Falló 2 veces \(El cambio tiene un error en el programa.*\?$/);
     assert.match(lineas[1], /^Dónde falló: /);
     assert.match(lineas[2], /^Qué faltó y qué propongo: .*tope de 2 intentos/);
     assert.equal(llamadas.some((l) => l.accion === "causa-externa" && l.id === id), false, "con el tope ya no se pide otro arreglo");

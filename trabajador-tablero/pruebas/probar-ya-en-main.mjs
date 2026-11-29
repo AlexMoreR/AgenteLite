@@ -226,16 +226,23 @@ try {
     assert.equal(caso.clase, "ya_en_main");
   });
 
-  await prueba("regla 4 en vivo: «no cambió nada» sin nada en main ni en otro repo -> plan_nuevo con la lección del intento anterior (nunca el mismo reintento)", async () => {
+  await prueba("regla 4 en vivo: «no cambió nada» sin nada en main ni en otro repo -> arreglo del mismo plan; solo con plan malo, plan_nuevo con la lección del intento anterior", async () => {
     const config = configDe(fs.mkdtempSync(path.join(T, "trabajo-e-")));
     const registro = registroFalso();
     const previo = { etapa: "construir", categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo: no había nada que cambiar", accion: "reparar" };
     const tarjeta = tarjetaCon("cmyjn7ul5gd333333333333", "## 5. Archivos\n- src/lo-que-pide.ts", { titulo: "Cosa distinta sin parecido", ultimosIntentos: [previo] });
     const { crm, llamadas, que } = crmFalso();
+    // 29-nov-2026: sin plan malo el segundo intento repara el mismo trabajo (arreglo), sin lección ni volver a planear.
     const error = new ErrorDeEtapa("Claude no cambió ningún archivo.", { categoria: "no_cambio_nada" });
     await manejarFalla({ crm, config, registro, contexto: { config, registro }, bitacora: [] }, tarjeta, "construir", error);
     assert.deepEqual(que(), ["reparar"]);
-    const [, , datos] = llamadas[0];
+    assert.equal(llamadas[0][2].estrategia, "arreglo");
+    // Con el plan malo (falta una decisión del dueño) sí vuelve a planear, con la lección del intento anterior.
+    const otra = crmFalso();
+    const malo = new ErrorDeEtapa("Claude no cambió ningún archivo.\nNO_CAMBIE: falta una decisión del dueño", { categoria: "no_cambio_nada" });
+    await manejarFalla({ crm: otra.crm, config, registro, contexto: { config, registro }, bitacora: [] }, tarjeta, "construir", malo);
+    assert.deepEqual(otra.que(), ["reparar"]);
+    const [, , datos] = otra.llamadas[0];
     assert.equal(datos.estrategia, "plan_nuevo");
     assert.match(datos.causa, /Lección: el intento anterior/);
     assert.match(datos.causa, /\[estrategia: plan_nuevo\]$/);
