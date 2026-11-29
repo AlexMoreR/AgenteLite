@@ -550,6 +550,7 @@ export type AccionDelTrabajador =
   | "cambiar-repo"
   | "repo"
   | "reparar"
+  | "responder"
   | "partir"
   | "depender"
   | "recoger"
@@ -570,6 +571,7 @@ export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "cambiar-repo",
   "repo",
   "reparar",
+  "responder",
   "partir",
   "depender",
   "recoger",
@@ -612,6 +614,10 @@ export const TRANSICIONES_DEL_TRABAJADOR: Record<
   // (PLANEANDO -> APROBADO, EN_CURSO -> PLAN_APROBADO, SUBIENDO -> PLAN_APROBADO: una subida que falló antes
   // del push se arregla reconstruyendo) y cuenta una reparación (tope TOPE_DE_REPARACIONES). a = null: depende de dónde estaba.
   reparar: { desde: ["PLANEANDO", "EN_CURSO", "SUBIENDO"], a: null },
+  // Responder (28-nov-2026): la tarjeta está parada esperando al dueño (ERROR, o PLAN_LISTO / POR_REVISAR con una pregunta del agente).
+  // El Coordinador guarda su respuesta y la devuelve a la fila donde se paró (estadoTrasResponder), sin pasar por POR_APROBAR.
+  // a = null: depende de dónde estaba. Que de verdad haya una pregunta lo comprueba esperaRespuestaDelDueno (409 si no).
+  responder: { desde: ["ERROR", "PLAN_LISTO", "POR_REVISAR"], a: null },
   // Partir: una tarjeta muy grande se divide en 2 a 4 partes en orden. Desde EN_CURSO (ya hay plan: las hijas
   // quedan PLAN_APROBADO con su parte como plan) y, desde el 26-oct-2026, también desde PLANEANDO: se mide el
   // tamaño ANTES de planear y las hijas quedan APROBADO ("por planear"), sin plan copiado.

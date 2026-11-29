@@ -104,6 +104,11 @@ import {
   type CategoriaDeIntento,
   type EtapaDelTrabajador,
   type PedidoDeTomar,
+  esperaRespuestaDelDueno,
+  estadoTrasResponder,
+  preguntaDeLaTarjeta,
+  reparacionesTrasResponder,
+  respuestaDelDuenoDeEntrada,
   ALCANCE_SISTEMAS,
   viaConHerencia,
 } from "./reglas-trabajador";
@@ -153,6 +158,7 @@ import {
   SQL_TOMAR_UNA_EN_AREA,
   SQL_TRABAJANDO,
 } from "./sql-trabajador";
+import { cerrarAlertasDeTarjeta } from "@/features/alertas/servicios/alertas";
 import { QUIEN_TRABAJADOR, linkDeLaTarjeta } from "./tableros";
 import { cerrarLaMadreDeLaParte, cerrarLaMadreSiToca as cerrarMadrePartida } from "./madre-partida";
 import { dondeTableroVivo } from "./tableros-archivados";
@@ -1237,6 +1243,7 @@ export async function accionDelTrabajador(
     });
   }
 
+  if (accion === "responder") return responderTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);
@@ -2143,6 +2150,51 @@ async function recogerTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrab
     await tocarTableros(tx, [actual.tableroId], ahora);
     return { ok: true, estado: vuelve, recogidas: recogida.veces, link: linkDeLaTarjeta(actual.id) };
   });
+}
+
+/* ─────────────────────────────── responder las preguntas del Coordinador (28-nov-2026, parte 2 de 2) ── */
+
+/**
+ * POST /:id/responder { texto, quien? }: el dueño contestó lo que dejó parada a la tarjeta (ERROR, o una pregunta del agente en
+ * PLAN_LISTO / POR_REVISAR). Se guarda en resultado.respuestaDelDueno y la tarjeta vuelve a la fila donde se paró, sin pedir
+ * aprobación otra vez (nunca pasa por POR_APROBAR ni crea aprobaciones) y con una reparación más disponible.
+ */
+async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  const estadoAntes = actual.estado;
+  const actualizadoEn = actual.actualizadoEn;
+  const respuesta = respuestaDelDuenoDeEntrada(cuerpo);
+  if (typeof respuesta === "string") throw new ErrorDelTrabajador(respuesta, 400);
+  const previo = resultadoComoObjeto(actual.resultado);
+  const base = { estado: estadoAntes, plan: actual.plan, resultado: previo };
+  if (!esperaRespuestaDelDueno(base)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
+  const vuelve = estadoTrasResponder(base);
+  const reparaciones = reparacionesTrasResponder(actual.reparaciones);
+  const sinError = { ...previo };
+  delete sinError.error;
+  const resultado = {
+    ...sinError,
+    respuestaDelDueno: {
+      texto: respuesta.texto,
+      quien: respuesta.quien,
+      cuando: ahora.toISOString(),
+      pregunta: preguntaDeLaTarjeta(base),
+      estadoAntes,
+    },
+  };
+  const corto = respuesta.texto.replace(/\s+/g, " ").slice(0, 200);
+  const salida = await prisma.$transaction(async (tx) => {
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: { id: actual.id, estado: estadoAntes, actualizadoEn, borradoEn: null },
+      data: { estado: vuelve, trabajoVenceEn: null, reparaciones, resultado: resultado as Prisma.InputJsonValue },
+    });
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    await anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: vuelve, reparaciones, link: linkDeLaTarjeta(actual.id) };
+  });
+  // Ya hay respuesta: las alertas de esta tarjeta se cierran, igual que al editar el detalle en tableros.ts.
+  await cerrarAlertasDeTarjeta(contexto.workspaceId, actual.id, "RESPUESTA");
+  return salida;
 }
 
 /* ───────────────────────────────────────────── tarjetas repetidas (27-nov-2026, parte 1 de 3: solo el CRM) ── */

@@ -94,29 +94,39 @@ await prueba("reparacionesTrasResponder: sube a 3 y nunca baja", () => {
   assert.equal(reglas.reparacionesTrasResponder(5), 5);
 });
 
-await prueba("las acciones y transiciones del trabajador siguen igual (no hay acción responder todavía)", () => {
-  assert.ok(!reglas.ACCIONES_DEL_TRABAJADOR.includes("responder"));
-  assert.ok(!("responder" in reglas.TRANSICIONES_DEL_TRABAJADOR));
+await prueba("puedeElTrabajador(responder): null en ERROR, PLAN_LISTO y POR_REVISAR; un texto en los demás", () => {
+  assert.ok(reglas.ACCIONES_DEL_TRABAJADOR.includes("responder"));
+  assert.equal(reglas.TRANSICIONES_DEL_TRABAJADOR.responder.a, null);
+  for (const estado of ["ERROR", "PLAN_LISTO", "POR_REVISAR"]) assert.equal(reglas.puedeElTrabajador("responder", estado), null, estado);
+  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO", "APROBADO", "PLAN_APROBADO", "POR_APROBAR", "HECHO", "FALLIDO"]) {
+    assert.equal(typeof reglas.puedeElTrabajador("responder", estado), "string", estado);
+  }
 });
 
 /* ------------------------------------------------------------------ el servicio, con un prisma falso */
 
 const AHORA = new Date("2026-11-28T15:00:00Z");
 let filaActual = null;
+const historial = [];
+const aprobaciones = [];
+const alertasCerradas = [];
+let escrituras = 0;
 const falso = {
   tarjetaTablero: {
     findFirst: async () => filaActual,
     findMany: async () => [],
     update: async ({ data }) => Object.assign(filaActual, data),
     updateMany: async ({ data }) => {
+      escrituras += 1;
       Object.assign(filaActual, data);
       return { count: 1 };
     },
   },
-  historialTarjeta: { create: async () => undefined, findFirst: async () => null, findMany: async () => [] },
+  historialTarjeta: { create: async ({ data }) => void historial.push(data), findFirst: async () => null, findMany: async () => [] },
   intentoTarjeta: { findMany: async () => [], count: async () => 0, create: async () => undefined },
   conexionTarjeta: { findMany: async () => [], create: async () => undefined },
   tableroInteligente: { update: async () => undefined, updateMany: async () => ({ count: 1 }) },
+  aprobacionTarjeta: { create: async (a) => void aprobaciones.push(a) },
   appSetting: { findUnique: async () => null },
   $queryRawUnsafe: async () => [],
   $transaction: async (fn) => fn(falso),
@@ -125,6 +135,7 @@ const DbNull = Symbol("DbNull");
 const servicio = cargar("src/features/tableros-inteligentes/services/trabajador.ts", {
   "@/lib/prisma": { prisma: falso },
   "@prisma/client": { Prisma: { DbNull } },
+  "@/features/alertas/servicios/alertas": { cerrarAlertasDeTarjeta: async (...args) => void alertasCerradas.push(args) },
   "./tableros": { QUIEN_TRABAJADOR: "trabajador:", linkDeLaTarjeta: (id) => `https://crm.test/tablero/${id}` },
 });
 const contexto = { claveId: "k1", workspaceId: "ws1", nombre: "Coordinador" };
@@ -163,6 +174,101 @@ await prueba("servicio: la acción resultado sin respuesta del dueño no inventa
   tarjeta("EN_CURSO", null);
   await servicio.accionDelTrabajador(contexto, "t1", "resultado", { resumen: "Se construyó.", pruebas: "ok", paso: true, rama: "tablero/x", commit: "abc1234" }, AHORA);
   assert.ok(!("respuestaDelDueno" in filaActual.resultado));
+});
+
+/* ---- responder */
+
+const json = (v) => JSON.parse(JSON.stringify(v));
+async function responder(estado, resultado, cuerpo, plan) {
+  tarjeta(estado, resultado);
+  if (plan !== undefined) filaActual.plan = plan;
+  historial.length = 0;
+  alertasCerradas.length = 0;
+  escrituras = 0;
+  return servicio.accionDelTrabajador(contexto, "t1", "responder", cuerpo, AHORA);
+}
+async function falla(estado, resultado, cuerpo, codigo, plan) {
+  await assert.rejects(
+    () => responder(estado, resultado, cuerpo, plan),
+    (e) => e.status === codigo || e.estado === codigo || e.codigo === codigo,
+  );
+  assert.equal(escrituras, 0, "no escribió nada");
+  assert.equal(historial.length, 0);
+}
+
+await prueba("servicio responder: ERROR que pasó en EN_CURSO vuelve a PLAN_APROBADO, con reparaciones 3 y sin error", async () => {
+  const salida = await responder("ERROR", { error: { motivo: "no sé qué opción", en: "EN_CURSO" }, resumen: "x" }, { texto: "Usa la opción A", quien: "Alex" });
+  assert.equal(salida.estado, "PLAN_APROBADO");
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+  assert.equal(filaActual.trabajoVenceEn, null);
+  assert.equal(filaActual.reparaciones, 3);
+  assert.equal(filaActual.intentos, 1);
+  const r = json(filaActual.resultado);
+  assert.ok(!("error" in r));
+  assert.equal(r.resumen, "x");
+  assert.equal(r.respuestaDelDueno.texto, "Usa la opción A");
+  assert.equal(r.respuestaDelDueno.quien, "Alex");
+  assert.equal(r.respuestaDelDueno.cuando, AHORA.toISOString());
+  assert.equal(r.respuestaDelDueno.pregunta, "no sé qué opción");
+  assert.equal(r.respuestaDelDueno.estadoAntes, "ERROR");
+});
+
+await prueba("servicio responder: ERROR que pasó en PLANEANDO vuelve a APROBADO", async () => {
+  const salida = await responder("ERROR", { error: { motivo: "falta decidir", en: "PLANEANDO" } }, { texto: "Sí" });
+  assert.equal(salida.estado, "APROBADO");
+  assert.equal(filaActual.estado, "APROBADO");
+  assert.equal(json(filaActual.resultado).respuestaDelDueno.quien, "dueño");
+});
+
+await prueba("servicio responder: PLAN_LISTO con «APROBAR PLAN: ESPERA TU SÍ — el agente necesita» vuelve a APROBADO", async () => {
+  await responder("PLAN_LISTO", null, { texto: "Usa azul" }, PLAN_PREGUNTA);
+  assert.equal(filaActual.estado, "APROBADO");
+  assert.equal(filaActual.reparaciones, 3);
+});
+
+await prueba("servicio responder: POR_REVISAR con «El agente necesita…» vuelve a PLAN_APROBADO", async () => {
+  await responder("POR_REVISAR", { resumen: RESUMEN_NECESITA }, { texto: "El token es X" });
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+  assert.equal(json(filaActual.resultado).resumen, RESUMEN_NECESITA);
+});
+
+await prueba("servicio responder: nunca queda POR_APROBAR", async () => {
+  for (const [estado, resultado, plan] of [
+    ["ERROR", { error: { motivo: "x", en: "SUBIENDO" } }],
+    ["ERROR", { error: { motivo: "x", en: "PLANEANDO" } }],
+    ["PLAN_LISTO", null, PLAN_PREGUNTA],
+    ["POR_REVISAR", { resumen: RESUMEN_SESION }],
+  ]) {
+    await responder(estado, resultado, { texto: "ok" }, plan);
+    assert.notEqual(filaActual.estado, "POR_APROBAR");
+  }
+});
+
+await prueba("servicio responder: 409 sin escribir en PLANEANDO, EN_CURSO y SUBIENDO", async () => {
+  for (const estado of ["PLANEANDO", "EN_CURSO", "SUBIENDO"]) await falla(estado, { error: { motivo: "x", en: estado } }, { texto: "Sí" }, 409);
+});
+
+await prueba("servicio responder: 409 sin escribir en PLAN_LISTO y POR_REVISAR sin pregunta", async () => {
+  await falla("PLAN_LISTO", null, { texto: "Sí" }, 409);
+  await falla("POR_REVISAR", { resumen: "Se construyó bien." }, { texto: "Sí" }, 409);
+});
+
+await prueba("servicio responder: texto vacío o sin texto da 400 sin escribir", async () => {
+  await falla("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, { texto: "  " }, 400);
+  await falla("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, {}, 400);
+});
+
+await prueba("servicio responder: historial TRABAJADOR con la nota, sin aprobaciones ni acción «aprobar», y se cierran las alertas con RESPUESTA", async () => {
+  aprobaciones.length = 0;
+  await responder("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, { texto: "Usa la opción A" });
+  assert.equal(historial.length, 1);
+  assert.equal(historial[0].origen, "TRABAJADOR");
+  assert.equal(historial[0].antes.estado, "ERROR");
+  assert.equal(historial[0].despues.estado, "PLAN_APROBADO");
+  assert.equal(historial[0].despues.nota, "respuesta del dueño: Usa la opción A");
+  assert.ok(historial.every((h) => h.accion !== "aprobar"));
+  assert.equal(aprobaciones.length, 0);
+  assert.deepEqual(alertasCerradas, [["ws1", "t1", "RESPUESTA"]]);
 });
 
 console.log(`\n${pruebas} pruebas ok`);
