@@ -235,6 +235,31 @@ if (argumentos.includes("--cloud")) {
   await new Promise(() => {});
 }
 
+// T-587: con `--output-format json` (sin --cloud) la CLI real contesta un objeto { type: "result", result, usage, … }. Se junta lo que
+// escribe el resto del guion y, si sale con código 0, se entrega envuelto; con otro código sale tal cual (el límite de uso, etc.).
+if (argumentos.includes("--output-format") && argumentos[argumentos.indexOf("--output-format") + 1] === "json") {
+  const pedazos = [];
+  const modeloPedido = argumentos[argumentos.indexOf("--model") + 1] ?? "sonnet";
+  console.log = (...partes) => pedazos.push(partes.join(" "));
+  process.on("exit", (codigo) => {
+    const texto = pedazos.join("\n");
+    if (codigo !== 0) return fs.writeSync(1, `${texto}\n`);
+    fs.writeSync(
+      1,
+      `${JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: texto,
+        duration_ms: 1500,
+        total_cost_usd: 0.0123,
+        usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 800, cache_creation_input_tokens: 300 },
+        modelUsage: { [modeloPedido]: { inputTokens: 120, outputTokens: 45 } },
+      })}\n`,
+    );
+  });
+}
+
 // Resolver el choque con main (31-oct-2026, resolver-choque.mjs): "Eres el RESOLVEDOR DE CHOQUES…" con los archivos en conflicto.
 //   [choque-simple]  borra las marcas conservando las dos versiones y contesta CHOQUE_SIMPLE: OK.
 //   [choque-logica]  no toca nada y contesta CHOQUE_DE_LOGICA: <motivo>.

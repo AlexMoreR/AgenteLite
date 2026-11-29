@@ -1001,7 +1001,7 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
   let diagnostico = diagnosticar({ error, etapa: hacer, textoLog, tarjeta, recursos: recursosDe(contexto, config) });
   if (diagnostico.categoria === "otra" && rutaLog && config.reparar?.diagnosticoConClaude && !error?.reversion && !contexto.senal?.aborted) {
     try {
-      const causa = await diagnosticarConClaude(contexto, { rutaLog, error: diagnostico.error });
+      const causa = await diagnosticarConClaude(contexto, { rutaLog, error: diagnostico.error, tarjeta });
       if (causa) diagnostico = { ...diagnostico, causa };
     } catch (otro) {
       registro.aviso(`no se pudo diagnosticar con Claude (queda la causa por reglas): ${String(otro.message).split("\n")[0]}`);

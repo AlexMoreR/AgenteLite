@@ -14,6 +14,7 @@ import path from "node:path";
 import { crearWorktree, git, pushARamaBase, quitarWorktree } from "./git.mjs";
 import { modeloDelPaso } from "./modelos.mjs";
 import { fechaBogota } from "./motores.mjs";
+import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "./consumo.mjs";
 import { correr, ultimasLineas } from "./procesos.mjs";
 
 export const MANUAL = "docs/que-es-esta-aplicacion.md";
@@ -72,7 +73,7 @@ export function promptDelManual(notas) {
 }
 
 /** Cómo corre Claude de verdad: `claude -p` con Sonnet, solo para leer y editar archivos del worktree. */
-function claudeDeVerdad({ config, entorno }) {
+function claudeDeVerdad({ config, entorno, registro }) {
   return async (prompt, { cwd, timeoutMs }) => {
     const argumentos = [
       "-p",
@@ -81,7 +82,7 @@ function claudeDeVerdad({ config, entorno }) {
       "--permission-mode",
       "acceptEdits",
       "--output-format",
-      "text",
+      "json",
       "--allowedTools",
       "Read",
       "Edit",
@@ -93,8 +94,15 @@ function claudeDeVerdad({ config, entorno }) {
     ];
     const resultado = await correr([...config.comandoClaude, ...argumentos], { cwd, entrada: prompt, timeoutMs, env: entorno });
     if (resultado.vencido) throw new Error(`Claude tardó más de ${Math.round(timeoutMs / 60_000)} min: se cortó.`);
-    if (resultado.codigo !== 0) throw new Error(`Claude falló (código ${resultado.codigo}): ${ultimasLineas(`${resultado.errores}\n${resultado.salida}`, 10)}`);
-    return resultado.salida;
+    const leida = leerSalidaClaude(resultado.salida, { modelo: modeloDeLosArgumentos(argumentos) });
+    const { texto, ...medida } = leida;
+    const anotar = (ok) => anotarCorrida(config.carpetaTrabajo, registroDeCorrida({ tarjetaId: null, paso: "manual", intento: 1, ok, ...medida }), registro);
+    if (resultado.codigo !== 0) {
+      anotar(false);
+      throw new Error(`Claude falló (código ${resultado.codigo}): ${ultimasLineas(`${resultado.errores}\n${resultado.salida}`, 10)}`);
+    }
+    anotar(!leida.esError);
+    return texto;
   };
 }
 
@@ -104,7 +112,7 @@ function claudeDeVerdad({ config, entorno }) {
  *   `correrClaude(prompt, { cwd, timeoutMs })` -> texto: se puede cambiar (las pruebas).
  */
 export function crearManualNocturno({ config, registro, avisar = async () => undefined, entorno = process.env, correrClaude, ahora = () => new Date() }) {
-  const claude = correrClaude ?? claudeDeVerdad({ config, entorno });
+  const claude = correrClaude ?? claudeDeVerdad({ config, entorno, registro });
   const aviso = async (texto) => {
     try {
       await avisar(texto);

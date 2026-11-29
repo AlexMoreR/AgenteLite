@@ -26,6 +26,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import { agenteDelRepo, leccionesParaElPrompt, necesitoDe, repoDelNecesito, textoDeIdentidad } from "./agentes.mjs";
+import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "./consumo.mjs";
 import { anotarIncidente, bloqueDeIncidentes, incidentesParaElPrompt } from "./bitacora.mjs";
 import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, enUnaLinea, esErrorDeSesionClaude, esLimiteDeUso, recortar, sinRuido } from "./diagnostico.mjs";
 import { ensayarMigraciones, migracionesNuevas } from "./ensayo.mjs";
@@ -513,8 +514,19 @@ function motivoDeVerificacion(comando, esPrueba) {
   return "No pasó la verificación";
 }
 
+/** Anota en consumo-pendiente.jsonl lo que gastó una corrida de Claude. Nunca lanza ni rompe la corrida. */
+function anotarConsumo(contexto, consumo, leida, ok) {
+  if (!consumo) return;
+  try {
+    const { texto, ...medida } = leida;
+    anotarCorrida(contexto.config.carpetaTrabajo, registroDeCorrida({ tarjetaId: consumo.tarjetaId, paso: consumo.paso, intento: consumo.intento, ok, ...medida }), contexto.registro);
+  } catch (error) {
+    contexto.registro?.aviso?.(`consumo: no se pudo armar la fila (${String(error?.message ?? error).split("\n")[0]})`);
+  }
+}
+
 /** Correr Claude con el prompt por stdin. Devuelve lo que contestó. */
-async function claude(contexto, argumentos, prompt, { cwd, timeoutMs, que }) {
+async function claude(contexto, argumentos, prompt, { cwd, timeoutMs, que, consumo }) {
   const { config, senal } = contexto;
   const comando = [...config.comandoClaude, ...argumentos];
   // Los subagentes que lance esta sesión usan el modelo de config.modelos.subagentes (Sonnet), no Opus.
@@ -538,17 +550,28 @@ async function claude(contexto, argumentos, prompt, { cwd, timeoutMs, que }) {
     throw new ErrorDeEtapa(`La sesión de Claude está vencida al ${que}:\n${cola}`, { sinSesion: true, motor: "claude" });
   }
   if (resultado.codigo !== 0) {
+    anotarConsumo(contexto, consumo, leerSalidaClaude(resultado.salida, { modelo: modeloDeLosArgumentos(argumentos) }), false);
     throw new ErrorDeEtapa(`Claude falló al ${que} (código ${resultado.codigo}):\n${cola}`, { limiteDeUso: esLimiteDeUso(cola), motor: "claude" });
   }
-  const texto = resultado.salida.trim();
-  if (!texto) throw new ErrorDeEtapa(`Claude no contestó nada al ${que}.`);
+  // Con --output-format json la salida trae el uso real: se saca el texto y la medida; el resto del código sigue recibiendo el texto.
+  const leida = leerSalidaClaude(resultado.salida, { modelo: modeloDeLosArgumentos(argumentos) });
+  const texto = leida.texto.trim();
+  const anotar = (ok) => anotarConsumo(contexto, consumo, leida, ok);
+  if (!texto) {
+    anotar(false);
+    throw new ErrorDeEtapa(`Claude no contestó nada al ${que}.`);
+  }
   // A veces sale con código 0 y solo el aviso (un texto corto, no un plan ni un resumen): la sesión vencida o el límite.
-  if (texto.length < 300 && esErrorDeSesionClaude(texto)) {
+  const crudo = resultado.salida.trim();
+  if ((texto.length < 300 && esErrorDeSesionClaude(texto)) || (crudo.length < 300 && esErrorDeSesionClaude(crudo))) {
+    anotar(false);
     throw new ErrorDeEtapa(`La sesión de Claude está vencida al ${que}: ${texto}`, { sinSesion: true, motor: "claude" });
   }
-  if (texto.length < 300 && esLimiteDeUso(texto)) {
+  if ((texto.length < 300 && esLimiteDeUso(texto)) || (crudo.length < 300 && esLimiteDeUso(crudo))) {
+    anotar(false);
     throw new ErrorDeEtapa(`Claude llegó a su límite de uso al ${que}: ${texto}`, { limiteDeUso: true, motor: "claude" });
   }
+  anotar(!leida.esError);
   return texto;
 }
 
@@ -600,7 +623,7 @@ async function codex(contexto, prompt, { cwd, timeoutMs, que, sandbox }) {
 /** Los argumentos de Claude para cada paso: planear en modo plan; construir y revisar con acceptEdits acotado. */
 function argumentosDeClaude(config, paso, tarjeta, modeloElegido) {
   const modelo = ["--model", modeloElegido ?? modeloDelPaso(config, paso, tarjeta)];
-  if (paso === "planear") return ["-p", ...modelo, "--permission-mode", "plan", "--output-format", "text"];
+  if (paso === "planear") return ["-p", ...modelo, "--permission-mode", "plan", "--output-format", "json"];
   // Construir y revisar NO lanzan subagentes (24-oct-2026: una sesión lanzó 2 en segundo plano y se quedó
   // esperándolos horas): hacen todo ellas, en primer plano. Planear sí puede, porque ahí no se queda esperando.
   const sinSubagentes = (herramientas) => herramientas.filter((herramienta) => !HERRAMIENTAS_DE_SUBAGENTES.includes(herramienta));
@@ -610,7 +633,7 @@ function argumentosDeClaude(config, paso, tarjeta, modeloElegido) {
     "--permission-mode",
     "acceptEdits",
     "--output-format",
-    "text",
+    "json",
     "--allowedTools",
     ...sinSubagentes(config.herramientasPermitidas),
     "--disallowedTools",
@@ -629,7 +652,8 @@ export const HERRAMIENTAS_DE_SUBAGENTES = ["Agent", "Task"];
 export async function correrMotor(contexto, motor, paso, prompt, { cwd, timeoutMs, que, tarjeta, modelo }) {
   contexto.registro?.info?.(`${que}: motor: ${motor}${motor === "claude" ? `, modelo: ${nombreDelModelo(modelo ?? modeloDelPaso(contexto.config, paso, tarjeta))}` : ""}`);
   if (motor === "codex") return codex(contexto, prompt, { cwd, timeoutMs, que, sandbox: paso === "planear" ? "read-only" : "workspace-write" });
-  return claude(contexto, argumentosDeClaude(contexto.config, paso, tarjeta, modelo), prompt, { cwd, timeoutMs, que });
+  const pasoDeConsumo = paso === "planear" ? "plan" : tarjeta?.reparacion ? "reparar" : paso;
+  return claude(contexto, argumentosDeClaude(contexto.config, paso, tarjeta, modelo), prompt, { cwd, timeoutMs, que, consumo: { tarjetaId: tarjeta?.id, paso: pasoDeConsumo, intento: tarjeta?.intentos ?? 1 } });
 }
 
 /** Qué motor hace `paso` ahora (lo decide el planificador con el uso de Claude y las pausas). */
@@ -1196,7 +1220,7 @@ async function revisarEnAizen1(contexto, { tarjeta, repo, rama, carpeta, baseSha
       const prompt = promptDeRevisor(revisor, { tarjeta, repo, rama, diff, vuelta, anterior, evidencia, contexto: contextoDeLaTarjeta(tarjeta) });
       const que = `revisar (${revisor.nombre})`;
       if (revisorMotor === "codex") return codex(contexto, prompt, { cwd: carpeta, timeoutMs: tiempo(), que, sandbox: "read-only" });
-      return claude(contexto, ["-p", "--model", modeloDe(revisor), "--permission-mode", "plan", "--output-format", "text"], prompt, { cwd: carpeta, timeoutMs: tiempo(), que });
+      return claude(contexto, ["-p", "--model", modeloDe(revisor), "--permission-mode", "plan", "--output-format", "json"], prompt, { cwd: carpeta, timeoutMs: tiempo(), que, consumo: { tarjetaId: tarjeta.id, paso: "revisar", intento: tarjeta.intentos ?? 1 } });
     },
     corregir: async (pendientes, vuelta) => {
       try {
@@ -2924,7 +2948,7 @@ async function resolverElChoque(contexto, tarjeta, repo, carpeta, conflicto, { r
     "--permission-mode",
     "acceptEdits",
     "--output-format",
-    "text",
+    "json",
     "--allowedTools",
     ...HERRAMIENTAS_DEL_RESOLVEDOR,
     "--disallowedTools",
@@ -2937,7 +2961,7 @@ async function resolverElChoque(contexto, tarjeta, repo, carpeta, conflicto, { r
     conflicto,
     carpetaMigraciones: repo.carpetaMigraciones,
     opcionesDeRebase: opcionesDeRebase(config, repo),
-    correrClaude: (prompt, { cwd, timeoutMs }) => claude(contexto, argumentos, prompt, { cwd, timeoutMs, que: "resolver el choque con main" }),
+    correrClaude: (prompt, { cwd, timeoutMs }) => claude(contexto, argumentos, prompt, { cwd, timeoutMs, que: "resolver el choque con main", consumo: { tarjetaId: tarjeta.id, paso: "choque", intento: tarjeta.intentos ?? 1 } }),
     verificar: verificarLoJuntado,
     timeoutMs: Math.min(MINUTOS_PARA_RESOLVER * MINUTO, reloj.resta()),
     ...(delEntorno ? { esFallaDelEntorno: delEntorno } : {}),
@@ -3131,8 +3155,8 @@ export async function medirConClaude(contexto, tarjeta) {
     "Es GRANDE si toca muchos archivos (más de unos 15), mezcla una migración con una pantalla o un módulo nuevo, o junta varias cosas independientes. Contesta SOLO con una palabra: grande o chica.",
   ].join("\n\n");
   const modelo = modeloDelPaso(config, "leer");
-  const argumentos = ["-p", "--model", modelo, "--permission-mode", "plan", "--output-format", "text", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
-  const texto = await claude(contexto, argumentos, prompt, { cwd: carpeta, timeoutMs: 2 * MINUTO, que: "medir el tamaño" });
+  const argumentos = ["-p", "--model", modelo, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
+  const texto = await claude(contexto, argumentos, prompt, { cwd: carpeta, timeoutMs: 2 * MINUTO, que: "medir el tamaño", consumo: { tarjetaId: tarjeta.id, paso: "medir", intento: tarjeta.intentos ?? 1 } });
   return tamanoDeLaRespuesta(texto);
 }
 
@@ -3141,7 +3165,7 @@ export async function medirConClaude(contexto, tarjeta) {
  * Read y Grep, sin editar ni correr nada), lee el log del intento y escribe la causa en UNA línea.
  * Devuelve el texto de la causa, o "" si no contestó nada útil. Puede lanzar (el bucle lo ignora).
  */
-export async function diagnosticarConClaude(contexto, { rutaLog, error }) {
+export async function diagnosticarConClaude(contexto, { rutaLog, error, tarjeta }) {
   const { config } = contexto;
   const cwd = path.dirname(rutaLog);
   const prompt = [
@@ -3151,8 +3175,8 @@ export async function diagnosticarConClaude(contexto, { rutaLog, error }) {
     "Escribe la causa de la falla en UNA sola línea, en español sencillo, de máximo 200 caracteres: qué pasó de verdad (no repitas el comando). Contesta SOLO con esa línea.",
   ].join("\n\n");
   const modelo = modeloDelPaso(config, "leer");
-  const argumentos = ["-p", "--model", modelo, "--permission-mode", "plan", "--output-format", "text", "--allowedTools", "Read", "Grep", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch"];
-  const texto = await claude(contexto, argumentos, prompt, { cwd, timeoutMs: (config.reparar?.diagnosticoMinutos ?? 3) * MINUTO, que: "diagnosticar" });
+  const argumentos = ["-p", "--model", modelo, "--permission-mode", "plan", "--output-format", "json", "--allowedTools", "Read", "Grep", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch"];
+  const texto = await claude(contexto, argumentos, prompt, { cwd, timeoutMs: (config.reparar?.diagnosticoMinutos ?? 3) * MINUTO, que: "diagnosticar", consumo: { tarjetaId: tarjeta?.id, paso: "diagnosticar", intento: tarjeta?.intentos ?? 1 } });
   return enUnaLinea(texto.split(/\r?\n/).find((linea) => linea.trim()) ?? "").replace(/^["'`]+|["'`]+$/g, "");
 }
 
