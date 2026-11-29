@@ -3253,7 +3253,7 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
     // commit, o fue antes del piso de 15 min): reversión "falsa", no es falla del código. En la vuelta siguiente se sube el
     // mismo commit (revertQueLoDeshace) y no suma al tope de subidas.
     const causa = antesDeDeshacer?.falsa
-      ? { clase: "falsa", sencilla: FRASES_DE_LA_CAUSA.falsa, lineas: (antesDeDeshacer.lineas ?? []).slice(-8).map((linea) => recortar(linea, 300)) }
+      ? { clase: "falsa", sencilla: FRASES_DE_LA_CAUSA.falsa, lineas: (antesDeDeshacer.lineas ?? []).slice(-8).map((linea) => recortar(linea, 300)), ultimas: [] }
       : await causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia });
     if (causa.clase === "falsa") registro.info(`causa de la subida que se deshizo: falsa — ${causa.sencilla}`);
     const sencilla = `Causa (en sencillo): ${causa.sencilla}`;
@@ -3262,7 +3262,7 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
       vigilancia
         ? `Revertida: ${motivo}\n${sencilla}\nSubió sola, la vigilancia de 30 min vio la falla y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).`
         : `Se subió, no arrancó y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).\n${sencilla}\nDetalle técnico: ${motivo}`,
-      { reversion: { ok: true, commit, revert, clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas }, ...(vigilancia ? { categoria: "otra" } : {}) },
+      { reversion: { ok: true, commit, revert, clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas, ultimas: Array.isArray(causa.ultimas) ? causa.ultimas : [] }, ...(vigilancia ? { categoria: "otra" } : {}) },
     );
   } catch (error) {
     registro.error(`URGENTE: no se pudo deshacer ${commit}: ${error.message}`);
@@ -3295,7 +3295,7 @@ async function causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigila
     contexto.registro?.info?.(`causa de la subida que falló: ${causa.clase} — ${causa.sencilla}`);
     return causa;
   } catch {
-    return { clase: "desconocida", sencilla: FRASES_DE_LA_CAUSA.desconocida, lineas: [] };
+    return { clase: "desconocida", sencilla: FRASES_DE_LA_CAUSA.desconocida, lineas: [], ultimas: [] };
   }
 }
 

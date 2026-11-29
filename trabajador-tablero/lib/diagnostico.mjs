@@ -1072,9 +1072,11 @@ export const FRASES_DE_LA_FALLA_AGOTADA = {
  * El resumen de 3 líneas de una falla repetida agotada (tras 3 intentos distintos): qué se intentó, la causa en palabras
  * sencillas y la decisión que se necesita. Va en /error con `agotado: true`.
  */
-export function resumenDeFallaAgotada({ tarjeta = {}, intentos, diagnostico } = {}) {
+export function resumenDeFallaAgotada({ tarjeta = {}, intentos, diagnostico, decision = null, etapa = "" } = {}) {
   const categoria = diagnostico?.categoria ?? "otra";
   const lista = intentos ?? tarjeta.ultimosIntentos ?? [];
+  // 29-nov-2026: si paró por el tope de intentos o por repetir la misma causa, va el formato fijo de 3 líneas.
+  if (decision?.topeReal || decision?.mismaCausa) return resumenDeTresLineas({ tarjeta, lista, diagnostico, decision, etapa });
   const probadas = estrategiasProbadas(lista, categoria);
   const veces = Math.max(probadas.length, Number(tarjeta.reparaciones) || 0);
   const frase = FRASES_DE_LA_FALLA_AGOTADA[categoria] ?? CAUSA_BASE[categoria] ?? CAUSA_BASE.otra;
@@ -1082,6 +1084,60 @@ export function resumenDeFallaAgotada({ tarjeta = {}, intentos, diagnostico } = 
     enUnaLinea(`Qué se intentó: «${enUnaLinea(tarjeta.titulo ?? "la tarea", 80)}» se reintentó ${veces} ${veces === 1 ? "vez" : "veces"} de formas distintas${probadas.length ? ` (${probadas.join(", ")})` : ""} y volvió a fallar.`, 240),
     enUnaLinea(`Causa: ${frase}`, 240),
     enUnaLinea(`Qué decisión se necesita: ${NECESITA[categoria] ?? NECESITA.otra}`, 240),
+  ].join("\n");
+}
+
+/** Dónde falló, cuando el error no nombra ningún archivo: el comando o paso de cada categoría. */
+const DONDE_POR_CATEGORIA = {
+  no_compila: "el build (compilación)",
+  fallan_pruebas: "las pruebas",
+  lint: "el lint",
+  migracion: "la migración de la base",
+  choca_con_main: "la subida a main (choca con lo nuevo de main)",
+  tiempo_agotado: "un paso que se pasó del tiempo",
+};
+/** Dónde falló y qué registro mirar cuando no hay causa, según la etapa. */
+const DONDE_POR_ETAPA = {
+  planear: "la etapa de planear",
+  construir: "la etapa de construir",
+  subir: "la subida (arranque del despliegue)",
+};
+/** Qué registro hay que mirar cuando el intento no dejó una causa concreta (nunca un texto genérico sin salida). */
+const REGISTRO_A_MIRAR = {
+  subir: "Mirar el log de arranque del despliegue (contenedor de producción)",
+  otra: "Mirar el log del intento en aizen1 (Detalles técnicos de la tarjeta)",
+};
+const SIN_CAUSA = /^\s*$|no se pudo saber la causa|no se reconoci[oó] la causa|no se vio la causa/i;
+
+/** El primer archivo que nombra un error (`ruta/archivo.ext:línea` o `src/x.ts(12,3)`), o "" si no hay ninguno. */
+export function primerArchivoDelError(texto) {
+  const regla = /((?:[\w.@~-]+[\/\\])*[\w.@~-]+\.(?:mjs|cjs|jsx|js|tsx|ts|json|css|prisma|sql|sh|yml|yaml))(:\d+(?::\d+)?|\(\d+,\d+\))?/g;
+  for (const hallado of String(texto ?? "").matchAll(regla)) {
+    // Solo cuenta si trae carpeta o número de línea (así "Next.js 15" no cuenta como archivo) y no es de node_modules.
+    if (/node_modules/.test(hallado[1])) continue;
+    if (!/[\/\\]/.test(hallado[1]) && !hallado[2]) continue;
+    return `${hallado[1]}${hallado[2] ?? ""}`;
+  }
+  return "";
+}
+
+/** La explicación de 3 líneas de una parada por el tope de intentos o por repetir la misma causa (29-nov-2026). */
+function resumenDeTresLineas({ tarjeta = {}, lista = [], diagnostico, decision, etapa = "" }) {
+  const categoria = diagnostico?.categoria ?? "otra";
+  const deSubida = etapa === "subir";
+  const causa = enUnaLinea(diagnostico?.causa ?? "", 220);
+  const registro = deSubida ? REGISTRO_A_MIRAR.subir : REGISTRO_A_MIRAR.otra;
+  const error = SIN_CAUSA.test(causa) || (causa === CAUSA_BASE.otra) ? `${registro}.` : causa.replace(/\.?$/, ".");
+  const archivo = primerArchivoDelError(`${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`);
+  const donde = archivo || DONDE_POR_CATEGORIA[categoria] || DONDE_POR_ETAPA[etapa] || (deSubida ? DONDE_POR_ETAPA.subir : "no quedó claro: mirar los Detalles técnicos");
+  const reparaciones = lista.filter((intento) => intento.accion === "reparar").length || Number(tarjeta.reparaciones) || 0;
+  const probado = reparaciones ? `${reparaciones === 1 ? "1 reparación automática" : `${reparaciones} reparaciones automáticas`}` : "ningún arreglo automático todavía";
+  const porQue = decision?.mismaCausa ? MISMA_CAUSA : `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos`;
+  const necesita = NECESITA[categoria] ?? NECESITA.otra;
+  return [
+    enUnaLinea(`Error real: ${error}`, 280),
+    enUnaLinea(`Dónde falló: ${donde.replace(/\.$/, "")}.`, 280),
+    enUnaLinea(`Qué faltó y qué propongo: ${necesita} Se probó: ${probado}; ${porQue}.`, 290),
   ].join("\n");
 }
 
@@ -1114,9 +1170,11 @@ const NECESITA = {
  * El resumen para el dueño, de MÁXIMO 3 líneas sencillas (qué falló / qué se probó / qué necesita).
  *   { tarjeta, intentos, diagnostico }  `intentos`: los de la tarjeta (más viejo a más nuevo), si se tienen.
  */
-export function resumenDeEscalada({ tarjeta = {}, intentos, diagnostico, decision = null } = {}) {
+export function resumenDeEscalada({ tarjeta = {}, intentos, diagnostico, decision = null, etapa = "" } = {}) {
   const lista = intentos ?? tarjeta.ultimosIntentos ?? [];
   const categoria = diagnostico?.categoria ?? "otra";
+  // 29-nov-2026: por el tope de intentos o por repetir la misma causa, siempre 3 líneas fijas (error real, dónde, qué falta).
+  if (decision?.topeReal || decision?.mismaCausa) return resumenDeTresLineas({ tarjeta, lista, diagnostico, decision, etapa });
   const queFallo = `Qué falló: ${enUnaLinea(diagnostico?.causa || CAUSA_BASE[categoria], 220)}`;
   const reparaciones = lista.filter((intento) => intento.accion === "reparar").length || Number(tarjeta.reparaciones) || 0;
   const partidas = lista.filter((intento) => intento.accion === "partir").length;
@@ -1186,7 +1244,7 @@ export const FRASES_DE_LA_CAUSA = {
   vigilancia: "Después de subir aparecieron fallas nuevas del programa, así que el cambio tiene un error que hay que corregir.",
   pasajera: "Fue una falla pasajera: la red, el servidor o GitHub no respondieron a tiempo. El cambio en sí puede estar bien.",
   vencio: "El servidor tardó demasiado en tomar la versión nueva, sin ningún error del programa: parece una falla pasajera.",
-  desconocida: "No se pudo saber la causa: los registros no muestran por qué falló.",
+  desconocida: "No se vio la causa en lo que se leyó: mirar el log de arranque del despliegue (contenedor de producción).",
   falsa: "El servidor todavía no había terminado de bajar la versión nueva cuando se deshizo: no es una falla del cambio. Se vuelve a subir el mismo cambio.",
 };
 
@@ -1206,12 +1264,15 @@ function lineasQueMuestran(texto, regla) {
  *   motivo      el texto con que falló la subida (el de la etapa)
  *   logs        lo que se leyó del servidor o de GitHub después de deshacer ("" si no se pudo)
  *   vigilancia  true si la deshizo la vigilancia de 30 min (no el despliegue)
- * -> { clase: "codigo" | "arranque" | "pasajera" | "desconocida", sencilla, lineas } (lineas: hasta 8 del texto que lo muestran).
+ * -> { clase: "codigo" | "arranque" | "pasajera" | "desconocida", sencilla, lineas, ultimas } (lineas: hasta 8 del texto que lo
+ * muestran; ultimas: las últimas 30 líneas de `logs`).
  * Orden: arranque, código, pasajera; un error del programa le gana a un 503 (el 503 puede ser porque el programa se cayó).
  */
 export function causaDeLaSubidaFallida({ motivo = "", logs = "", vigilancia = false } = {}) {
   const texto = sinRuido(`${motivo ?? ""}\n${logs ?? ""}`);
-  const con = (clase, frase, regla) => ({ clase, sencilla: FRASES_DE_LA_CAUSA[frase], lineas: lineasQueMuestran(texto, regla) });
+  // 29-nov-2026: `ultimas` = las últimas 30 líneas de lo que se leyó del servidor o de GitHub (van adjuntas al /error).
+  const ultimas = String(logs ?? "").trimEnd().split(/\r?\n/).filter((linea) => linea.trim()).slice(-30).map((linea) => recortar(linea, 300));
+  const con = (clase, frase, regla) => ({ clase, sencilla: FRASES_DE_LA_CAUSA[frase], lineas: lineasQueMuestran(texto, regla), ultimas });
   if (ARRANQUE_VARIABLE.test(texto)) return con("arranque", "variable", ARRANQUE_VARIABLE);
   if (ARRANQUE_MIGRACION.test(texto)) return con("arranque", "migracion", new RegExp(`${ARRANQUE_MIGRACION.source}|${ARRANQUE_ENTRYPOINT.source}`, "i"));
   if (ARRANQUE_ENTRYPOINT.test(texto)) return con("arranque", "entrypoint", ARRANQUE_ENTRYPOINT);

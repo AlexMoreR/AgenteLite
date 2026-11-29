@@ -1413,7 +1413,11 @@ await prueba("30-oct: dos fallas seguidas con la MISMA causa en planear terminan
   // El resumen para el dueño lo dice.
   const resumen = resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: previos, diagnostico: falla, decision: segunda });
   assert.equal(resumen.split("\n").length, 3);
-  assert.match(resumen.split("\n")[1], /misma causa que el intento anterior, nada distinto que probar/);
+  // 29-nov-2026: con la misma causa, las 3 líneas fijas (error real, dónde falló, qué faltó y qué propongo).
+  const [error, donde, falta] = resumen.split("\n");
+  assert.match(error, /^Error real: /);
+  assert.match(donde, /^Dónde falló: /);
+  assert.match(falta, /^Qué faltó y qué propongo: .*misma causa que el intento anterior, nada distinto que probar/);
   // Una espera en medio (límite de Claude) no cuenta como intento anterior: se compara con la reparación.
   const conEspera = [...previos, { accion: "esperar", categoria: "limite_claude", causa: "cupo" }];
   assert.equal(decidir({ diagnostico: falla, tarjeta: { reparaciones: 1, ultimosIntentos: conEspera }, etapa: "planear" }).accion, "escalar");
@@ -4249,9 +4253,10 @@ process.exit(real.status ?? 1);
     assert.equal(error.reversion.ok, true);
     const lineas = error.motivo.split("\n");
     assert.equal(lineas.length, 3, error.motivo);
-    assert.match(lineas[0], /^Qué se intentó: se subió «Editar compra que no sube» 3 veces/);
-    assert.match(lineas[1], /^Causa: El cambio tiene un error en el programa/);
-    assert.match(lineas[2], /^Qué decisión se necesita: /);
+    // 29-nov-2026: con el tope de intentos reales, las 3 líneas fijas (error real, dónde falló, qué faltó y qué propongo).
+    assert.match(lineas[0], /^Error real: El cambio tiene un error en el programa/);
+    assert.match(lineas[1], /^Dónde falló: /);
+    assert.match(lineas[2], /^Qué faltó y qué propongo: .*tope de 2 intentos/);
     assert.equal(llamadas.some((l) => l.accion === "causa-externa" && l.id === id), false, "con el tope ya no se pide otro arreglo");
     assert.deepEqual(avisosNuevos(), [], "sin WhatsApp: queda solo en Alertas");
     sinRestos();
