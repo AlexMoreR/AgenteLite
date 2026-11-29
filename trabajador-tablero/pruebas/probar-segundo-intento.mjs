@@ -30,6 +30,13 @@ prueba("(a) 1 intento real con build, lint u otra -> reparar + arreglo", () => {
   }
 });
 
+prueba("(a) un error normal de TypeScript («does not exist on type») no es plan malo: sigue en arreglo", () => {
+  const diagnostico = { categoria: "no_compila", causa: "Error TS2339 en src/x.ts", error: "src/x.ts(3,5): error TS2339: Property 'foo' does not exist on type 'Bar'." };
+  assert.deepEqual(elPlanEstabaMal({ diagnostico, tarjeta: tarjetaNueva }), { malo: false });
+  const d = decidir({ diagnostico, tarjeta: tarjetaNueva, etapa: "construir" });
+  assert.deepEqual([d.accion, d.estrategia], ["reparar", "arreglo"]);
+});
+
 prueba("(b) un error con archivo inexistente -> plan_nuevo con causa «Plan mal:» en una línea de 200 letras o menos", () => {
   const diagnostico = { categoria: "no_cambio_nada", causa: "Claude terminó sin cambiar ningún archivo", error: "ENOENT: no such file or directory, open 'src/lib/no-esta.ts'" };
   const d = decidir({ diagnostico, tarjeta: tarjetaNueva, etapa: "construir" });

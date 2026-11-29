@@ -862,10 +862,12 @@ export function elPlanEstabaMal({ diagnostico, tarjeta = null } = {}) {
   if (categoria === "repo_equivocado" || /repo equivocado|otro repo(sitorio)?\b/i.test(causa)) {
     return { malo: true, porQue: `el plan es de otro repo (${enUnaLinea(sinMarcaDeEstrategia(causa), 120)})` };
   }
-  // (a) archivo del plan que no existe
-  const archivo = primerArchivoDelError(texto);
-  if (archivo && NO_EXISTE.test(texto)) {
-    return { malo: true, porQue: `el plan nombra ${archivo.replace(/(:\d+(:\d+)?|\(\d+,\d+\))$/, "")}, que no existe en el repo` };
+  // (a) archivo del plan que no existe: la frase y el archivo van en la MISMA línea (así "Property 'x' does not exist on type" de
+  // un error normal de TypeScript no cuenta).
+  for (const linea of texto.split("\n")) {
+    if (/ on type |en el tipo/i.test(linea) || !NO_EXISTE.test(linea)) continue;
+    const archivo = primerArchivoDelError(linea);
+    if (archivo) return { malo: true, porQue: `el plan nombra ${archivo.replace(/(:\d+(:\d+)?|\(\d+,\d+\))$/, "")}, que no existe en el repo` };
   }
   // (c) el NO_CAMBIE dice que falta una decisión del dueño o que algo no existe (solo si Claude no cambió nada)
   if (categoria === "no_cambio_nada" && conMotivoDeNoCambie(causa)) {
