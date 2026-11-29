@@ -278,7 +278,7 @@ try {
     // Las reversiones del 15, 19 y 24 de noviembre.
     for (const commit of ["04411e38", "0879c1f3", "a682f50d", "e617aabf"]) assert.ok(texto.includes(`(commit ${commit})`), commit);
     // Todo el archivo se lee: cada entrada sale en el prompt.
-    const lineas = incidentesParaElPrompt({ raizDelRepo: RAIZ_DEL_REPO, carpetaTrabajo: path.join(T, "no-existe"), repo: "aizencrm" }).split("\n");
+    const lineas = incidentesParaElPrompt({ raizDelRepo: RAIZ_DEL_REPO, carpetaTrabajo: path.join(T, "no-existe"), repo: "aizencrm", cuantas: bloques.length }).split("\n");
     assert.equal(lineas.length, bloques.length);
   });
 

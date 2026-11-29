@@ -433,8 +433,9 @@ await prueba("que_es_esta_aplicacion tiene la regla en la descripción, regla_de
     mcp.includes('tareas_a_features_tablero: await seguro("tareas_a_features_tablero", () => estadoDeTareasAFeatures(workspaceId)),'),
     "la automatización, con no_se_pudo_leer si falla",
   );
-  const nota = leer("docs/cambios-pendientes/asfgbq9d.md");
-  assert.match(nota, /^## Automatizaciones\n- `tareas_a_features_tablero`: /);
+  // La nota de cambios-pendientes se junta en el manual y se borra de noche: se comprueba en el manual.
+  const manual = leer("docs/que-es-esta-aplicacion.md");
+  assert.match(manual, /^- `tareas_a_features_tablero`: /m);
 });
 
 console.log(`\n${pruebas} pruebas: todas bien`);
