@@ -36,6 +36,36 @@ await prueba("respuestaDelDuenoDeEntrada: vacío, solo espacios, sin texto, muy 
   assert.equal(typeof reglas.respuestaDelDuenoDeEntrada({ texto: "ok", quien: "q".repeat(100) }), "object");
 });
 
+await prueba("respuestaDelDuenoDelResultado: respuesta válida devuelve { texto, pregunta, cuando }", () => {
+  const cuando = "2026-11-29T10:00:00.000Z";
+  const r = reglas.respuestaDelDuenoDelResultado({ respuestaDelDueno: { texto: "  Sí, azul ", quien: "Alexander", cuando, pregunta: "¿Azul?", estadoAntes: "PLAN_LISTO" }, otro: 1 });
+  assert.deepEqual({ ...r }, { texto: "Sí, azul", pregunta: "¿Azul?", cuando });
+  assert.deepEqual({ ...reglas.respuestaDelDuenoDelResultado({ respuestaDelDueno: { texto: "ok", cuando, pregunta: null } }) }, { texto: "ok", pregunta: null, cuando });
+});
+
+await prueba("respuestaDelDuenoDelResultado: resultado null o sin respuesta devuelve null", () => {
+  for (const v of [null, undefined, {}, { resumen: "x" }, { respuestaDelDueno: null }, "texto", 5, []]) assert.equal(reglas.respuestaDelDuenoDelResultado(v), null);
+});
+
+await prueba("respuestaDelDuenoDelResultado: basura devuelve null (texto vacío, tipos raros, fecha inválida)", () => {
+  const cuando = "2026-11-29T10:00:00.000Z";
+  const con = (r) => reglas.respuestaDelDuenoDelResultado({ respuestaDelDueno: r });
+  assert.equal(con({ texto: "   ", cuando }), null);
+  assert.equal(con({ texto: 5, cuando }), null);
+  assert.equal(con({ cuando }), null);
+  assert.equal(con("hola"), null);
+  assert.equal(con([1]), null);
+  assert.equal(con({ texto: "ok", cuando: "no es fecha" }), null);
+  assert.equal(con({ texto: "ok", cuando: 123 }), null);
+  assert.equal(con({ texto: "ok" }), null);
+});
+
+await prueba("respuestaDelDuenoDelResultado: texto y pregunta de más de 4000 letras salen recortados", () => {
+  const r = reglas.respuestaDelDuenoDelResultado({ respuestaDelDueno: { texto: "a".repeat(5000), pregunta: "b".repeat(5000), cuando: "2026-11-29T10:00:00.000Z" } });
+  assert.equal(r.texto.length, 4000);
+  assert.equal(r.pregunta.length, 4000);
+});
+
 await prueba("esperaRespuestaDelDueno: ERROR siempre; PLAN_LISTO y POR_REVISAR solo con pregunta", () => {
   const espera = (estado, plan, resultado) => reglas.esperaRespuestaDelDueno({ estado, plan, resultado });
   assert.equal(espera("ERROR", null, null), true);

@@ -112,6 +112,7 @@ import {
   preguntaDeLaTarjeta,
   reparacionesTrasResponder,
   respuestaDelDuenoDeEntrada,
+  respuestaDelDuenoDelResultado,
   ALCANCE_SISTEMAS,
   esRepo,
   puedeResponderPorVoz,
@@ -495,6 +496,8 @@ function paraElTrabajador(fila: FilaParaTrabajar, intentos: DatosDeIntentos, anc
     esParte: intentos.esParte,
     ultimosIntentos: intentos.ultimosIntentos,
     ultimoError: intentos.ultimoError,
+    // Lo que el dueño contestó a la pregunta del Coordinador (null si no hay): él sigue con eso, sin volver a preguntar.
+    respuestaDelDueno: respuestaDelDuenoDelResultado(fila.resultado),
     // En Features el plan con preguntas abiertas igual se construye (como si lo hubiera aprobado el dueño).
     planAprobadoPorElDueno: intentos.planAprobadoPorElDueno || features,
     id: fila.id,
@@ -822,6 +825,7 @@ export async function erroresDelTrabajador(contexto: ContextoTrabajador) {
       lineaParaElDueno: recogida.linea,
       motivo: typeof error.motivo === "string" ? error.motivo : null,
       ultimoError: intentos.ultimoError,
+      respuestaDelDueno: respuestaDelDuenoDelResultado(fila.resultado),
       ultimosIntentos: intentos.ultimosIntentos,
     });
   }

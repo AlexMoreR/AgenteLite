@@ -2480,6 +2480,23 @@ export function respuestaDelDuenoDeEntrada(cuerpo: Record<string, unknown>): { t
   return { texto, quien: quien || "dueño" };
 }
 
+/**
+ * La respuesta del dueño guardada en resultado.respuestaDelDueno (parte 1), lista para que el Coordinador siga con ella.
+ * Devuelve null si no hay resultado, no hay respuesta, el texto queda vacío o `cuando` no es una fecha válida.
+ * Texto y pregunta se recortan a 4000 letras (el mismo tope de la respuesta).
+ */
+export function respuestaDelDuenoDelResultado(resultado: unknown): { texto: string; pregunta: string | null; cuando: string } | null {
+  if (!resultado || typeof resultado !== "object" || Array.isArray(resultado)) return null;
+  const respuesta = (resultado as Record<string, unknown>).respuestaDelDueno;
+  if (!respuesta || typeof respuesta !== "object" || Array.isArray(respuesta)) return null;
+  const datos = respuesta as Record<string, unknown>;
+  const texto = typeof datos.texto === "string" ? datos.texto.trim().slice(0, 4000) : "";
+  if (!texto) return null;
+  if (typeof datos.cuando !== "string" || Number.isNaN(new Date(datos.cuando).getTime())) return null;
+  const pregunta = typeof datos.pregunta === "string" ? datos.pregunta.trim().slice(0, 4000) : "";
+  return { texto, pregunta: pregunta || null, cuando: datos.cuando };
+}
+
 // Los textos con que el Coordinador marca una pregunta al dueño (trabajador-tablero/lib/etapas.mjs).
 const INICIO_PLAN_CON_PREGUNTA = "APROBAR PLAN: ESPERA TU SÍ — el agente necesita";
 const INICIO_RESUMEN_NECESITA = "El agente necesita";
