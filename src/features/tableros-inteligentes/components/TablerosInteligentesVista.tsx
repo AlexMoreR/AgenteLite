@@ -1,6 +1,5 @@
 "use client";
 
-import { preguntaPreviaSinContestar } from "../services/caja-de-responder";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Controls, ReactFlow, applyNodeChanges, type NodeChange, type ReactFlowInstance } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -9,6 +8,7 @@ import { ArrowLeft, Plus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ConexionVista, TableroDelInicio, TableroResumen, TarjetaVista, TipoVista } from "../services/tableros";
+import { preguntaPreviaSinContestar } from "../services/caja-de-responder";
 import { disponerRadial, type Punto } from "../services/disposicion";
 import {
   atenuadaPorGrupos,

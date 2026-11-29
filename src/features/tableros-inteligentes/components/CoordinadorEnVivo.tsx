@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { cambiarPausaPorUsoAction, guardarMetaTrabajandoAction } from "@/app/actions/tableros-inteligentes-actions";
 
 import { useRefrescoDelCoordinador } from "../hooks/useRefrescoDelTablero";
@@ -451,7 +452,7 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
             { nombre: "Tiempo esperando", valor: tiempoEsperando },
           ].map(({ nombre, valor }) => (
             <div key={nombre} className="rounded-xl border bg-card px-2 py-2">
-              <p className="text-xl font-semibold tabular-nums">{valor}</p>
+              <p className={cn("break-words font-semibold tabular-nums", valor.length > 4 ? "text-sm leading-7" : "text-xl")}>{valor}</p>
               <p className="text-xs text-muted-foreground">{nombre}</p>
             </div>
           ))}
