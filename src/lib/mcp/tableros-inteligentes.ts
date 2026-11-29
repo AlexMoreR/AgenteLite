@@ -1267,7 +1267,8 @@ export async function ejecutarHerramientaMcpTableros(
     case "responder_pregunta_de_tarjeta": {
       // Mismo servicio que la acción `responder` del Coordinador (services/trabajador.ts); el permiso lo revisa puedeResponderPorVoz.
       const tablero = await tableroDeLaTarjeta(contexto, args.tarjeta_id);
-      const resultado = await responderPorVoz(contexto, String(args.tarjeta_id ?? ""), args.respuesta);
+      if (!tablero) throw new Error("No existe esa tarjeta en este negocio. Ver ver_tablero para los ids.");
+      const resultado = await responderPorVoz(contexto, String(args.tarjeta_id ?? "").trim(), args.respuesta);
       const codigo = await codigoDeLaTarjeta(contexto, args.tarjeta_id).catch(() => "");
       return {
         ok: true,
