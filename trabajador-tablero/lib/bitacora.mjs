@@ -31,6 +31,8 @@ export const QUE_FALLO = {
   misma_causa: "se cortó: misma causa que el intento anterior",
   // 29-nov-2026 («si ya está en main, HECHO sin construir»): la tarjeta se cerró como ya hecha antes de construir.
   ya_en_main: "ya estaba hecho en main antes de construir",
+  // 29-nov-2026 («preguntar antes de planear»): al agente le faltó una decisión del dueño y asumió algo.
+  decision_faltante: "decisión faltante",
 };
 
 /** Cómo se resolvió: la decisión que se tomó en ese momento. */
@@ -45,6 +47,8 @@ export const COMO_SE_RESOLVIO = {
   cambio_de_repo: "se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento",
   // 27-nov-2026: la causa es de una dependencia o de main: se espera a esa tarjeta, sin reparar ni gastar intento.
   esperar_dependencia: "se espera a la tarjeta de la que depende, sin reparar ni gastar intento",
+  // 29-nov-2026: la decisión es del dueño.
+  pregunta_al_dueno: "se le pregunta al dueño antes de planear",
 };
 
 /** De cuántos intentos se habla en la línea "Qué se intentó" (el tope de reparaciones del CRM). */
@@ -102,6 +106,8 @@ const REGLA_POR_CLASE = {
   misma_causa: "Si la falla repite la causa del intento anterior, no se repara igual: se espera a la dependencia o se corta con el motivo.",
   // 29-nov-2026 («si ya está en main, HECHO sin construir»).
   ya_en_main: "Antes de planear o construir, mirar si main ya trae la migración (aunque tenga otro nombre), los archivos y las funciones del plan; si sí, cerrar como hecha con ese commit.",
+  // 29-nov-2026 («preguntar antes de planear»).
+  decision_faltante: "Si falta una decisión del dueño, se pregunta antes de planear.",
   desconocida: "Leer los registros completos del servidor y anotar la causa cuando se sepa.",
 };
 
@@ -149,10 +155,13 @@ const lineasLimpias = (lineas) =>
  * `porQue` (27-nov-2026): { causa, queCambia, porQueEsDistinto } de una reparación, espera o corte por misma causa. Con él, la
  * línea "- Causa:" es la causa en una frase (categoría: causa) y le siguen "- Qué cambia:" y "- Por qué es distinto:".
  */
-export function armarEntrada({ fecha, tarjeta, repo, queFallo, causa, lineasDelError, comoSeResolvio, clase = "desconocida", commit = null, queSeIntento = null, porQue = null }) {
+export function armarEntrada({ fecha, tarjeta, repo, queFallo, causa, lineasDelError, comoSeResolvio, clase = "desconocida", commit = null, queSeIntento = null, porQue = null, decision = null }) {
   const cuando = linea(fecha || "fecha no registrada", 40);
   const causaOriginal = linea(causa, 600);
-  const causaLimpia = linea(porQue?.causa, 300) || causaOriginal || SIN_CAUSA;
+  const falto = linea(decision?.falto, 200);
+  const asumio = linea(decision?.asumio, 200);
+  const causaDeLaDecision = falto || asumio ? `faltaba ${falto || "no registrado"}; asumió ${asumio || "no registrado"}` : "";
+  const causaLimpia = causaDeLaDecision || linea(porQue?.causa, 300) || causaOriginal || SIN_CAUSA;
   const queCambia = linea(porQue?.queCambia, 300);
   const porQueEsDistinto = linea(porQue?.porQueEsDistinto, 300);
   const conPorQue = Boolean(porQue && (porQue.causa || queCambia || porQueEsDistinto));

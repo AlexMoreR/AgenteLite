@@ -125,6 +125,18 @@ export function crearCrm(config, { fetch: miFetch = globalThis.fetch, timeoutMs 
      * vuelve a APROBADO («Esperando respuesta») sin ERROR ni intento. { pregunta, categoria } -> 409 si ya hizo las 3 rondas, 404 en un CRM viejo.
      */
     preguntar: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/preguntar`, limpio(datos)),
+    /**
+     * Decisión faltante (29-nov-2026): el agente asumió algo que era del dueño. { categoria, falto, asumio }. No cuenta como intento.
+     * Un CRM viejo (404) no lanza: devuelve { ok: false, status: 404 }.
+     */
+    decisionFaltante: async (id, datos) => {
+      try {
+        return await pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/decision-faltante`, limpio(datos));
+      } catch (error) {
+        if (error instanceof ErrorDelCrm && error.status === 404) return { ok: false, status: 404, error: error.message };
+        throw error;
+      }
+    },
     /** Revisión previa (27-oct-2026): lo pedido ya estaba en main. { commit, motivo, nota, etapa } -> la tarjeta pasa a HECHO con la nota "ya estaba hecho (commit X)". */
     yaHecha: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/ya-hecha`, limpio(datos)),
     /** Tarjetas repetidas (27-nov-2026): las tarjetas parecidas del mismo tablero y repo. Solo lee. -> { tarjetas, repetidasRevisadas } */

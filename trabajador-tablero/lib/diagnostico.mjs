@@ -50,6 +50,8 @@ export const CATEGORIAS = [
   // 27-nov-2026 (incidente T-956): la sesión dijo DEPENDE_DE a una tarjeta HECHA a mano o FALLIDA cuyo código no está en main
   // (bucle.mjs: esperarPorDependencia). No se repara sola: hasta que alguien suba ese código, reintentar da la misma vuelta.
   "depende_de_sin_main",
+  // 29-nov-2026 («preguntar antes de planear»): al agente le faltó una decisión del dueño y asumió algo. No cuenta como intento.
+  "decision_faltante",
   "otra",
 ];
 
@@ -57,7 +59,7 @@ export const CATEGORIAS = [
  * Las categorías que NO se reparan solas (29-oct-2026, 62 % del uso semanal se fue en reintentos ciegos): van directo al
  * dueño con el link y la línea de qué necesita. Repetirlas no cambia nada hasta que alguien encuentre la causa.
  */
-export const SIN_REPARACION_AUTOMATICA = ["nube_pregunta", "plan_con_preguntas", "revision_no_paso", "nube_sin_acceso_repo", "zona", "choque_de_logica", "depende_de_sin_main"];
+export const SIN_REPARACION_AUTOMATICA = ["nube_pregunta", "plan_con_preguntas", "revision_no_paso", "nube_sin_acceso_repo", "zona", "choque_de_logica", "depende_de_sin_main", "decision_faltante"];
 
 /**
  * 25-nov-2026 (parte 2 de «las 4 fallas repetidas»): la nube sin señal ya no va directo al dueño. Se repara con la estrategia
@@ -260,6 +262,7 @@ const CAUSA_BASE = {
   zona: "El cambio de chats o del bot de ventas no puede subir solo",
   choque_de_logica: "Lo nuevo de main y el cambio de la tarea no encajan (choque de lógica)",
   repo_equivocado: "El plan nombra archivos de otro repo (repo equivocado)",
+  decision_faltante: "Al agente le faltó una decisión del dueño y asumió algo",
   depende_de_sin_main: "Depende de una tarjeta HECHA a mano o FALLIDA cuyo código no está en main",
   otra: "No se reconoció la causa",
 };
@@ -732,7 +735,7 @@ export const TOPE_DE_INTENTOS_REALES = 2;
 export const MARCA_DE_CAUSA_EXTERNA = "[causa externa]";
 
 /** Categorías que NO son falla de la tarea: no cuentan como intento real. */
-const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion"]);
+const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante"]);
 
 /** ¿Este intento guardado cuenta como intento real? (sin mirar dónde empezó la cuenta; ver intentosRealesDe) */
 function cuentaComoIntentoReal(intento) {
@@ -1211,6 +1214,7 @@ const NECESITA = {
   nube_sin_acceso_repo: "Revisar que la app de GitHub de Claude tenga acceso al repo (o abrir la sesión fija del proyecto en claude.ai y ver que siga viva) y tocar Reintentar.",
   choque_de_logica: "Mirar qué cambió en main y qué pide la tarea (Detalles técnicos) y decidir cómo juntarlos; después tocar Reintentar.",
   zona: "Leer el motivo (No sube: …): si el envío a clientes no se pidió, aclarar el plan y aprobar de nuevo; si sí se pidió, subirlo a mano.",
+  decision_faltante: "Leer qué asumió el agente y, si no es lo que quieres, responder en la tarjeta.",
   otra: "Que alguien mire los Detalles técnicos y diga qué hacer.",
 };
 

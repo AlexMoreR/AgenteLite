@@ -68,6 +68,7 @@ const TITULO_VIEJAS = "## Lecciones viejas (resumidas)";
 
 /** La regla para no repetir la falla, un texto fijo por categoría del diagnóstico (diagnostico.mjs: CATEGORIAS). */
 export const REGLAS_POR_CATEGORIA = {
+  decision_faltante: "Si falta una decisión del dueño, se pregunta antes de planear.",
   limite_claude: "Si Claude llega a su límite de uso, no insistas: deja la tarjeta esperando el reinicio del cupo.",
   pc_sobrecargado: "No abras más sesiones ni pasos pesados con el PC lleno: espera a que baje la carga.",
   tiempo_agotado: "Haz cambios pequeños y verifica por partes; si la tarea no cabe en el tiempo, pártela antes de construir.",

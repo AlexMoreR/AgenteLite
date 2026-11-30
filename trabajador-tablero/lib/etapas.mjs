@@ -80,7 +80,7 @@ import { migracionDestructiva } from "./riesgo.mjs";
 import { opcionDeLaPregunta, preguntasAbiertasDelPlan, repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
 import { motivoFrenaEnFeatures, repoParaLaTarjeta } from "./features-auto.mjs";
 import { MINUTOS_PARA_RESOLVER, resolverChoque } from "./resolver-choque.mjs";
-import { bloqueDeLaRespuesta, respuestaDeLaTarjeta } from "./respuesta-del-dueno.mjs";
+import { ORDEN_DE_DECISIONES_DEL_DUENO, bloqueDeLaRespuesta, respuestaDeLaTarjeta, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
 import {
   CONFIRMACION_BOT_VENTAS,
   CONFIRMACION_CHATS,
@@ -724,7 +724,7 @@ function contextoDeLaTarjeta(tarjeta) {
     `Tablero: ${tarjeta.tablero}`,
     `Detalle:\n${tarjeta.detalle || "(sin detalle)"}`,
     // 29-nov-2026: lo que el dueño ya contestó a una pregunta del Coordinador; vacío (y se descarta) si no hay respuesta.
-    bloqueDeLaRespuesta(respuestaDeLaTarjeta(tarjeta)),
+    bloqueDeLaRespuesta(respuestasDeLaTarjeta(tarjeta)),
     tarjeta.intentos > 1 ? `Es el intento ${tarjeta.intentos}.${error ? ` El anterior falló así:\n${error}` : ""}` : "",
     // Lo que el cerebro del negocio (Google Drive) ya tiene decidido sobre esto: se respeta, no se vuelve a discutir.
     tarjeta.cerebro ? `Lo que el CEREBRO del negocio ya tiene decidido y toca esta tarea (respétalo al planear; si el plan lo contradice, dilo claro):\n${tarjeta.cerebro}` : "",
@@ -914,6 +914,8 @@ export function promptDelPlan(tarjeta, repo, motor = "claude", { lecciones = "",
     fraseAlTerminar(repo),
     instruccionDeRiesgo(Boolean(repo.featuresAuto)),
     bloqueDeLoQueAsumi(tarjeta.decisionesAsumidas),
+    // Solo si el dueño ya respondió algo: sin respuesta no sale (el plan no lleva una sección vacía).
+    respuestasDeLaTarjeta(tarjeta).length ? ORDEN_DE_DECISIONES_DEL_DUENO : "",
     INSTRUCCION_NECESITO,
     instruccionDeOtroRepo(repo),
     `Antes de planear revisa que se pueda hacer. ${INSTRUCCION_DEPENDE_DE} ${INSTRUCCION_YA_HECHO} En esos dos casos contesta SOLO esa línea, sin plan.`,

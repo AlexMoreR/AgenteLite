@@ -11,7 +11,8 @@ import { completarConfig } from "../lib/config.mjs";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
 import { decidir as decidirConTope, resumenDeEscalada } from "../lib/diagnostico.mjs";
 import { decidirRecogida } from "../lib/recoger-errores.mjs";
-import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, motivoDePreguntaRepetida, respuestaDeLaTarjeta, respuestaSinUsar } from "../lib/respuesta-del-dueno.mjs";
+import { crearCrm } from "../lib/crm.mjs";
+import { bloqueDeLaRespuesta, decisionConRespuesta, esLaMismaPregunta, motivoDePreguntaRepetida, respuestaDeLaTarjeta, respuestaSinUsar, respuestasDeLaTarjeta } from "../lib/respuesta-del-dueno.mjs";
 
 let pruebas = 0;
 async function prueba(nombre, fn) {
@@ -163,6 +164,45 @@ await prueba("(k) manejarFalla con la pregunta repetida: ERROR con el motivo, si
   assert.deepEqual(llamadas.map((una) => (Array.isArray(una) ? una[0] : una)), ["error"]);
   assert.ok(llamadas[0][1].includes("Volvió a preguntar lo que ya respondiste: "), llamadas[0][1]);
   fs.rmSync(carpeta, { recursive: true, force: true });
+});
+
+const rondaVieja = { pregunta: "¿Qué color uso?", categoria: "negocio", ronda: 1, cuando: "2026-11-28T10:00:00.000Z", respondidaEn: "2026-11-28T11:00:00.000Z", respuesta: "Usa el azul." };
+const rondaSinTexto = { pregunta: "¿Algo más?", ronda: 2, cuando: "2026-11-28T12:00:00.000Z" };
+const conDos = { ...tarjetaBase, respuestaDelDueno: respuesta, resultado: { preguntasPrevias: [rondaVieja, rondaSinTexto] } };
+
+await prueba("(k) promptDelPlan con respuesta nueva y vieja: título, los dos textos y la orden de «Decisiones del dueño»", () => {
+  const texto = promptDelPlan(conDos, repo);
+  assert.equal(texto.split(TITULO).length - 1, 1, "un solo título");
+  assert.ok(texto.includes("Usa el azul.") && texto.includes("Usa el precio de lista."));
+  assert.ok(texto.includes("Decisiones del dueño:"));
+  assert.ok(texto.indexOf("Usa el azul.") < texto.indexOf("Usa el precio de lista."), "de la más vieja a la nueva");
+  assert.ok(!texto.includes("¿Algo más?"), "la ronda sin texto se salta");
+  assert.ok(!promptDelPlan(tarjetaBase, repo).includes("Decisiones del dueño"), "sin respuesta no hay orden");
+  assert.ok(promptDeConstruir({ ...conDos, plan: "Plan" }, repo, "tablero/x").includes("Usa el azul."), "construir también las ve");
+});
+
+await prueba("(l) respuestasDeLaTarjeta: sin duplicar la última que también está en su ronda", () => {
+  const ronda = { pregunta: respuesta.pregunta, ronda: 1, cuando: "2026-11-29T09:00:00.000Z", respondidaEn: respuesta.cuando, respuesta: "Usa el precio de lista." };
+  const lista = respuestasDeLaTarjeta({ ...tarjetaBase, respuestaDelDueno: respuesta, resultado: { preguntasPrevias: [ronda] } });
+  assert.equal(lista.length, 1);
+  assert.deepEqual(respuestasDeLaTarjeta(tarjetaBase), []);
+  assert.equal(respuestasDeLaTarjeta(conDos).length, 2);
+  assert.equal(bloqueDeLaRespuesta(lista).split("Respuesta: ").length - 1, 1);
+});
+
+await prueba("(m) crm.decisionFaltante: llama a /decision-faltante y con un 404 no lanza", async () => {
+  const urls = [];
+  const falso = (estado) => async (url) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ error: "no existe" }), { status: estado, headers: { "content-type": "application/json" } });
+  };
+  const config = { urlCrm: "http://crm.local", claveTrabajador: "aizen_trab_x" };
+  const viejo = crearCrm(config, { fetch: falso(404) });
+  const r = await viejo.decisionFaltante("abc", { categoria: "negocio", falto: "el precio", asumio: "el de lista" });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 404);
+  assert.ok(urls[0].endsWith("/api/trabajador/tablero/abc/decision-faltante"), urls[0]);
+  await assert.rejects(crearCrm(config, { fetch: falso(500) }).decisionFaltante("abc", {}));
 });
 
 console.log(`${pruebas} pruebas OK`);

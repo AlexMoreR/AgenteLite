@@ -96,6 +96,13 @@ try {
     assert.match(armarEntrada({ ...base, queSeIntento: { numero: 1 } }), /^- Qué se intentó: intento 1 de 3$/m);
     const nuevas = { no_cambio_nada: "Claude terminó sin cambiar ningún archivo", fallan_pruebas: "fallaron las pruebas", reversion_falsa: "se deshizo antes de que el servidor bajara la versión nueva (reversión falsa)" };
     for (const [clave, texto] of Object.entries(nuevas)) assert.ok(armarEntrada({ ...base, queFallo: clave }).includes(`- Qué falló: ${texto}\n`), clave);
+    // 29-nov-2026: decisión faltante.
+    const faltante = armarEntrada({ ...base, queFallo: "decision_faltante", comoSeResolvio: "pregunta_al_dueno", clase: "decision_faltante", decision: { falto: "el precio de envío", asumio: "gratis" } });
+    assert.match(faltante, /^- Qué falló: decisión faltante$/m);
+    assert.match(faltante, /^- Causa: faltaba el precio de envío; asumió gratis$/m);
+    assert.match(faltante, /^- Cómo se resolvió: se le pregunta al dueño antes de planear$/m);
+    assert.match(faltante, /^- Regla: Si falta una decisión del dueño, se pregunta antes de planear\.$/m);
+    assert.ok(resumenDeUnaLinea(faltante).includes("faltaba el precio de envío; asumió gratis"), resumenDeUnaLinea(faltante));
     const resueltas = { plan_nuevo: "se vuelve a planear la tarea", ya_en_main: "ya estaba hecho en main", resubir: "se vuelve a subir el mismo commit" };
     for (const [clave, texto] of Object.entries(resueltas)) assert.ok(armarEntrada({ ...base, comoSeResolvio: clave }).includes(`- Cómo se resolvió: ${texto}\n`), clave);
   });

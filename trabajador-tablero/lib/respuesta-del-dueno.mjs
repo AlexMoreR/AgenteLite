@@ -56,20 +56,57 @@ export function esLaMismaPregunta(a, b) {
   return corta.length >= LARGO_PARA_PREFIJO && larga.startsWith(corta);
 }
 
-/** El bloque que va a los prompts, justo después del Detalle. Sin respuesta, texto vacío. */
-export function bloqueDeLaRespuesta(respuesta) {
-  const texto = typeof respuesta?.texto === "string" ? respuesta.texto.trim().slice(0, TOPE_DE_LETRAS_DE_LA_RESPUESTA) : "";
-  if (!texto) return "";
-  const pregunta = typeof respuesta.pregunta === "string" ? respuesta.pregunta.trim().slice(0, TOPE_DE_LETRAS_DE_LA_RESPUESTA) : "";
+/** Texto recortado de un campo, o "" si no es texto. */
+function textoRecortado(valor) {
+  return typeof valor === "string" ? valor.trim().slice(0, TOPE_DE_LETRAS_DE_LA_RESPUESTA) : "";
+}
+
+/**
+ * TODAS las respuestas del dueño (29-nov-2026, parte 2 de «preguntar antes de planear»): las de las rondas viejas
+ * (`resultado.preguntasPrevias[].respuesta` con texto) y la última (`respuestaDeLaTarjeta`). De la más vieja a la más nueva.
+ * Las rondas sin texto se saltan; si la última ya está en el historial (misma pregunta y mismo texto), sale una sola vez.
+ * -> [{ texto, pregunta, cuando }]
+ */
+export function respuestasDeLaTarjeta(tarjeta) {
+  const historial = objeto(tarjeta)?.resultado?.preguntasPrevias;
+  const lista = [];
+  for (const ronda of Array.isArray(historial) ? historial : []) {
+    const datos = objeto(ronda);
+    if (!datos) continue;
+    const texto = textoRecortado(objeto(datos.respuesta)?.texto ?? datos.respuesta);
+    if (!texto) continue;
+    const cuando = [datos.respondidaEn, datos.cuando, objeto(datos.respuesta)?.cuando].find((valor) => typeof valor === "string" && !Number.isNaN(new Date(valor).getTime())) ?? null;
+    lista.push({ texto, pregunta: textoRecortado(datos.pregunta) || null, cuando });
+  }
+  const ultima = respuestaDeLaTarjeta(tarjeta);
+  if (ultima && !lista.some((otra) => otra.texto === ultima.texto && (otra.pregunta ?? "") === (ultima.pregunta ?? ""))) lista.push(ultima);
+  return lista
+    .map((respuesta, orden) => ({ respuesta, orden }))
+    .sort((a, b) => (a.respuesta.cuando && b.respuesta.cuando ? new Date(a.respuesta.cuando) - new Date(b.respuesta.cuando) : 0) || a.orden - b.orden)
+    .map(({ respuesta }) => respuesta);
+}
+
+/**
+ * El bloque que va a los prompts, justo después del Detalle. Acepta UNA respuesta ({ texto, pregunta }) o la lista de
+ * respuestasDeLaTarjeta: un solo título y un par Pregunta/Respuesta por cada una. Sin respuesta, texto vacío.
+ */
+export function bloqueDeLaRespuesta(respuestas) {
+  const lista = (Array.isArray(respuestas) ? respuestas : [respuestas])
+    .map((respuesta) => ({ texto: textoRecortado(respuesta?.texto), pregunta: textoRecortado(respuesta?.pregunta) }))
+    .filter((respuesta) => respuesta.texto);
+  if (!lista.length) return "";
   return [
     "Respuesta del dueño (síguela tal cual):",
-    pregunta ? `Pregunta: ${pregunta}` : "",
-    `Respuesta: ${texto}`,
+    ...lista.flatMap(({ texto, pregunta }) => [pregunta ? `Pregunta: ${pregunta}` : "", `Respuesta: ${texto}`]),
     "Ya respondió esto: no lo vuelvas a preguntar ni pongas NECESITO por lo mismo.",
   ]
     .filter(Boolean)
     .join("\n");
 }
+
+/** La orden del plan cuando el dueño ya respondió algo (solo se pone si hay al menos una respuesta). */
+export const ORDEN_DE_DECISIONES_DEL_DUENO =
+  'Repite las respuestas del dueño de arriba, tal cual, en la sección "SUPUESTOS:", bajo una línea "Decisiones del dueño:" (una por línea), y haz el plan siguiéndolas: así el dueño ve que se siguió lo que dijo.';
 
 /** Las acciones que gastan otro intento con la misma tarea (reparar, otra estrategia dentro de reparar, partir). */
 const ACCIONES_QUE_REINTENTAN = new Set(["reparar", "partir"]);
