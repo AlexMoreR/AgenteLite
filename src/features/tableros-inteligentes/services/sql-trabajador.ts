@@ -90,7 +90,7 @@ WITH v AS (
          END AS "tope",
          (
            SELECT count(*) FROM "IntentoTarjeta" e
-           WHERE e."tarjetaId" = c."id" AND NOT e."cuentaComoIntento"
+           WHERE e."tarjetaId" = c."id" AND NOT e."cuentaComoIntento" AND e."categoria" <> 'decision_faltante'
              AND e."numero" > COALESCE((SELECT max(u."numero") FROM "IntentoTarjeta" u WHERE u."tarjetaId" = c."id" AND u."cuentaComoIntento"), 0)
          )::int AS "esperas"
   FROM "TarjetaTablero" c
