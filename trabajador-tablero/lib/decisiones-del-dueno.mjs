@@ -1,7 +1,7 @@
 // REVISIÓN PREVIA DE DECISIONES DEL DUEÑO (29-nov-2026, parte 1 de «Coordinador: preguntar ANTES de planear»).
 // Reglas PURAS, sin disco, red ni procesos (mismo estilo que revision-previa.mjs y respuesta-del-dueno.mjs). Todavía no están
 // conectadas al bucle: aquí solo vive qué se le pide a Sonnet, cómo se lee lo que contesta y cuándo se pregunta o se planea.
-import { esLaMismaPregunta } from "./respuesta-del-dueno.mjs";
+import { esLaMismaPregunta, respuestaSinUsar, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
 
 /** Las únicas 4 cosas por las que el Coordinador le pregunta al dueño antes de planear (clave -> explicación). */
 export const CATEGORIAS_DE_DECISION = {
@@ -31,8 +31,8 @@ function categoriaDe(texto) {
   return CLAVES.includes(clave) ? clave : null;
 }
 
-/** El texto corto y barato para Sonnet. `manuales`: texto ya leído (docs/asesor/*.md, CLAUDE.md, políticas escritas). */
-export function promptDeRevisionPrevia({ tarjeta, manuales } = {}) {
+/** El texto corto y barato para Sonnet. `manuales`: texto ya leído (docs/asesor/*.md, CLAUDE.md, políticas escritas). `reintento`: ver bloqueDelReintento. */
+export function promptDeRevisionPrevia({ tarjeta, manuales, reintento } = {}) {
   const lista = Array.isArray(manuales) ? manuales : [manuales];
   const escritos = lista
     .map((manual) => String(manual ?? "").trim())
@@ -56,6 +56,7 @@ export function promptDeRevisionPrevia({ tarjeta, manuales } = {}) {
     "YA_DECIDIDO: <categoria> | <dónde está escrito>",
     "NADA_FALTA",
     "Importancia 3 = lo más importante. Si la decisión ya está en los manuales, usa YA_DECIDIDO. Si no falta nada, solo NADA_FALTA.",
+    ...bloqueDelReintento(reintento),
   ].join("\n");
 }
 
@@ -117,4 +118,107 @@ export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDel
     return { accion: "planear", asumido: ordenadas.map(({ categoria, importancia, pregunta }) => ({ categoria, importancia, pregunta })) };
   }
   return { accion: "preguntar", pregunta: ordenadas[0].pregunta, categoria: ordenadas[0].categoria, ronda: rondas + 1, asumido: [] };
+}
+
+// ---- Parte 3 (30-nov-2026): en el reintento se detecta la decisión faltante que causó la falla --------------------------------------------
+
+const TOPE_DE_LETRAS_DE_UNA_DECISION = 300;
+const TOPE_DE_LETRAS_DE_LOS_SUPUESTOS = 1500;
+
+function enUnaLinea(texto, tope) {
+  return String(texto ?? "").replace(/\s+/g, " ").trim().slice(0, tope).trim();
+}
+
+/** Los SUPUESTOS: del plan anterior (desde «SUPUESTOS:» hasta la siguiente sección en mayúsculas); "" si no hay. */
+export function supuestosDelPlan(plan) {
+  const lineas = String(plan ?? "").split(/\r?\n/);
+  const inicio = lineas.findIndex((linea) => /^[\s>*#_`-]*SUPUESTOS[\s*_`]*:/i.test(linea));
+  if (inicio < 0) return "";
+  const salida = [lineas[inicio].replace(/^[\s>*#_`-]*SUPUESTOS[\s*_`]*:/i, "").trim()];
+  for (const linea of lineas.slice(inicio + 1)) {
+    if (/^[\s>*#_`-]*(PREGUNTAS ABIERTAS|CRITERIOS DE ACEPTACI[OÓ]N|FUERA DE ALCANCE|RIESGO|APROBAR PLAN)[\s*_`]*:/i.test(linea)) break;
+    salida.push(linea.trim());
+  }
+  return enUnaLinea(salida.filter(Boolean).join(" ; "), TOPE_DE_LETRAS_DE_LOS_SUPUESTOS);
+}
+
+/** La causa de la falla previa de la tarjeta (resultado.error o el último intento que no es una decisión faltante); "" si no hay. */
+export function causaDeLaFallaPrevia(tarjeta) {
+  const error = tarjeta?.resultado?.error;
+  const deError = typeof error === "string" ? error : [error?.mensaje, error?.causa, error?.motivo].find((valor) => typeof valor === "string" && valor.trim());
+  if (deError) return enUnaLinea(deError, 600);
+  const intentos = (Array.isArray(tarjeta?.ultimosIntentos) ? tarjeta.ultimosIntentos : []).filter((intento) => intento && intento.categoria !== "decision_faltante" && intento.cuentaComoIntento);
+  return enUnaLinea(intentos.at(-1)?.causa, 600);
+}
+
+/** ¿Es un reintento? La tarjeta tiene una falla previa (la respuesta del dueño dada después de la falla también la supone). */
+export function esReintentoDeLaTarjeta(tarjeta) {
+  return Boolean(causaDeLaFallaPrevia(tarjeta) || tarjeta?.resultado?.error);
+}
+
+/** Lo que se le agrega al prompt de la revisión previa en un reintento (vacío si no hay `reintento`). `reintento`: { causa, supuestos, respuestas }. */
+export function bloqueDelReintento(reintento) {
+  if (!reintento) return [];
+  const respuestas = (Array.isArray(reintento.respuestas) ? reintento.respuestas : []).filter((respuesta) => respuesta?.texto);
+  return [
+    "",
+    "ESTA TARJETA ES UN REINTENTO: un intento anterior falló. Mira si lo que le faltó al agente era una decisión del dueño de estas 4 categorías.",
+    `Causa de la falla: ${enUnaLinea(reintento.causa, 600) || "(no se sabe)"}`,
+    `Supuestos del plan anterior: ${enUnaLinea(reintento.supuestos, TOPE_DE_LETRAS_DE_LOS_SUPUESTOS) || "(ninguno escrito)"}`,
+    ...(respuestas.length
+      ? ["Respuestas del dueño:", ...respuestas.map((respuesta) => `- ${respuesta.pregunta ? `${enUnaLinea(respuesta.pregunta, 300)} -> ` : ""}${enUnaLinea(respuesta.texto, 600)}`)]
+      : ["Respuesta del dueño: (ninguna todavía)"]),
+    "Si la falla vino de una decisión del dueño que el plan anterior supuso (y no estaba escrita ni respondida), agrega UNA línea más:",
+    "FALTABA: <categoria> | <qué decisión faltaba> | <qué asumió el plan>",
+    "Si la falla no tiene que ver con una decisión del dueño, no escribas FALTABA.",
+  ];
+}
+
+/** De la respuesta de Sonnet saca la decisión faltante: { categoria, falto, asumio } de la primera línea «FALTABA:» válida, o null. */
+export function decisionFaltanteDelReintento(texto) {
+  for (const linea of String(texto ?? "").split(/\r?\n/)) {
+    const encontrada = linea.match(/^[\s>*`_-]*FALTABA:[ \t]*(.*)$/i);
+    if (!encontrada) continue;
+    const [categoriaCruda, faltoCrudo, ...resto] = encontrada[1].split("|");
+    const categoria = categoriaDe(categoriaCruda);
+    const falto = enUnaLinea(faltoCrudo, TOPE_DE_LETRAS_DE_UNA_DECISION);
+    const asumio = enUnaLinea(resto.join("|"), TOPE_DE_LETRAS_DE_UNA_DECISION);
+    if (categoria && falto && asumio) return { categoria, falto, asumio };
+  }
+  return null;
+}
+
+/** Las decisiones faltantes ya anotadas en la tarjeta (de la más vieja a la más nueva): { categoria, falto, asumio, cuando }. */
+function decisionesAnotadas(tarjeta) {
+  const lista = [];
+  for (const intento of Array.isArray(tarjeta?.ultimosIntentos) ? tarjeta.ultimosIntentos : []) {
+    if (intento?.categoria !== "decision_faltante") continue;
+    const partes = String(intento.causa ?? "").match(/^Decisi[oó]n faltante \(([^)]*)\):\s*faltaba (.*?)(?:;\s*asumi[oó]\s+(.*))?$/i);
+    const categoria = categoriaDe(intento.decision?.categoria ?? partes?.[1]);
+    const falto = enUnaLinea(intento.decision?.falto ?? partes?.[2], TOPE_DE_LETRAS_DE_UNA_DECISION);
+    if (!categoria || !falto) continue;
+    const cuando = [intento.cuando, intento.creadoEn].find((valor) => typeof valor === "string" && !Number.isNaN(new Date(valor).getTime())) ?? null;
+    lista.push({ categoria, falto, asumio: enUnaLinea(intento.decision?.asumio ?? partes?.[3], TOPE_DE_LETRAS_DE_UNA_DECISION), cuando });
+  }
+  return lista;
+}
+
+/** ¿El dueño respondió después de anotada esta decisión? Con fecha: una respuesta más nueva. Sin fecha: la respuesta es de esa pregunta, o no se ha probado aún. */
+function respondidaDespues(tarjeta, decision) {
+  const respuestas = respuestasDeLaTarjeta(tarjeta);
+  if (respuestas.some((respuesta) => esLaMismaPregunta(respuesta.pregunta, decision.falto))) return true;
+  if (decision.cuando) return respuestas.some((respuesta) => respuesta.cuando && new Date(respuesta.cuando) > new Date(decision.cuando));
+  return respuestaSinUsar(tarjeta);
+}
+
+/** Hay una decision_faltante anotada y el dueño no respondió después -> la decisión ({ categoria, falto, asumio }) o null. La más nueva sin respuesta. */
+export function decisionFaltantePendiente(tarjeta) {
+  const pendientes = decisionesAnotadas(tarjeta).filter((decision) => !respondidaDespues(tarjeta, decision));
+  const ultima = pendientes.at(-1);
+  return ultima ? { categoria: ultima.categoria, falto: ultima.falto, asumio: ultima.asumio } : null;
+}
+
+/** Misma tarjeta + misma categoría + misma pregunta (esLaMismaPregunta): para no anotar dos veces la misma decisión. */
+export function esDecisionYaAnotada(tarjeta, decision) {
+  return decisionesAnotadas(tarjeta).some((anotada) => anotada.categoria === decision?.categoria && esLaMismaPregunta(anotada.falto, decision?.falto));
 }

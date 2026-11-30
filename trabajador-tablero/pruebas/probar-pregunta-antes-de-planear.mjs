@@ -12,6 +12,7 @@ import { completarConfig } from "../lib/config.mjs";
 import { procesar } from "../lib/bucle.mjs";
 import { planear } from "../lib/etapas.mjs";
 import { crearCrm } from "../lib/crm.mjs";
+import { dificultadDeLaTarea, modeloDelPaso, modelosVigentes } from "../lib/modelos.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "pregunta-previa-"));
@@ -72,9 +73,10 @@ async function correr(ruta, tarjeta, crm) {
     plan: todas.filter((c) => !c.prompt.startsWith("Eres el revisor previo del Coordinador") && c.modo === "plan"),
   };
 }
-const crmFalso = (respuesta = { ok: true, estado: "APROBADO" }) => {
+const crmFalso = (respuesta = { ok: true, estado: "APROBADO" }, faltantes = { ok: true }) => {
   const preguntas = [];
-  return { preguntas, crm: { cambiarRepoAlPlanear: async () => ({ ok: false }), preguntar: async (id, datos) => (preguntas.push([id, datos]), typeof respuesta === "function" ? respuesta() : respuesta) } };
+  const decisiones = [];
+  return { preguntas, decisiones, crm: { cambiarRepoAlPlanear: async () => ({ ok: false }), decisionFaltante: async (id, datos) => (decisiones.push([id, datos]), faltantes), preguntar: async (id, datos) => (preguntas.push([id, datos]), typeof respuesta === "function" ? respuesta() : respuesta) } };
 };
 
 let pruebas = 0;
@@ -177,6 +179,82 @@ try {
     const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]"), { cambiarRepoAlPlanear: async () => ({ ok: false }) });
     assert.match(r.salida.plan, /PLAN para/);
     assert.equal(r.previas.length, 0);
+  });
+
+
+  // ---- Parte 3 (30-nov-2026): el reintento detecta la decisión faltante, la anota y pregunta antes de volver a planear ----
+  const conFalla = (titulo, extra = {}) =>
+    tarjetaCon(titulo, {
+      plan: "PLAN\n\nSUPUESTOS:\n- El abono mínimo es 30 %, por costumbre.\n\nPREGUNTAS ABIERTAS: ninguna",
+      resultado: { error: { mensaje: "El cliente vio un abono equivocado", cuando: "2026-11-29T12:00:00Z" }, ...(extra.resultado ?? {}) },
+      ...Object.fromEntries(Object.entries(extra).filter(([clave]) => clave !== "resultado")),
+    });
+
+  await prueba("falla previa + FALTABA: llama a crm.decisionFaltante y a crm.preguntar, anota la bitácora y no abre el plan", async () => {
+    const { preguntas, decisiones, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]"), crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 0, "no se abrió la sesión del plan");
+    assert.deepEqual(decisiones, [["cmyjn7ul5gr111111111111", { categoria: "plata", falto: "¿Cuánto es el abono mínimo?", asumio: "asumió un abono de 30 %" }]]);
+    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+    // El prompt de la revisión lleva la causa de la falla y los supuestos del plan anterior.
+    assert.ok(r.previas[0].prompt.includes("El cliente vio un abono equivocado"));
+    assert.ok(r.previas[0].prompt.includes("El abono mínimo es 30 %"));
+    assert.equal(r.previas.length, 1, "la misma lectura corta: sin otra llamada a un modelo");
+  });
+
+  await prueba("una categoría que no es de las 4 en FALTABA se descarta: se planea", async () => {
+    const { preguntas, decisiones, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Mejorar algo [faltaba-otra]"), crm);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(decisiones.length, 0);
+    assert.equal(preguntas.length, 0);
+  });
+
+  await prueba("Sonnet falla pero hay una decisión pendiente sin respuesta: aun así se pregunta", async () => {
+    const { preguntas, decisiones, crm } = crmFalso();
+    const intento = { numero: 2, etapa: "construir", categoria: "decision_faltante", causa: "Decisión faltante (plata): faltaba ¿Cuánto es el abono mínimo?; asumió 30 %", accion: "esperar", cuentaComoIntento: false };
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [revision-falla]", { ultimosIntentos: [intento] }), crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 0);
+    assert.equal(decisiones.length, 0, "ya estaba anotada");
+    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+  });
+
+  await prueba("con 3 rondas hechas: planea y el prompt dice «no lo vuelvas a asumir» con la suposición anterior", async () => {
+    const { preguntas, decisiones, crm } = crmFalso();
+    const rondas = [1, 2, 3].map((ronda) => ({ pregunta: `otra pregunta ${ronda}`, categoria: "politica", ronda, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }));
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]", { resultado: { preguntasPrevias: rondas } }), crm);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(preguntas.length, 0);
+    assert.equal(decisiones.length, 1, "igual se anota");
+    assert.ok(r.plan[0].prompt.includes("no lo vuelvas a asumir"));
+    assert.ok(r.plan[0].prompt.includes("asumió un abono de 30 %"));
+  });
+
+  await prueba("respuesta del dueño posterior a la falla: anota y planea con la respuesta, sin preguntar (tarjeta sencilla: modelo de planearSencillo)", async () => {
+    const { preguntas, decisiones, crm } = crmFalso();
+    const respuesta = { texto: "El abono mínimo es 50 %.", pregunta: "¿Cuánto es el abono mínimo?", cuando: "2026-11-29T13:00:00Z" };
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]", { respuestaDelDueno: respuesta }), crm);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(preguntas.length, 0);
+    assert.equal(decisiones.length, 1);
+    assert.equal(r.plan.length, 1);
+    assert.ok(r.plan[0].prompt.includes("El abono mínimo es 50 %."));
+    const argumentos = r.plan[0].argumentos;
+    // Tarjeta sencilla: el modelo es el de planearSencillo vigente (la regla de Opus del código, modelos.mjs, no se toca) y la
+    // respuesta del dueño no lo sube a «difícil».
+    assert.equal(dificultadDeLaTarea(conFalla("Subir el abono [faltaba-plata]", { respuestaDelDueno: respuesta })).dificil, false);
+    assert.equal(argumentos[argumentos.indexOf("--model") + 1], modelosVigentes(configDe(REPO_SIN_MANUALES)).planearSencillo, "planearSencillo");
+    assert.equal(argumentos[argumentos.indexOf("--model") + 1], modeloDelPaso(configDe(REPO_SIN_MANUALES), "planear", conFalla("Subir el abono [faltaba-plata]")));
+  });
+
+  await prueba("si el CRM da 404 al anotar: solo queda en la bitácora local y se pregunta igual", async () => {
+    const { preguntas, crm } = crmFalso(undefined, { ok: false, status: 404 });
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]"), crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(preguntas.length, 1);
+    assert.ok(r.registro.avisos.some((a) => /404/.test(a)));
   });
 
   await prueba("en el bucle: devuelve «Esperando respuesta», sin plan, sin /error y sin contar intento", async () => {

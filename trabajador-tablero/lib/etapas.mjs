@@ -52,7 +52,17 @@ import {
   webDeGithub,
 } from "./git.mjs";
 import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
-import { decidirAntesDePlanear, promptDeRevisionPrevia } from "./decisiones-del-dueno.mjs";
+import {
+  causaDeLaFallaPrevia,
+  decidirAntesDePlanear,
+  decisionFaltanteDelReintento,
+  decisionFaltantePendiente,
+  esDecisionYaAnotada,
+  esReintentoDeLaTarjeta,
+  promptDeRevisionPrevia,
+  supuestosDelPlan,
+  TOPE_DE_RONDAS,
+} from "./decisiones-del-dueno.mjs";
 import { dependenciasDeLaRespuesta, esSoloLoDeMain, firmasDeFalla, yaEstaHechoDe } from "./revision-previa.mjs";
 import { evidenciaDeCriterios, instruccionDeEvidencia } from "./criterios.mjs";
 import {
@@ -881,7 +891,11 @@ function bloqueDeLoQueAsumi(asumido) {
   if (!lista.length) return "";
   return [
     "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:",
-    ...lista.map((decision) => `- (${decision.categoria}) ${decision.pregunta}`),
+    ...lista.map((decision) =>
+      decision.anterior
+        ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
+        : `- (${decision.categoria}) ${decision.pregunta}`,
+    ),
   ].join("\n");
 }
 
@@ -1739,17 +1753,55 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     const rondasHechas = historial.length;
     // Las respuestas ya dadas: la última (respuestaDelDueno) y las de las rondas viejas, para no volver a preguntar lo mismo.
     const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn)].filter(Boolean);
-    const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
-    const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
-    fs.mkdirSync(carpeta, { recursive: true });
-    const prompt = promptDeRevisionPrevia({ tarjeta, manuales: manuales.join("\n\n").slice(0, TOPE_DE_LETRAS_DE_MANUALES) });
-    const argumentos = ["-p", "--model", MODELO_DE_LA_REVISION_PREVIA, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
-    const texto = await claude(contexto, argumentos, prompt, {
-      cwd: carpeta,
-      timeoutMs: MINUTOS_DE_LA_REVISION_PREVIA * MINUTO,
-      que: "revisar las decisiones antes de planear",
-      consumo: { tarjetaId: tarjeta.id, paso: "revision-previa", intento: tarjeta.intentos ?? 1 },
-    });
+    // Reintento (30-nov-2026, parte 3): a la misma lectura se le da la causa de la falla, los supuestos del plan anterior y las respuestas.
+    const reintento = esReintentoDeLaTarjeta(tarjeta)
+      ? { causa: causaDeLaFallaPrevia(tarjeta), supuestos: supuestosDelPlan(tarjeta.plan), respuestas: respuestasDeLaTarjeta(tarjeta) }
+      : null;
+    let texto = null;
+    try {
+      const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
+      const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
+      fs.mkdirSync(carpeta, { recursive: true });
+      const prompt = promptDeRevisionPrevia({ tarjeta, manuales: manuales.join("\n\n").slice(0, TOPE_DE_LETRAS_DE_MANUALES), reintento });
+      const argumentos = ["-p", "--model", MODELO_DE_LA_REVISION_PREVIA, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
+      texto = await claude(contexto, argumentos, prompt, {
+        cwd: carpeta,
+        timeoutMs: MINUTOS_DE_LA_REVISION_PREVIA * MINUTO,
+        que: "revisar las decisiones antes de planear",
+        consumo: { tarjetaId: tarjeta.id, paso: "revision-previa", intento: tarjeta.intentos ?? 1 },
+      });
+    } catch (error) {
+      if (contexto.senal?.aborted) throw error;
+      registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+      // Sin la lectura de Sonnet igual se mira si ya había una decisión faltante anotada sin respuesta.
+    }
+
+    // La decisión que faltó y causó la falla: se anota una sola vez (CRM + bitácora) y no frena nunca la tarjeta.
+    let conAnotada = tarjeta;
+    const faltaba = reintento && texto ? decisionFaltanteDelReintento(texto) : null;
+    if (faltaba && !esDecisionYaAnotada(tarjeta, faltaba)) {
+      await anotarDecisionFaltante(contexto, tarjeta, repo, faltaba);
+      conAnotada = { ...tarjeta, ultimosIntentos: [...(tarjeta.ultimosIntentos ?? []), { categoria: "decision_faltante", causa: `Decisión faltante (${faltaba.categoria}): faltaba ${faltaba.falto}; asumió ${faltaba.asumio}`, cuentaComoIntento: false }] };
+    }
+
+    // Decisión pendiente sin respuesta posterior: se pregunta aunque Sonnet haya fallado o dicho que no falta nada.
+    const pendiente = decisionFaltantePendiente(conAnotada);
+    if (pendiente) {
+      if (rondasHechas >= TOPE_DE_RONDAS) {
+        registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito que el intento anterior asumió «${pendiente.asumio}» y falló`);
+        return { asumido: [{ categoria: pendiente.categoria, importancia: 3, pregunta: pendiente.falto, anterior: pendiente.asumio }] };
+      }
+      try {
+        await crm.preguntar(tarjeta.id, { pregunta: pendiente.falto, categoria: pendiente.categoria });
+      } catch (error) {
+        registro?.aviso?.(`no se pudo preguntar la decisión faltante de "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+        return { asumido: [] };
+      }
+      registro?.info?.(`"${tarjeta.titulo}": faltó una decisión (${pendiente.categoria}) y el dueño no ha respondido; se le preguntó (ronda ${rondasHechas + 1}) y no se planea todavía`);
+      return { esperandoRespuesta: true, pregunta: pendiente.falto, ronda: rondasHechas + 1 };
+    }
+    if (texto === null) return { asumido: [] };
+
     const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
     if (decision.accion !== "preguntar") {
       if (decision.asumido.length) registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
@@ -1764,8 +1816,38 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${decision.categoria}); se le preguntó al dueño (ronda ${decision.ronda}) y no se planea todavía`);
     return { esperandoRespuesta: true, pregunta: decision.pregunta, ronda: decision.ronda };
   } catch (error) {
+    if (contexto.senal?.aborted) throw error;
     registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
     return { asumido: [] };
+  }
+}
+
+/** Avisa al CRM (decision-faltante) y deja la bitácora local (categoría decision_faltante). Un 404 del CRM o cualquier fallo: solo la bitácora; nunca lanza. */
+async function anotarDecisionFaltante(contexto, tarjeta, repo, faltaba) {
+  const { config, registro, crm } = contexto;
+  try {
+    if (typeof crm?.decisionFaltante === "function") {
+      const respuesta = await crm.decisionFaltante(tarjeta.id, { categoria: faltaba.categoria, falto: faltaba.falto, asumio: faltaba.asumio });
+      if (respuesta?.ok === false) registro?.aviso?.(`el CRM no aceptó la decisión faltante de "${tarjeta.titulo}" (${respuesta.status ?? "?"}): queda solo en la bitácora`);
+    }
+  } catch (error) {
+    registro?.aviso?.(`no se pudo avisar al CRM la decisión faltante de "${tarjeta.titulo}" (${String(error?.message ?? error).split("\n")[0]}): queda solo en la bitácora`);
+  }
+  try {
+    anotarIncidente({
+      config,
+      registro,
+      tarjeta,
+      repo: tarjeta.repo,
+      queFallo: "decision_faltante",
+      causa: `faltaba ${faltaba.falto}; asumió ${faltaba.asumio}`,
+      lineasDelError: [],
+      comoSeResolvio: "pregunta_al_dueno",
+      clase: "decision_faltante",
+      decision: { falto: faltaba.falto, asumio: faltaba.asumio },
+    });
+  } catch (error) {
+    registro?.aviso?.(`no se pudo anotar la decisión faltante en la bitácora (${String(error?.message ?? error).split("\n")[0]})`);
   }
 }
 

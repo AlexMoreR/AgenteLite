@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `coordinador_decision_faltante_en_reintento`: en un reintento el Coordinador le pide a Sonnet (la misma lectura previa) que diga si faltó una decisión del dueño (`FALTABA:`). La anota en el CRM y en la bitácora (categoría decision_faltante) una sola vez y pregunta antes de planear; con 3 rondas planea y deja escrito «el intento anterior asumió Y y falló: no lo vuelvas a asumir». Con un CRM viejo (404) solo queda en la bitácora local.
