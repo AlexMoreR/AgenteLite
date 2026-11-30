@@ -1775,10 +1775,11 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
 
     // Decisión faltante (29-nov-2026, parte 3): en un reintento Sonnet puede decir que al plan anterior le faltó una decisión del dueño.
     const faltaba = reintento && texto ? decisionFaltanteDelReintento(texto) : null;
-    if (faltaba && !esDecisionYaAnotada({ tarjeta, decision: faltaba })) await anotarDecisionFaltante(contexto, tarjeta, faltaba);
+    const yaAnotada = Boolean(faltaba) && esDecisionYaAnotada({ tarjeta, decision: faltaba });
+    if (faltaba && !yaAnotada) await anotarDecisionFaltante(contexto, tarjeta, faltaba);
     const respondioDespuesDeLaFalla = respuestaSinUsar(tarjeta) && reintento;
     // Sin respuesta posterior: lo anotado antes (o ahora) y sin contestar se pregunta antes de planear, aunque Sonnet no haya dicho nada.
-    const pendiente = respondioDespuesDeLaFalla ? null : decisionFaltantePendiente(tarjeta) ?? faltaba;
+    const pendiente = respondioDespuesDeLaFalla ? null : decisionFaltantePendiente(tarjeta) ?? (yaAnotada ? null : faltaba);
     // Con la respuesta del dueño a la falla: ya se anotó y se planea con ella, sin volver a preguntar.
     if (respondioDespuesDeLaFalla) return { asumido: [] };
 
