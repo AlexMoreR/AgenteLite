@@ -854,3 +854,58 @@ export function medicionDePreguntasPrevias(resultados: readonly unknown[], ahora
     minutosEsperando: { mediana, maximo: orden.length ? orden[orden.length - 1] : null },
   };
 }
+
+/** Cuántos días mira el contador de decisiones faltantes y cuántas líneas muestra (29-nov-2026). */
+export const DIAS_DE_DECISIONES_FALTANTES = 7;
+export const LINEAS_DE_DECISIONES_FALTANTES = 5;
+const CATEGORIAS_DE_DECISION_FALTANTE = ["plata", "politica", "caso_raro", "clienta"] as const;
+
+export type MedicionDeDecisionesFaltantes = {
+  dias: number;
+  total: number;
+  porCategoria: Record<(typeof CATEGORIAS_DE_DECISION_FALTANTE)[number], number>;
+  /** Las últimas 5, la más nueva primero: «faltaba X; asumió Y» con su tarjeta y su fecha. */
+  ultimas: { linea: string; tarjetaId: string | null; titulo: string | null; cuando: string }[];
+};
+
+export const MEDICION_DE_DECISIONES_VACIA: MedicionDeDecisionesFaltantes = {
+  dias: DIAS_DE_DECISIONES_FALTANTES,
+  total: 0,
+  porCategoria: { plata: 0, politica: 0, caso_raro: 0, clienta: 0 },
+  ultimas: [],
+};
+
+/**
+ * El contador de decisiones faltantes de los últimos 7 días. Pura: recibe las filas de IntentoTarjeta y cuenta SOLO las de
+ * categoria 'decision_faltante'. La causa tiene la forma «Decisión faltante (<categoría>): faltaba X; asumió Y».
+ */
+export function medicionDeDecisionesFaltantes(
+  intentos: readonly { categoria?: unknown; causa?: unknown; creadoEn?: unknown; tarjetaId?: unknown; titulo?: unknown }[],
+  ahora: Date,
+): MedicionDeDecisionesFaltantes {
+  const desde = ahora.getTime() - DIAS_DE_DECISIONES_FALTANTES * 86_400_000;
+  const medicion: MedicionDeDecisionesFaltantes = { ...MEDICION_DE_DECISIONES_VACIA, porCategoria: { ...MEDICION_DE_DECISIONES_VACIA.porCategoria }, ultimas: [] };
+  const validas: { cuando: number; fila: (typeof intentos)[number]; categoria: string; linea: string }[] = [];
+  for (const fila of intentos ?? []) {
+    if (!fila || fila.categoria !== "decision_faltante") continue;
+    const cuando = fila.creadoEn instanceof Date ? fila.creadoEn.getTime() : typeof fila.creadoEn === "string" ? Date.parse(fila.creadoEn) : NaN;
+    if (Number.isNaN(cuando) || cuando < desde || cuando > ahora.getTime()) continue;
+    const causa = typeof fila.causa === "string" ? fila.causa : "";
+    const partes = /^Decisión faltante \(([a-z_]+)\):\s*([\s\S]*)$/.exec(causa);
+    validas.push({ cuando, fila, categoria: partes?.[1] ?? "", linea: (partes?.[2] ?? causa).trim() });
+  }
+  for (const { categoria } of validas) {
+    medicion.total += 1;
+    if ((CATEGORIAS_DE_DECISION_FALTANTE as readonly string[]).includes(categoria)) medicion.porCategoria[categoria as keyof MedicionDeDecisionesFaltantes["porCategoria"]] += 1;
+  }
+  medicion.ultimas = validas
+    .sort((a, b) => b.cuando - a.cuando)
+    .slice(0, LINEAS_DE_DECISIONES_FALTANTES)
+    .map(({ cuando, fila, linea }) => ({
+      linea,
+      tarjetaId: typeof fila.tarjetaId === "string" ? fila.tarjetaId : null,
+      titulo: typeof fila.titulo === "string" ? fila.titulo : null,
+      cuando: new Date(cuando).toISOString(),
+    }));
+  return medicion;
+}

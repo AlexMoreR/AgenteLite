@@ -21,6 +21,7 @@ import {
   LIMITE_ROJO,
   META_TRABAJANDO_MAXIMA,
   MEDICION_DE_PREGUNTAS_VACIA,
+  MEDICION_DE_DECISIONES_VACIA,
   META_TRABAJANDO_MINIMA,
   MINUTOS_BAJO_META_PARA_AVISAR,
   duracionTexto,
@@ -331,6 +332,7 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
   const { hoy, fila, uso } = vista;
   // Las preguntas antes de planear (29-nov-2026): si el dato no llega, se ve en cero.
   const preguntas = vista.preguntasPrevias ?? MEDICION_DE_PREGUNTAS_VACIA;
+  const decisiones = vista.decisionesFaltantes ?? MEDICION_DE_DECISIONES_VACIA;
   const { mediana, maximo } = preguntas.minutosEsperando;
   const tiempoEsperando = mediana === null || maximo === null ? "—" : `${mediana} / ${maximo} min`;
   return (
@@ -457,6 +459,35 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
             </div>
           ))}
         </div>
+      </Bloque>
+
+      <Bloque titulo="Decisiones faltantes (7 días)" id="cev-decisiones">
+        <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-5">
+          {[
+            { nombre: "Total", valor: decisiones.total },
+            { nombre: "Plata", valor: decisiones.porCategoria.plata },
+            { nombre: "Política", valor: decisiones.porCategoria.politica },
+            { nombre: "Caso raro", valor: decisiones.porCategoria.caso_raro },
+            { nombre: "Clienta", valor: decisiones.porCategoria.clienta },
+          ].map(({ nombre, valor }) => (
+            <div key={nombre} className="rounded-xl border bg-card px-2 py-2">
+              <p className="text-xl font-semibold tabular-nums">{valor}</p>
+              <p className="text-xs text-muted-foreground">{nombre}</p>
+            </div>
+          ))}
+        </div>
+        {decisiones.ultimas.length ? (
+          <ul className="space-y-2">
+            {decisiones.ultimas.map((item, i) => (
+              <li key={`${item.tarjetaId ?? "x"}-${item.cuando}-${i}`} className="rounded-xl border bg-card px-3 py-2 text-sm">
+                <p className="break-words">{item.linea}</p>
+                <p className="break-words text-xs text-muted-foreground">
+                  {item.titulo ?? "Tarjeta"} · {haceTexto(ahora - Date.parse(item.cuando))}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </Bloque>
 
       <Bloque titulo="Uso de Claude" id="cev-uso" atenuado={apagado}>

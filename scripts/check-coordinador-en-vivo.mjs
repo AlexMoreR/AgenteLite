@@ -84,9 +84,10 @@ const prismaFalso = {
   intentoTarjeta: {
     findMany: async ({ where }) =>
       estado.intentos
-        .filter((i) => i.workspaceId === where.tarjeta.tablero.workspaceId && i.accion === where.accion)
-        .filter((i) => i.creadoEn >= where.creadoEn.gte && i.creadoEn < where.creadoEn.lt)
-        .map((i) => ({ tarjetaId: i.tarjetaId, creadoEn: i.creadoEn })),
+        .filter((i) => i.workspaceId === where.tarjeta.tablero.workspaceId && (where.accion ? i.accion === where.accion : true))
+        .filter((i) => (where.categoria ? i.categoria === where.categoria : true))
+        .filter((i) => i.creadoEn >= where.creadoEn.gte && (!where.creadoEn.lt || i.creadoEn < where.creadoEn.lt))
+        .map((i) => ({ tarjetaId: i.tarjetaId, creadoEn: i.creadoEn, causa: i.causa, categoria: i.categoria, tarjeta: { titulo: i.titulo ?? null } })),
   },
 };
 
@@ -1050,6 +1051,38 @@ await prueba("nube larga (parte 4): una alerta MEDIA sin WhatsApp por tarjeta, y
   await servicio.guardarLatido(contexto, { tareas: [larga("t1", { etapa: "probando" })] }, AHORA);
   assert.equal(estado.alertas.find((a) => a.clave === "coordinador:nube-larga:t1").estado, "RESUELTA");
   assert.equal(estado.alertas.find((a) => a.clave === "coordinador:nube-larga:t2").estado, "RESUELTA");
+});
+
+await prueba("decisiones faltantes: una de hace 8 días no cuenta, separa por categoría, máximo 5 líneas y en vacío da 0", async () => {
+  const dias = (n) => new Date(AHORA.getTime() - n * 86_400_000);
+  const fila = (categoria, creadoEn, id, ws = "ws1", tipo = "decision_faltante") => ({
+    workspaceId: ws, tarjetaId: id, accion: "esperar", categoria: tipo, creadoEn, titulo: `Tarjeta ${id}`,
+    causa: `Decisión faltante (${categoria}): faltaba el precio ${id}; asumió 50`,
+  });
+  const vacio = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.equal(vacio.decisionesFaltantes.total, 0, "en vacío da 0");
+  assert.deepEqual(vacio.decisionesFaltantes.ultimas, []);
+  estado.intentos.push(
+    fila("plata", dias(8), "viejo"),
+    fila("plata", dias(1), "a"),
+    fila("politica", dias(2), "b"),
+    fila("caso_raro", dias(3), "c"),
+    fila("clienta", dias(4), "d"),
+    fila("clienta", dias(5), "e"),
+    fila("plata", dias(6), "f"),
+    fila("plata", dias(1), "otra", "ws1", "no_compila"),
+    fila("plata", dias(1), "ajena", "ws2"),
+  );
+  const { decisionesFaltantes: d } = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.equal(d.total, 6, "la de 8 días, otra categoría y otro negocio no cuentan");
+  assert.deepEqual(d.porCategoria, { plata: 2, politica: 1, caso_raro: 1, clienta: 2 });
+  assert.equal(d.ultimas.length, 5, "máximo 5 líneas");
+  assert.equal(d.ultimas[0].tarjetaId, "a", "la más nueva primero");
+  assert.equal(d.ultimas[0].titulo, "Tarjeta a");
+  assert.equal(d.ultimas[0].linea, "faltaba el precio a; asumió 50");
+  assert.equal(d.ultimas[0].cuando, dias(1).toISOString());
+  assert.equal(reglas.medicionDeDecisionesFaltantes([], AHORA).total, 0);
+  assert.equal(reglas.medicionDeDecisionesFaltantes([{ categoria: "decision_faltante", causa: "x", creadoEn: "basura" }], AHORA).total, 0);
 });
 
 console.log(`\n${pruebas} pruebas, todas bien`);

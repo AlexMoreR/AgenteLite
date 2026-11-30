@@ -46,6 +46,10 @@ import {
   MEDICION_DE_PREGUNTAS_VACIA,
   medicionDePreguntasPrevias,
   type MedicionDePreguntas,
+  DIAS_DE_DECISIONES_FALTANTES,
+  MEDICION_DE_DECISIONES_VACIA,
+  medicionDeDecisionesFaltantes,
+  type MedicionDeDecisionesFaltantes,
 } from "./reglas-coordinador-en-vivo";
 import {
   NOMBRE_DE_LA_ZONA,
@@ -416,7 +420,28 @@ export type VistaDelCoordinador = {
   trabaMas: TrabaMas | null;
   /** Las preguntas antes de planear de los últimos 7 días (29-nov-2026): tarjetas, respuestas y minutos esperando. Solo datos, sin pantalla. */
   preguntasPrevias: MedicionDePreguntas;
+  /** Las decisiones que le faltaron al agente en los últimos 7 días (29-nov-2026): total, por categoría y las últimas 5. */
+  decisionesFaltantes: MedicionDeDecisionesFaltantes;
 };
+
+/**
+ * El contador de decisiones faltantes de los últimos 7 días: lee de IntentoTarjeta las filas 'decision_faltante' del negocio y
+ * lo cuenta con la regla pura. Solo lectura. Si la lectura falla, sale en cero y el resto de la vista sale igual.
+ */
+export async function medirDecisionesFaltantes(workspaceId: string, ahora: Date): Promise<MedicionDeDecisionesFaltantes> {
+  try {
+    const desde = new Date(ahora.getTime() - DIAS_DE_DECISIONES_FALTANTES * 86_400_000);
+    const filas = await prisma.intentoTarjeta.findMany({
+      where: { categoria: "decision_faltante", creadoEn: { gte: desde }, tarjeta: { tablero: { workspaceId } } },
+      orderBy: { creadoEn: "desc" },
+      take: 500,
+      select: { tarjetaId: true, causa: true, categoria: true, creadoEn: true, tarjeta: { select: { titulo: true } } },
+    });
+    return medicionDeDecisionesFaltantes(filas.map((fila) => ({ ...fila, titulo: fila.tarjeta?.titulo ?? null })), ahora);
+  } catch {
+    return { ...MEDICION_DE_DECISIONES_VACIA };
+  }
+}
 
 /**
  * La medición de las preguntas previas de los últimos 7 días (29-nov-2026). Lee los resultados de las tarjetas que tienen
@@ -818,6 +843,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     horasConMetaHoy: horasConMetaDeHoy(estadoDeMeta, ahora),
     trabaMas: fila.trabaMas,
     preguntasPrevias: await medirPreguntasPrevias(workspaceId, ahora),
+    decisionesFaltantes: await medirDecisionesFaltantes(workspaceId, ahora),
   };
 }
 
