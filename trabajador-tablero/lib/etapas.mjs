@@ -1746,8 +1746,8 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
   const { config, registro, crm } = contexto;
   try {
     if (typeof crm?.preguntar !== "function") return { asumido: [] };
-    // Con Claude en pausa por el límite de uso (planea Codex) no se le pide la revisión a Claude: se planea como siempre.
-    if (motorDelPaso(contexto, "planear") !== "claude") return { asumido: [] };
+    // Con Claude en pausa por el límite de uso (planea Codex) no se le pide la revisión a Claude, pero una decisión pendiente se pregunta igual.
+    const conClaude = motorDelPaso(contexto, "planear") === "claude";
     const repo = configDelRepo(contexto, tarjeta);
     const historial = Array.isArray(tarjeta.resultado?.preguntasPrevias) ? tarjeta.resultado.preguntasPrevias : [];
     const rondasHechas = historial.length;
@@ -1758,7 +1758,7 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
       ? { causa: causaDeLaFallaPrevia(tarjeta), supuestos: supuestosDelPlan(tarjeta.plan), respuestas: respuestasDeLaTarjeta(tarjeta) }
       : null;
     let texto = null;
-    try {
+    if (conClaude) try {
       const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
       const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
       fs.mkdirSync(carpeta, { recursive: true });
@@ -1789,13 +1789,14 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     if (pendiente) {
       if (rondasHechas >= TOPE_DE_RONDAS) {
         registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito que el intento anterior asumió «${pendiente.asumio}» y falló`);
-        return { asumido: [{ categoria: pendiente.categoria, importancia: 3, pregunta: pendiente.falto, anterior: pendiente.asumio }] };
+        return { asumido: [asumidoPorElPendiente(pendiente)] };
       }
       try {
         await crm.preguntar(tarjeta.id, { pregunta: pendiente.falto, categoria: pendiente.categoria });
       } catch (error) {
         registro?.aviso?.(`no se pudo preguntar la decisión faltante de "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
-        return { asumido: [] };
+        // 409 (el CRM ya contó las 3 rondas): se planea dejando escrito lo que el intento anterior asumió y falló.
+        return { asumido: error?.status === 409 ? [asumidoPorElPendiente(pendiente)] : [] };
       }
       registro?.info?.(`"${tarjeta.titulo}": faltó una decisión (${pendiente.categoria}) y el dueño no ha respondido; se le preguntó (ronda ${rondasHechas + 1}) y no se planea todavía`);
       return { esperandoRespuesta: true, pregunta: pendiente.falto, ronda: rondasHechas + 1 };
@@ -1820,6 +1821,11 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
     return { asumido: [] };
   }
+}
+
+/** La decisión pendiente como «supuesto que falló» para el prompt del plan (bloqueDeLoQueAsumi). */
+function asumidoPorElPendiente(pendiente) {
+  return { categoria: pendiente.categoria, importancia: 3, pregunta: pendiente.falto, anterior: pendiente.asumio };
 }
 
 /** Avisa al CRM (decision-faltante) y deja la bitácora local (categoría decision_faltante). Un 404 del CRM o cualquier fallo: solo la bitácora; nunca lanza. */

@@ -60,10 +60,10 @@ const tarjetaCon = (titulo, extra = {}) => ({ id: "cmyjn7ul5gr111111111111", tit
 const llamadas = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 /** Corre planear() con el CRM falso y devuelve { salida, preguntas, previas, plan }: `previas` = llamadas a la revisión; `plan` = llamadas al plan. */
-async function correr(ruta, tarjeta, crm) {
+async function correr(ruta, tarjeta, crm, extraContexto = {}) {
   fs.rmSync(LOG, { force: true });
   process.env.CLAUDE_FALSO_LOG = LOG;
-  const contexto = { config: configDe(ruta), registro: registroFalso(), crm, senal: new AbortController().signal };
+  const contexto = { config: configDe(ruta), registro: registroFalso(), crm, senal: new AbortController().signal, ...extraContexto };
   const salida = await planear(contexto, tarjeta);
   const todas = llamadas();
   return {
@@ -247,6 +247,25 @@ try {
     assert.equal(dificultadDeLaTarea(conFalla("Subir el abono [faltaba-plata]", { respuestaDelDueno: respuesta })).dificil, false);
     assert.equal(argumentos[argumentos.indexOf("--model") + 1], modelosVigentes(configDe(REPO_SIN_MANUALES)).planearSencillo, "planearSencillo");
     assert.equal(argumentos[argumentos.indexOf("--model") + 1], modeloDelPaso(configDe(REPO_SIN_MANUALES), "planear", conFalla("Subir el abono [faltaba-plata]")));
+  });
+
+  const intentoPendiente = { numero: 2, etapa: "construir", categoria: "decision_faltante", causa: "Decisión faltante (plata): faltaba ¿Cuánto es el abono mínimo?; asumió 30 %", accion: "esperar", cuentaComoIntento: false };
+
+  await prueba("con Claude en pausa (planea Codex): una decisión pendiente sin respuesta igual se pregunta, sin llamar a Claude", async () => {
+    const { preguntas, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono", { ultimosIntentos: [intentoPendiente] }), crm, { motorDe: () => "codex" });
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(r.previas.length, 0);
+    assert.equal(preguntas.length, 1);
+  });
+
+  await prueba("si crm.preguntar da 409 con una decisión pendiente: planea y deja «no lo vuelvas a asumir»", async () => {
+    const { crm } = crmFalso(() => {
+      throw Object.assign(new Error("El CRM contestó 409."), { status: 409 });
+    });
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [revision-falla]", { ultimosIntentos: [intentoPendiente] }), crm);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.ok(r.plan[0].prompt.includes("no lo vuelvas a asumir") && r.plan[0].prompt.includes("30 %"));
   });
 
   await prueba("si el CRM da 404 al anotar: solo queda en la bitácora local y se pregunta igual", async () => {
