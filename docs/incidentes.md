@@ -1719,3 +1719,704 @@ no está en aizencrm: probar-repetidas.mjs
 no está en aizencrm: probar-sin-latido.mjs
 no está en aizencrm: probar-medir.mjs
 ```
+
+### fecha no registrada · TEparte1 Índices de Message (URGENTE, parte 1)
+<!-- incidente:TEparte1:fecha no registrada -->
+
+- Repo: aizencrm (commit 10347bdb)
+- Qué falló: ya estaba hecho en main antes de construir
+- Causa: El plan pedía la migración 20261125000000_indices_de_actividad y main ya traía 20261125000000_indices_ultima_accion con los mismos índices.
+- Qué se intentó: no registrado
+- Cómo se resolvió: ya estaba hecho en main
+- Regla: Antes de planear o construir, mirar si main ya trae la migración (aunque tenga otro nombre), los archivos y las funciones del plan; si sí, cerrar como hecha con ese commit.
+
+### 2026-11-27 23:28 · us9dddr5 Responder preguntas del Coordinador — parte 1 de 5: guardar la respuesta del dueño en la tarjeta y devolver — parte 1: Reglas puras de «responder» y que plan/r…
+<!-- incidente:us9dddr5:2026-11-27 23:28 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: trabajador.ts
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: trabajador.ts
+```
+
+### 2026-11-27 23:28 · fectt7vs Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de construir — parte 1: Coordinador: contar los intent…
+<!-- incidente:fectt7vs:2026-11-27 23:28 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: tableros.ts, nube.mjs, diagnostico.mjs, bucle.mjs, recoger-errores.mjs y 3 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: tableros.ts
+no está en aizencrm: nube.mjs
+no está en aizencrm: diagnostico.mjs
+no está en aizencrm: bucle.mjs
+no está en aizencrm: recoger-errores.mjs
+no está en aizencrm: probar-fallas-repetidas.mjs
+no está en aizencrm: probar-trabajador.mjs
+no está en aizencrm: probar-repo-equivocado.mjs
+```
+
+### 2026-11-28 00:36 · vvqbipv6 Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de construir — parte 2: CRM: el mismo tope de 2 intent…
+<!-- incidente:vvqbipv6:2026-11-28 00:36 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: reglas-trabajador.ts, diagnostico.mjs, trabajador.ts, tableros.ts, route.ts y 2 más
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: diagnostico.mjs
+no está en aizencrm: trabajador.ts
+no está en aizencrm: tableros.ts
+no está en aizencrm: route.ts
+no está en aizencrm: bucle.mjs
+no está en aizencrm: .mjs
+```
+
+### 2026-11-28 00:40 · vvqbipv6 Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de construir — parte 2: CRM: el mismo tope de 2 intent…
+<!-- incidente:vvqbipv6:2026-11-28 00:40 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: reglas-trabajador.ts, diagnostico.mjs, recoger-errores.mjs, trabajador.ts, tableros.ts y 3 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: diagnostico.mjs
+no está en aizencrm: recoger-errores.mjs
+no está en aizencrm: trabajador.ts
+no está en aizencrm: tableros.ts
+no está en aizencrm: route.ts
+no está en aizencrm: probar-fallas-repetidas.mjs
+no está en aizencrm: avisos-al-dueno.ts
+```
+
+### 2026-11-28 01:43 · xer209ow URGENTE: aviso "Hay versión nueva, actualiza cuando puedas" con botón «Actualizar» en vez de recargar la pantalla de las asesoras (copia de T-735 del tablero S…
+<!-- incidente:xer209ow:2026-11-28 01:43 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: enviar-por-ruta.ts, chat-conversation-panel.tsx, chat-tags-control.tsx
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: enviar-por-ruta.ts
+no está en aizencrm: chat-conversation-panel.tsx
+no está en aizencrm: chat-tags-control.tsx
+```
+
+### 2026-11-28 18:47 · us9dddr5 Responder preguntas del Coordinador — parte 1 de 5: guardar la respuesta del dueño en la tarjeta y devolver — parte 1: Reglas puras de «responder» y que plan/r…
+<!-- incidente:us9dddr5:2026-11-28 18:47 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: trabajador.ts
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: trabajador.ts
+```
+
+### 2026-11-28 19:36 · nvlav2r2 Coordinador: «posible repetida» solo pregunta (no pone ERROR) y ignora las partes de u — parte 1: CRM: «parecidas» deja fuera a toda la familia de la tarea par…
+<!-- incidente:nvlav2r2:2026-11-28 19:36 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: recoger-errores.mjs
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: recoger-errores.mjs
+```
+
+### 2026-11-28 19:38 · nvlav2r2 Coordinador: «posible repetida» solo pregunta (no pone ERROR) y ignora las partes de u — parte 1: CRM: «parecidas» deja fuera a toda la familia de la tarea par…
+<!-- incidente:nvlav2r2:2026-11-28 19:38 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: recoger-errores.mjs, trabajador.ts
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: recoger-errores.mjs
+no está en aizencrm: trabajador.ts
+```
+
+### 2026-11-28 20:29 · vvqbipv6 Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de construir — parte 2: CRM: el mismo tope de 2 intent…
+<!-- incidente:vvqbipv6:2026-11-28 20:29 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/vvqbipvN-coordinador-maximo-N-intentos-por-tarje…
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/vvqbipv6-coordinador-maximo-2-intentos-por-tarjet-nube2 en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FaDX931s2pa2GK41rV
+```
+
+### 2026-11-28 21:00 · mq4s7va1 Responder preguntas del Coordinador — parte 3 de 5: aviso de WhatsApp con formato fijo cuando una tarjeta se para (CRM)
+<!-- incidente:mq4s7va1:2026-11-28 21:00 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: check-tablero-avisos-al-dueno.mjs
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: check-tablero-avisos-al-dueno.mjs
+```
+
+### 2026-11-28 21:01 · 2dtq5xbx Responder preguntas del Coordinador — parte 5 de 5: herramienta de Claude (MCP) «responder_pregunta_de_tarjeta» para responder por voz
+<!-- incidente:2dtq5xbx:2026-11-28 21:01 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: reglas-trabajador.ts, trabajador.ts, tableros-inteligentes.ts, route.ts, tableros.ts
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: trabajador.ts
+no está en aizencrm: tableros-inteligentes.ts
+no está en aizencrm: route.ts
+no está en aizencrm: tableros.ts
+```
+
+### 2026-11-28 21:02 · zq3mhg02 Responder preguntas del Coordinador — parte 2 de 5: caja «Responder y seguir» en la ficha de la tarjeta (CRM) — parte 1: Reglas puras de la caja «Responder y s…
+<!-- incidente:zq3mhg02:2026-11-28 21:02 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: scripts/check-tablero-caja-responder.mjs, .test.ts
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: scripts/check-tablero-caja-responder.mjs
+no está en aizencrm: .test.ts
+```
+
+### 2026-11-28 22:01 · mq4s7va1 Responder preguntas del Coordinador — parte 3 de 5: aviso de WhatsApp con formato fijo cuando una tarjeta se para (CRM)
+<!-- incidente:mq4s7va1:2026-11-28 22:01 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: reglas-trabajador.ts
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: reglas-trabajador.ts
+```
+
+### 2026-11-28 22:01 · 2dtq5xbx Responder preguntas del Coordinador — parte 5 de 5: herramienta de Claude (MCP) «responder_pregunta_de_tarjeta» para responder por voz
+<!-- incidente:2dtq5xbx:2026-11-28 22:01 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: trabajador.ts, tableros.ts, reglas-trabajador.ts, check-tablero-responder.mjs
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: trabajador.ts
+no está en aizencrm: tableros.ts
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: check-tablero-responder.mjs
+```
+
+### 2026-11-28 22:01 · zq3mhg02 Responder preguntas del Coordinador — parte 2 de 5: caja «Responder y seguir» en la ficha de la tarjeta (CRM) — parte 1: Reglas puras de la caja «Responder y s…
+<!-- incidente:zq3mhg02:2026-11-28 22:01 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: reglas-trabajador.ts, supervisor-cargar.mjs, check-tablero-responder.mjs
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: supervisor-cargar.mjs
+no está en aizencrm: check-tablero-responder.mjs
+```
+
+### 2026-11-28 22:01 · jlja0wp3 Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de const — parte 3: Al pararse: explicación de 3 línea…
+<!-- incidente:jlja0wp3:2026-11-28 22:01 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: diagnostico.mjs, bucle.mjs, reglas-trabajador.ts, etapas.mjs, asfgbq9d.md y 3 más
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: diagnostico.mjs
+no está en aizencrm: bucle.mjs
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: etapas.mjs
+no está en aizencrm: asfgbq9d.md
+no está en aizencrm: probar-fallas-repetidas.mjs
+no está en aizencrm: src/x.ts
+no está en aizencrm: avisos-al-dueno.ts
+```
+
+### 2026-11-28 22:05 · 2dhiznjf Responder preguntas del Coordinador — parte 3 de 5: aviso de WhatsApp con formato fijo cuando una tarjeta se pa — parte 1: Reglas puras del aviso de parada: cu…
+<!-- incidente:2dhiznjf:2026-11-28 22:05 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/features/tableros-inteligentes/services/aviso-de-parada.ts, scripts/check-tablero-aviso-de-parada.mjs, avisos-al-dueno.ts
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/features/tableros-inteligentes/services/aviso-de-parada.ts
+no está en aizencrm: scripts/check-tablero-aviso-de-parada.mjs
+no está en aizencrm: avisos-al-dueno.ts
+```
+
+### 2026-11-28 22:38 · jlja0wp3 Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 líneas y partir las grandes antes de const — parte 3: Al pararse: explicación de 3 línea…
+<!-- incidente:jlja0wp3:2026-11-28 22:38 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: bucle.mjs, etapas.mjs, reglas-trabajador.ts, probar-fallas-repetidas.mjs, probar-trabajador.mjs y 2 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: bucle.mjs
+no está en aizencrm: etapas.mjs
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: probar-fallas-repetidas.mjs
+no está en aizencrm: probar-trabajador.mjs
+no está en aizencrm: src/app/x.tsx
+no está en aizencrm: avisos-al-dueno.ts
+```
+
+### 2026-11-28 22:51 · l7ikrpqw Responder preguntas del Coordinador — parte 2 de 5: caja «Responder y seguir» en la ficha de la tarjeta (CRM) — parte 2: Acción de servidor para responder desd…
+<!-- incidente:l7ikrpqw:2026-11-28 22:51 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: caja-de-responder.ts, reglas-trabajador.ts
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: caja-de-responder.ts
+no está en aizencrm: reglas-trabajador.ts
+```
+
+### 2026-11-28 23:26 · l7ikrpqw Responder preguntas del Coordinador — parte 2 de 5: caja «Responder y seguir» en la ficha de la tarjeta (CRM) — parte 2: Acción de servidor para responder desd…
+<!-- incidente:l7ikrpqw:2026-11-28 23:26 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: tableros.ts, reglas-trabajador.ts, tableros-inteligentes-actions.ts, trabajador.ts, check-tablero-responder.mjs y 1 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: tableros.ts
+no está en aizencrm: reglas-trabajador.ts
+no está en aizencrm: tableros-inteligentes-actions.ts
+no está en aizencrm: trabajador.ts
+no está en aizencrm: check-tablero-responder.mjs
+no está en aizencrm: caja-de-responder.ts
+```
+
+### 2026-11-28 23:27 · 2dhiznjf Responder preguntas del Coordinador — parte 3 de 5: aviso de WhatsApp con formato fijo cuando una tarjeta se pa — parte 1: Reglas puras del aviso de parada: cu…
+<!-- incidente:2dhiznjf:2026-11-28 23:27 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: tableros.ts, reglas.ts, resumen-corto.ts, aviso-de-parada.ts, check-tablero-responder.mjs y 4 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: tableros.ts
+no está en aizencrm: reglas.ts
+no está en aizencrm: resumen-corto.ts
+no está en aizencrm: aviso-de-parada.ts
+no está en aizencrm: check-tablero-responder.mjs
+no está en aizencrm: check-tablero-avisos-al-dueno.mjs
+no está en aizencrm: etapas.mjs
+no está en aizencrm: avisos-al-dueno.ts
+```
+
+### 2026-11-29 00:09 · k9njzb5l Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 lí — parte 4: Partir antes de planear (plata + mensajes a clientes o más de 8 archivos) …
+<!-- incidente:k9njzb5l:2026-11-29 00:09 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: config.json, quote-wizard-modal.tsx, bucle.mjs, choques.mjs, config.mjs y 11 más
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: config.json
+no está en aizencrm: quote-wizard-modal.tsx
+no está en aizencrm: bucle.mjs
+no está en aizencrm: choques.mjs
+no está en aizencrm: config.mjs
+no está en aizencrm: config.example.json
+no está en aizencrm: probar-reparto.mjs
+no está en aizencrm: etapas.mjs
+```
+
+### 2026-11-29 00:12 · k9njzb5l Coordinador: máximo 2 intentos por tarjeta, parar con explicación de 3 lí — parte 4: Partir antes de planear (plata + mensajes a clientes o más de 8 archivos) …
+<!-- incidente:k9njzb5l:2026-11-29 00:12 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: choques.mjs, reparto.mjs, config.mjs, bucle.mjs, etapas.mjs y 11 más
+- Qué se intentó: intento 2 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: choques.mjs
+no está en aizencrm: reparto.mjs
+no está en aizencrm: config.mjs
+no está en aizencrm: bucle.mjs
+no está en aizencrm: etapas.mjs
+no está en aizencrm: repo-correcto.mjs
+no está en aizencrm: quotes/x.tsx
+no está en aizencrm: src/components/quotes/x.tsx
+```
+
+### 2026-11-29 00:29 · q0foc3qq Responder preguntas del Coordinador — parte 2 de 5: caja «Responder y seguir» en la ficha de la tarjeta (CRM) — parte 3: Caja «El Coordinador te pregunta» en l…
+<!-- incidente:q0foc3qq:2026-11-29 00:29 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: caja-de-responder.ts, tableros.ts, FichaTarjeta.tsx
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: caja-de-responder.ts
+no está en aizencrm: tableros.ts
+no está en aizencrm: FichaTarjeta.tsx
+```
+
+### 2026-11-29 01:38 · 9sex3rb3 Coordinador: si falla, corregir solo el error exacto (no rehacer todo); máximo 2 intentos; al — parte 1: Regla pura: el segundo intento repara el mismo trabajo…
+<!-- incidente:9sex3rb3:2026-11-29 01:38 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/NsexNrbN-coordinador-si-falla-corregir-solo-el-e…
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/9sex3rb3-coordinador-si-falla-corregir-solo-el-er en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FccWJv9qffSEvN3PZD
+```
+
+### 2026-11-29 01:38 · n70892kw Responder preguntas del Coordinador — parte 4 de 5: el Coordinador sigue solo con la respuesta del dueño (un intento — parte 2: El Coordinador lee la respuesta…
+<!-- incidente:n70892kw:2026-11-29 01:38 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: trabajador-tablero/lib/respuesta-del-dueno.mjs, trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs, asfgbq9d.md
+- Qué se intentó: intento 1 de 2 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: trabajador-tablero/lib/respuesta-del-dueno.mjs
+no está en aizencrm: trabajador-tablero/pruebas/probar-respuesta-del-dueno.mjs
+no está en aizencrm: asfgbq9d.md
+```
+
+### 2026-11-29 03:50 · 36dk5xwh Responder preguntas del Coordinador — parte 4 de 5: el Coordinador sigue solo con la respuesta — parte 3: Con respuesta del dueño, un solo intento más: si fall…
+<!-- incidente:36dk5xwh:2026-11-29 03:50 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/NdkNxwh-responder-preguntas-del-coordinador-par…
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/36dk5xwh-responder-preguntas-del-coordinador-part en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FcQZToQ7tgHfgVadtT
+```
+
+### 2026-11-29 04:10 · 36dk5xwh Responder preguntas del Coordinador — parte 4 de 5: el Coordinador sigue solo con la respuesta — parte 3: Con respuesta del dueño, un solo intento más: si fall…
+<!-- incidente:36dk5xwh:2026-11-29 04:10 -->
+
+- Repo: aizencrm
+- Qué falló: se cortó: misma causa que el intento anterior
+- Causa: nube_sin_resultado: La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/NdkNxwh-responder-preguntas-del-coordinador-par…
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: no hay nada distinto que probar: la causa es la misma que la del intento anterior (nube_sin_resultado: La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ta…); se co…
+- Qué se intentó: intento 2 de 3 (nube_sin_resultado, con la estrategia sesion_nueva; nube_sin_resultado: misma causa que el intento anterior, nada distinto que probar; no se repite el mismo plan)
+- Cómo se resolvió: pasó al dueño (ERROR) sin otra reparación igual
+- Regla: Si la falla repite la causa del intento anterior, no se repara igual: se espera a la dependencia o se corta con el motivo.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/36dk5xwh-responder-preguntas-del-coordinador-part-nube2 en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FdWThQvUhnjnVvtU9k
+```
+
+### 2026-11-29 05:19 · 3y3swas4 Medir el consumo de Claude por pieza (T-587, paso 2): guardar el uso real de ca — parte 2: El CRM recibe y guarda las corridas: tablas nuevas, ruta /api/trabaj…
+<!-- incidente:3y3swas4:2026-11-29 05:19 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: prisma/migrations/20261129010000_consumo_de_claude/migration.sql, src/features/tableros-inteligentes/services/consumo-claude.ts, s…
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Leer el error completo, no solo la primera línea.
+
+Líneas del error:
+
+```
+no está en aizencrm: prisma/migrations/20261129010000_consumo_de_claude/migration.sql
+no está en aizencrm: src/features/tableros-inteligentes/services/consumo-claude.ts
+no está en aizencrm: src/app/api/trabajador/consumo/route.ts
+no está en aizencrm: scripts/check-consumo-claude-migracion.mjs
+no está en aizencrm: scripts/check-consumo-claude.mjs
+```
+
+### 2026-11-29 13:17 · t1ablacz Medir el consumo de Claude por pieza (T-587, paso 2): guardar el uso real de cada corrida del Co — parte 3: Historial del % de uso cada hora y bloque «Consumo …
+<!-- incidente:t1ablacz:2026-11-29 13:17 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/features/tableros-inteligentes/services/reglas-consumo-claude.ts, src/features/tableros-inteligentes/components/ConsumoDeClaud…
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/features/tableros-inteligentes/services/reglas-consumo-claude.ts
+no está en aizencrm: src/features/tableros-inteligentes/components/ConsumoDeClaude.tsx
+```
+
+### 2026-11-29 14:13 · kovmdkvx Coordinador: revisar solo la sesión de la nube antes de preguntarle al dueño — parte 2: Cuando se deshace una subida, la causa trae el arranque del contenedor
+<!-- incidente:kovmdkvx:2026-11-29 14:13 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: actualizar.sh
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: actualizar.sh
+```
+
+### 2026-11-29 15:42 · kovmdkvx Coordinador: revisar solo la sesión de la nube antes de preguntarle al dueño — parte 2: Cuando se deshace una subida, la causa trae el arranque del contenedor
+<!-- incidente:kovmdkvx:2026-11-29 15:42 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: llegó al tope de 2 intentos reales: no se prueba otra vez, pasa al dueño
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; nube_sin_resultado: ya son 2 intentos reales (tope 2): queda en ERROR, solo Reintentar del dueño)
+- Cómo se resolvió: pasó al dueño con un resumen de la falla (ERROR)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/kovmdkvx-coordinador-revisar-solo-la-sesion-de-la en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FasA417B1Hp1VAMB4L
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
+
+### 2026-11-29 16:07 · v9hz8ixt Coordinador: preguntar ANTES de planear — parte 1 de 2: revisión previa de decisione — parte 2: CRM servidor: estado «esperando respuesta» antes de planear, si…
+<!-- incidente:v9hz8ixt:2026-11-29 16:07 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: pregunta-previa.test.ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: pregunta-previa.test.ts
+```
+
+### 2026-11-29 16:47 · k876jpbg Coordinador: preguntar ANTES de planear — parte 1 de 2: revisión previa de decisiones que faltan y — parte 3: Pantalla: la tarjeta se ve «Esperando respuesta» …
+<!-- incidente:k876jpbg:2026-11-29 16:47 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: caja-de-responder.test.ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: caja-de-responder.test.ts
+```
+
+### 2026-11-29 17:36 · mgv39ezc Coordinador: preguntar ANTES de planear — parte 1 de 2: revisión previa de dec — parte 4: Conectar la revisión previa al Coordinador antes de planear y mandar …
+<!-- incidente:mgv39ezc:2026-11-29 17:36 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: probar-pregunta-antes-de-planear.mjs, docs/asesor/precios.md
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: probar-pregunta-antes-de-planear.mjs
+no está en aizencrm: docs/asesor/precios.md
+```
+
+### 2026-11-29 19:13 · a4nqeext Coordinador: preguntar ANTES de planear — parte 2 de 2: planear con la respuesta d — parte 2: Coordinador: el plan repite la respuesta del dueño, y el cliente …
+<!-- incidente:a4nqeext:2026-11-29 19:13 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: .md
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: .md
+```
+
+### 2026-11-29 20:10 · fkikzf1q Coordinador: preguntar ANTES de planear — parte 2 de 2: planear con la respuesta del — parte 3: Coordinador: en el reintento detecta la decisión faltante, la a…
+<!-- incidente:fkikzf1q:2026-11-29 20:10 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/fkikzf1q-coordinador-preguntar-antes-de-planear-p en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6Fc2qG8bBquae8jR3NV
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
