@@ -8,7 +8,18 @@ let entrada = "";
 for await (const pedazo of process.stdin) entrada += pedazo;
 if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${JSON.stringify({ destino, remoto, entrada })}\n`);
 
-if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "typeerror") {
+if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_FALLA === "1") {
+  // 29-nov-2026: no se puede leer el log de actualizar.sh (la lectura que hace el Coordinador antes de deshacer).
+  console.error("ssh: connect to host servidor-falso port 22: Connection refused");
+  process.exit(255);
+} else if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_LOG) {
+  // 29-nov-2026: el log de actualizar.sh que imprime el servidor (el texto de la variable).
+  console.log(process.env.SSH_FALSO_ACTUALIZAR_LOG);
+} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_ARRANQUE_FALLA === "1") {
+  // 29-nov-2026: no se puede leer el arranque del contenedor (el comando de logs falla desde la 1.ª lectura).
+  console.error("Error response from daemon: No such container: crm-app");
+  process.exit(1);
+} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "typeerror") {
   // 24-nov-2026 (parte 3): un error del programa al arrancar la versión nueva.
   console.log("2026-11-24T10:00:00Z TypeError: Cannot read properties of undefined (reading 'compra')\n2026-11-24T10:00:01Z    at editarCompra (src/compras.ts:12:3)");
 } else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "503") {

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { cargar } from "../../scripts/supervisor-cargar.mjs";
 import { crearVigilante, sumarDescendientes } from "../lib/atasco.mjs";
-import { crearPlanificador, crearRevisorDeNuevo, crearSemaforo, procesar, queTomarEsperandoVersion, reparacionDeLaTarjeta, unaVuelta } from "../lib/bucle.mjs";
+import { crearPlanificador, crearRevisorDeNuevo, crearSemaforo, procesar, queTomarEsperandoVersion, reparacionDeLaTarjeta, resolverLaSubidaDeshecha, unaVuelta } from "../lib/bucle.mjs";
 import { PRIORIDAD, crearColaPesada } from "../lib/cola.mjs";
 import { archivosDelPlan, candidatasQueChocan, huellaDeTarjeta, moduloDe, motivoDeChoque } from "../lib/choques.mjs";
 import { completarConfig as completarConfigReal } from "../lib/config.mjs";
@@ -2964,6 +2964,8 @@ const anotarIntento = (t, datos, accion, cuentaComoIntento) => {
  * Con `versionCaida`, después del primer /login /api/version contesta 502 (todo el servidor caído).
  */
 let arranqueFalso = null;
+/** Si tiene valor, /api/version contesta esa versión (el servidor "no bajó" la imagen nueva). */
+let versionFalsa = null;
 
 const servidor = http.createServer(async (pedido, respuesta) => {
   const contestar = (codigo, datos) => {
@@ -2972,6 +2974,7 @@ const servidor = http.createServer(async (pedido, respuesta) => {
   };
   if (pedido.method === "GET" && pedido.url === "/api/version") {
     if (arranqueFalso?.versionCaida && arranqueFalso.pedidas > 0) return contestar(502, { ok: false });
+    if (versionFalsa) return contestar(200, { version: versionFalsa });
     return contestar(200, { version: shaDe("main") });
   }
   if (pedido.method === "GET" && pedido.url === "/login" && arranqueFalso) {
@@ -4171,6 +4174,76 @@ process.exit(real.status ?? 1);
     // Sin logs del servidor ni ciDeRama.log en esta configuración: no hay de dónde sacar la causa.
     assert.ok(["desconocida", "pasajera"].includes(error.reversion.clase), error.reversion.clase);
     assert.match(resultado.motivo, /Causa \(en sencillo\): /);
+    sinRestos();
+  });
+
+  /**
+   * 29-nov-2026 (parte 2 de «revisar solo la sesión de la nube»): sube un cambio y /api/version se queda en la versión de antes
+   * (reloj falso: no se espera de verdad). Antes de deshacer, el Coordinador lee el log de actualizar.sh y el arranque del
+   * contenedor. Devuelve el error de la subida deshecha y lo que el bucle manda a crm.error con esa causa.
+   */
+  const subidaSinArrancar = async (nombre, entorno) => {
+    const { rama, commit, base } = ramaEnElRemoto(nombre, `${nombre}.txt`, `${nombre}\n`);
+    const tarjeta = { id: `${nombre}-id`, titulo: `Cambio ${nombre}`, repo: "aizencrm", zonasAprobadas: [], resultado: { paso: true, rama, commit, base, subeSolo: true } };
+    let ahora = Date.now();
+    const tiempo = { ahora: () => ahora, dormir: async (ms) => void (ahora += ms) };
+    versionFalsa = base;
+    Object.assign(process.env, { SSH_FALSO_ACTUALIZAR_LOG: `bajando imagen\nlisto: version ${commit}`, ...entorno });
+    const sshAntes = leerLog(LOGS.ssh).length;
+    let deshecha;
+    try {
+      deshecha = await subir({ config, registro, tiempo }, tarjeta).then(
+        () => assert.fail("tenía que deshacerse"),
+        (e) => e,
+      );
+    } finally {
+      versionFalsa = null;
+      for (const clave of ["SSH_FALSO_ACTUALIZAR_LOG", "SSH_FALSO_ARRANQUE_FALLA", "SSH_FALSO_LOGS_ARRANQUE"]) delete process.env[clave];
+    }
+    assert.match(execFileSync("git", ["--git-dir", REMOTO, "log", "-1", "--format=%s", "main"], { encoding: "utf8" }), /^revert: deshacer /, "se deshizo");
+    assert.equal(deshecha.reversion?.ok, true, deshecha.message);
+    // La lectura del arranque es la de ssh.logs ("logs-falso"), además de la de actualizar.sh.
+    const leidas = leerLog(LOGS.ssh).slice(sshAntes).map((l) => l.remoto);
+    assert.ok(leidas.some((r) => r.startsWith("tail -n")) && leidas.includes("logs-falso"), `leyó actualizar.sh y el arranque: ${leidas.join(" | ")}`);
+    // Lo que el bucle manda a crm.error: la subida deshecha ya llegó al tope de subidas.
+    const aCrm = [];
+    const crmFalso = {
+      error: async (id, motivo, zonas, reversion, extra) => (aCrm.push({ id, motivo, extra }), { ok: true }),
+      soltar: async () => ({ ok: true }),
+      causaExterna: async () => ({ ok: true }),
+      aviso: async () => ({ ok: true }),
+    };
+    const previos = Array.from({ length: 2 }, () => ({ accion: "esperar", etapa: "subir", categoria: "subida_revertida", causa: "Subida deshecha" }));
+    const diagnostico = { categoria: "otra", causa: "Se subió, no arrancó y se deshizo", error: deshecha.message };
+    await resolverLaSubidaDeshecha(
+      { crm: crmFalso, config: { ...config, bitacora: { ...config.bitacora, activa: false } }, registro },
+      { ...tarjeta, ultimosIntentos: previos },
+      "subir",
+      deshecha,
+      { diagnostico, intento: { etapa: "subir", categoria: "otra", causa: diagnostico.causa, error: deshecha.message }, motivo: deshecha.message, causaParaLaTarjeta: diagnostico.causa },
+    );
+    assert.equal(aCrm.length, 1, "la subida deshecha llegó a crm.error");
+    return { deshecha, error: aCrm[0].extra.error };
+  };
+
+  await prueba("29-nov parte 2 (a): subida deshecha con log de arranque: el error de crm.error empieza con «Últimas 30 líneas» y trae el arranque", async () => {
+    const { deshecha, error } = await subidaSinArrancar("parte2-con-arranque", { SSH_FALSO_LOGS_ARRANQUE: "1" });
+    assert.match(deshecha.message, /Arranque del contenedor \(logs-falso\), últimas 2 líneas:\n[^\n]*P3009/, "la causa trae el bloque del arranque");
+    assert.ok(error.startsWith("Últimas 30 líneas"), `empieza con «Últimas 30 líneas»: ${error.slice(0, 60)}`);
+    assert.match(error, /P3009 migrate found failed migrations/, "trae líneas del arranque");
+    assert.match(error, /docker\/entrypoint\.sh: npx prisma migrate deploy exited with code 1/);
+    assert.ok(deshecha.reversion.ultimas.length <= 30);
+    assert.match(deshecha.reversion.ultimas[0], /bajando imagen/, "primero las líneas de actualizar.sh");
+    assert.match(deshecha.reversion.ultimas.at(-1), /entrypoint\.sh/, "después las del arranque");
+    sinRestos();
+  });
+
+  await prueba("29-nov parte 2 (b): la lectura del arranque falla: la causa dice cuál falló y por qué, y se deshace igual", async () => {
+    const { deshecha, error } = await subidaSinArrancar("parte2-sin-arranque", { SSH_FALSO_ARRANQUE_FALLA: "1" });
+    assert.match(deshecha.message, /No se pudo leer el arranque del contenedor \(logs-falso\): [^\n]*No such container/);
+    assert.doesNotMatch(deshecha.message, /Arranque del contenedor \(logs-falso\), últimas/);
+    assert.equal(deshecha.reversion.ok, true);
+    assert.match(error, /No se pudo leer el arranque del contenedor \(logs-falso\)/, "la causa va en el error que llega a crm.error");
     sinRestos();
   });
 
