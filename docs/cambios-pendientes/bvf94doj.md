@@ -1,2 +1,0 @@
-## Módulos
-- `tablero-ia`: en la ficha de la tarjeta, cuando está en ERROR o con una pregunta del agente (plan listo o por revisar), quien puede aprobarla (dueño o ADMIN) ve «El Coordinador te pregunta» y la caja «Responder y seguir»: la respuesta queda en la tarjeta («Tu respuesta: …», y en el historial «Nota: respuesta del dueño: …») y la tarjeta vuelve a la fila con un intento más. Con el Coordinador trabajando (Planeando, En curso, Subiendo) la caja no sale. En ERROR la caja va encima de «Reintentar», que sigue ahí.

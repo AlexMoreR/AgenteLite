@@ -1,2 +1,0 @@
-## Advertencias de operación
-- `segundo-intento`: el segundo intento corrige solo el error (mismo plan y misma rama, con el log real); se vuelve a planear solo con plan malo (archivo inexistente, repo equivocado, decisión que faltaba), dejando una línea «Plan mal: …»; el repo equivocado se cambia una sola vez; al segundo fallo la tarjeta queda en ERROR y el WhatsApp 👩‍💻 COORDINADOR lleva una pregunta de una línea.

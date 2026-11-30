@@ -1,2 +1,0 @@
-## Advertencias de operación
-- `tablero_ia_esperando_respuesta`: en el Tablero IA, una tarjeta APROBADO con pregunta previa sin contestar muestra la etiqueta ámbar «Esperando respuesta» con la pregunta en el mapa y la ficha, y la caja «Responder y seguir» con la ayuda «Contesta y el Coordinador vuelve a planearla»; el panel «Coordinador en vivo» tiene el bloque «Preguntas antes de planear (7 días)» (tarjetas preguntadas, respuestas llegadas y tiempo esperando, mediana / máximo en minutos).
