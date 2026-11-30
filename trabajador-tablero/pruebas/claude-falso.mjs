@@ -270,6 +270,9 @@ if (prompt.startsWith("Eres el revisor previo del Coordinador")) {
     process.exit(1);
   }
   if (tituloPrevio.includes("[revision-basura]")) console.log("No sé qué decir.");
+  // [faltaba-plata] (reintento, 29-nov-2026 parte 3): dice que al plan anterior le faltó una decisión de plata; [faltaba-rara] usa una categoría que no existe.
+  else if (tituloPrevio.includes("[faltaba-plata]") && prompt.includes("Es un REINTENTO")) console.log("FALTABA: plata | ¿Cuánto es el abono mínimo? | asumió un abono de 50 %");
+  else if (tituloPrevio.includes("[faltaba-rara]") && prompt.includes("Es un REINTENTO")) console.log("FALTABA: tecnica | ¿Qué versión de node? | asumió la 20");
   else if (tituloPrevio.includes("[falta-plata]")) {
     if (prompt.includes("DECISION-ESCRITA")) console.log("YA_DECIDIDO: plata | docs/asesor/precios.md");
     else console.log("FALTA: plata | 3 | ¿Cuánto es el abono mínimo?");

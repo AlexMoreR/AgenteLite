@@ -12,6 +12,7 @@ import { completarConfig } from "../lib/config.mjs";
 import { procesar } from "../lib/bucle.mjs";
 import { planear } from "../lib/etapas.mjs";
 import { crearCrm } from "../lib/crm.mjs";
+import { dificultadDeLaTarea, modeloDelPaso, modelosVigentes } from "../lib/modelos.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "pregunta-previa-"));
@@ -68,13 +69,15 @@ async function correr(ruta, tarjeta, crm) {
   return {
     salida,
     registro: contexto.registro,
+    carpetaDeTrabajo: contexto.config.carpetaTrabajo,
     previas: todas.filter((c) => c.prompt.startsWith("Eres el revisor previo del Coordinador")),
     plan: todas.filter((c) => !c.prompt.startsWith("Eres el revisor previo del Coordinador") && c.modo === "plan"),
   };
 }
-const crmFalso = (respuesta = { ok: true, estado: "APROBADO" }) => {
+const crmFalso = (respuesta = { ok: true, estado: "APROBADO" }, { decisionFaltante = true } = {}) => {
   const preguntas = [];
-  return { preguntas, crm: { cambiarRepoAlPlanear: async () => ({ ok: false }), preguntar: async (id, datos) => (preguntas.push([id, datos]), typeof respuesta === "function" ? respuesta() : respuesta) } };
+  const faltantes = [];
+  return { preguntas, faltantes, crm: { cambiarRepoAlPlanear: async () => ({ ok: false }), ...(decisionFaltante ? { decisionFaltante: async (id, datos) => (faltantes.push([id, datos]), typeof decisionFaltante === "function" ? decisionFaltante() : { ok: true }) } : {}), preguntar: async (id, datos) => (preguntas.push([id, datos]), typeof respuesta === "function" ? respuesta() : respuesta) } };
 };
 
 let pruebas = 0;
@@ -177,6 +180,101 @@ try {
     const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]"), { cambiarRepoAlPlanear: async () => ({ ok: false }) });
     assert.match(r.salida.plan, /PLAN para/);
     assert.equal(r.previas.length, 0);
+  });
+
+  // ---- Parte 3 (29-nov-2026): en el reintento, la decisión faltante se anota y se pregunta antes de volver a planear ----
+  const FALLA = { motivo: "El abono salió mal", cuando: "2026-11-29T10:00:00Z" };
+  const NOTA = { numero: 2, etapa: "planear", categoria: "decision_faltante", causa: "Decisión faltante (plata): faltaba ¿Cuánto es el abono mínimo?; asumió un abono de 50 %", accion: "esperar", cuentaComoIntento: false };
+
+  await prueba("falla previa + FALTABA: anota la decisión, pregunta al dueño y no abre la sesión del plan", async () => {
+    const { preguntas, faltantes, crm } = crmFalso();
+    const tarjeta = tarjetaCon("Subir el abono [faltaba-plata]", { intentos: 2, plan: "SUPUESTOS:\n- abono 50 %\n", resultado: { error: FALLA } });
+    const r = await correr(REPO_SIN_MANUALES, tarjeta, crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 0, "no se abrió la sesión del plan");
+    assert.deepEqual(faltantes, [["cmyjn7ul5gr111111111111", { categoria: "plata", falto: "¿Cuánto es el abono mínimo?", asumio: "asumió un abono de 50 %" }]]);
+    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+    assert.ok(r.previas[0].prompt.includes("abono 50 %"), "la revisión recibió los supuestos del plan anterior");
+    const bitacora = fs.readFileSync(path.join(r.carpetaDeTrabajo, "incidentes", "aizencrm.md"), "utf8");
+    assert.match(bitacora, /decisión faltante/);
+  });
+
+  await prueba("si la decisión ya estaba anotada no se anota otra vez, pero se pregunta", async () => {
+    const { preguntas, faltantes, crm } = crmFalso();
+    const tarjeta = tarjetaCon("Subir el abono [faltaba-plata]", { intentos: 2, ultimosIntentos: [NOTA], resultado: { error: FALLA } });
+    const r = await correr(REPO_SIN_MANUALES, tarjeta, crm);
+    assert.equal(faltantes.length, 0);
+    assert.equal(preguntas.length, 1);
+    assert.equal(r.plan.length, 0);
+  });
+
+  await prueba("una categoría que no es de las 4 en FALTABA se descarta: se planea como hoy", async () => {
+    const { preguntas, faltantes, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir [faltaba-rara]", { intentos: 2, resultado: { error: FALLA } }), crm);
+    assert.equal(faltantes.length + preguntas.length, 0);
+    assert.match(r.salida.plan, /PLAN para/);
+  });
+
+  await prueba("Sonnet falla pero hay una decisión pendiente sin respuesta: aun así pregunta", async () => {
+    const { preguntas, faltantes, crm } = crmFalso();
+    const tarjeta = tarjetaCon("Subir el abono [revision-falla]", { intentos: 2, ultimosIntentos: [NOTA], resultado: { error: FALLA } });
+    const r = await correr(REPO_SIN_MANUALES, tarjeta, crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 0);
+    assert.equal(faltantes.length, 0);
+    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+  });
+
+  await prueba("Sonnet dice que no falta nada pero hay una decisión pendiente: pregunta igual", async () => {
+    const { preguntas, crm } = crmFalso();
+    const tarjeta = tarjetaCon("Subir el abono", { intentos: 2, ultimosIntentos: [NOTA], resultado: { error: FALLA } });
+    const r = await correr(REPO_SIN_MANUALES, tarjeta, crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.equal(preguntas.length, 1);
+  });
+
+  await prueba("con 3 rondas hechas: planea y el prompt dice «no lo vuelvas a asumir» con la suposición anterior", async () => {
+    const { preguntas, crm } = crmFalso();
+    const rondas = [1, 2, 3].map((ronda) => ({ pregunta: `otra pregunta ${ronda}`, categoria: "politica", ronda, cuando: "2026-11-29T09:00:00Z", respondidaEn: "2026-11-29T09:30:00Z" }));
+    const tarjeta = tarjetaCon("Subir el abono", { intentos: 2, ultimosIntentos: [NOTA], resultado: { error: FALLA, preguntasPrevias: rondas } });
+    const r = await correr(REPO_SIN_MANUALES, tarjeta, crm);
+    assert.equal(preguntas.length, 0);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(r.plan.length, 1);
+    assert.ok(r.plan[0].prompt.includes("no lo vuelvas a asumir"));
+    assert.ok(r.plan[0].prompt.includes("asumió un abono de 50 %"));
+  });
+
+  await prueba("con respuesta del dueño posterior a la falla: anota y planea con la respuesta, sin preguntar (y Sonnet planea una tarjeta sencilla)", async () => {
+    const { preguntas, faltantes, crm } = crmFalso();
+    const resultado = { error: FALLA, respuestaDelDueno: { texto: "El abono es del 30 %", pregunta: "¿Cuánto es el abono mínimo?", cuando: "2026-11-29T11:00:00Z" } };
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [faltaba-plata]", { intentos: 1, resultado }), crm);
+    assert.equal(preguntas.length, 0);
+    assert.equal(faltantes.length, 1);
+    assert.equal(r.plan.length, 1);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.ok(r.plan[0].prompt.includes("El abono es del 30 %"));
+    const argumentos = r.plan[0].argumentos;
+    // La respuesta del dueño no vuelve difícil a la tarjeta: el modelo es el de planearSencillo (el de la config vigente, hoy Opus por la regla del 27-nov).
+    assert.equal(dificultadDeLaTarea(tarjetaCon("Subir el abono", { resultado })).dificil, false);
+    assert.equal(argumentos[argumentos.indexOf("--model") + 1], modelosVigentes(configDe(REPO_SIN_MANUALES)).planearSencillo, "el modelo de planearSencillo");
+    assert.equal(modeloDelPaso(configDe(REPO_SIN_MANUALES), "planear", tarjetaCon("Subir el abono", { resultado }), Date.parse("2026-11-01T00:00:00Z")), "sonnet", "antes del cambio del 27-nov, planearSencillo es Sonnet");
+  });
+
+  await prueba("si el CRM da 404 en decisionFaltante: solo queda la bitácora local y se sigue preguntando", async () => {
+    const { preguntas, faltantes, crm } = crmFalso(undefined, { decisionFaltante: () => ({ ok: false, status: 404 }) });
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [faltaba-plata]", { intentos: 2, resultado: { error: FALLA } }), crm);
+    assert.equal(faltantes.length, 1);
+    assert.equal(preguntas.length, 1);
+    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.ok(r.registro.avisos.some((a) => /404/.test(a)));
+    assert.ok(fs.existsSync(path.join(r.carpetaDeTrabajo, "incidentes", "aizencrm.md")));
+  });
+
+  await prueba("si crm.decisionFaltante lanza un error: no frena la tarjeta", async () => {
+    const { crm } = crmFalso(undefined, { decisionFaltante: () => { throw new Error("red caída"); } });
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [faltaba-plata]", { intentos: 2, resultado: { error: FALLA } }), crm);
+    assert.equal(r.salida.esperandoRespuesta, true);
   });
 
   await prueba("en el bucle: devuelve «Esperando respuesta», sin plan, sin /error y sin contar intento", async () => {

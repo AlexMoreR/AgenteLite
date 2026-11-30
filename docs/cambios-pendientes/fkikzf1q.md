@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `decision_faltante_en_reintento`: en un reintento, la revisión previa (Sonnet) lee la causa de la falla, los SUPUESTOS del plan anterior y la respuesta del dueño; si dice `FALTABA: <categoría> | ... | ...`, el Coordinador anota la decisión faltante (CRM y bitácora) y la pregunta antes de volver a planear. Sin respuesta posterior del dueño no se planea; con 3 rondas hechas se planea y el plan no puede volver a asumir lo que falló. Con un CRM sin la acción (404) solo queda la bitácora local.

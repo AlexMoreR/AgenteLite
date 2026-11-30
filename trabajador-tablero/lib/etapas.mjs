@@ -52,7 +52,15 @@ import {
   webDeGithub,
 } from "./git.mjs";
 import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
-import { decidirAntesDePlanear, promptDeRevisionPrevia } from "./decisiones-del-dueno.mjs";
+import {
+  TOPE_DE_RONDAS,
+  decidirAntesDePlanear,
+  decisionFaltanteDelReintento,
+  decisionFaltantePendiente,
+  esDecisionYaAnotada,
+  esReintentoDeLaTarjeta,
+  promptDeRevisionPrevia,
+} from "./decisiones-del-dueno.mjs";
 import { dependenciasDeLaRespuesta, esSoloLoDeMain, firmasDeFalla, yaEstaHechoDe } from "./revision-previa.mjs";
 import { evidenciaDeCriterios, instruccionDeEvidencia } from "./criterios.mjs";
 import {
@@ -80,7 +88,7 @@ import { migracionDestructiva } from "./riesgo.mjs";
 import { opcionDeLaPregunta, preguntasAbiertasDelPlan, repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
 import { motivoFrenaEnFeatures, repoParaLaTarjeta } from "./features-auto.mjs";
 import { MINUTOS_PARA_RESOLVER, resolverChoque } from "./resolver-choque.mjs";
-import { ORDEN_DE_DECISIONES_DEL_DUENO, bloqueDeLaRespuesta, respuestaDeLaTarjeta, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
+import { ORDEN_DE_DECISIONES_DEL_DUENO, bloqueDeLaRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestaSinUsar, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
 import {
   CONFIRMACION_BOT_VENTAS,
   CONFIRMACION_CHATS,
@@ -875,13 +883,20 @@ function instruccionDeOtroRepo(repo) {
   return `Si lo pedido vive en el OTRO repo (los archivos, pantallas o tablas que hay que cambiar están en "${otro}" y no en "${repo.clave}"), no planees aquí: escribe en una línea sola, al principio de la línea, "OTRO_REPO: ${otro} — <motivo en una frase>". El Coordinador le cambia el repo a la tarjeta y la vuelve a planear allá. No lo pidas con NECESITO ni como pregunta abierta.`;
 }
 
-/** Las decisiones del dueño que faltaban y el plan debe dejar escritas como supuesto (3.ª ronda de preguntas previas); vacío sin ellas. */
+/**
+ * Las decisiones del dueño que faltaban y el plan debe dejar escritas como supuesto (3.ª ronda de preguntas previas); vacío sin ellas.
+ * Las que traen `asumio` son decisiones que un intento anterior ya asumió y por las que falló (29-nov-2026, parte 3).
+ */
 function bloqueDeLoQueAsumi(asumido) {
   const lista = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
   if (!lista.length) return "";
   return [
     "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:",
-    ...lista.map((decision) => `- (${decision.categoria}) ${decision.pregunta}`),
+    ...lista.map((decision) =>
+      decision.asumio
+        ? `- (${decision.categoria}) ${decision.pregunta}: el intento anterior asumió ${decision.asumio} y falló: no lo vuelvas a asumir.`
+        : `- (${decision.categoria}) ${decision.pregunta}`,
+    ),
   ].join("\n");
 }
 
@@ -1739,34 +1754,93 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     const rondasHechas = historial.length;
     // Las respuestas ya dadas: la última (respuestaDelDueno) y las de las rondas viejas, para no volver a preguntar lo mismo.
     const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn)].filter(Boolean);
-    const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
-    const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
-    fs.mkdirSync(carpeta, { recursive: true });
-    const prompt = promptDeRevisionPrevia({ tarjeta, manuales: manuales.join("\n\n").slice(0, TOPE_DE_LETRAS_DE_MANUALES) });
-    const argumentos = ["-p", "--model", MODELO_DE_LA_REVISION_PREVIA, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
-    const texto = await claude(contexto, argumentos, prompt, {
-      cwd: carpeta,
-      timeoutMs: MINUTOS_DE_LA_REVISION_PREVIA * MINUTO,
-      que: "revisar las decisiones antes de planear",
-      consumo: { tarjetaId: tarjeta.id, paso: "revision-previa", intento: tarjeta.intentos ?? 1 },
-    });
-    const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
+    const reintento = esReintentoDeLaTarjeta(tarjeta);
+    // Una lectura corta de Sonnet. Si falla (límite, tiempo, red) se sigue: una decisión pendiente se pregunta igual.
+    let texto = null;
+    try {
+      const manuales = await manualesParaLaRevisionPrevia(repo, tarjeta);
+      const carpeta = path.join(config.carpetaTrabajo, "revision-previa", idCorto(tarjeta.id));
+      fs.mkdirSync(carpeta, { recursive: true });
+      const prompt = promptDeRevisionPrevia({ tarjeta, manuales: manuales.join("\n\n").slice(0, TOPE_DE_LETRAS_DE_MANUALES) });
+      const argumentos = ["-p", "--model", MODELO_DE_LA_REVISION_PREVIA, "--permission-mode", "plan", "--output-format", "json", "--disallowedTools", "Edit", "Write", "Bash", "WebFetch", "Read", "Grep"];
+      texto = await claude(contexto, argumentos, prompt, {
+        cwd: carpeta,
+        timeoutMs: MINUTOS_DE_LA_REVISION_PREVIA * MINUTO,
+        que: "revisar las decisiones antes de planear",
+        consumo: { tarjetaId: tarjeta.id, paso: "revision-previa", intento: tarjeta.intentos ?? 1 },
+      });
+    } catch (error) {
+      registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se sigue sin esa lectura`);
+    }
+
+    // Decisión faltante (29-nov-2026, parte 3): en un reintento Sonnet puede decir que al plan anterior le faltó una decisión del dueño.
+    const faltaba = reintento && texto ? decisionFaltanteDelReintento(texto) : null;
+    if (faltaba && !esDecisionYaAnotada({ tarjeta, decision: faltaba })) await anotarDecisionFaltante(contexto, tarjeta, faltaba);
+    const respondioDespuesDeLaFalla = respuestaSinUsar(tarjeta) && reintento;
+    // Sin respuesta posterior: lo anotado antes (o ahora) y sin contestar se pregunta antes de planear, aunque Sonnet no haya dicho nada.
+    const pendiente = respondioDespuesDeLaFalla ? null : decisionFaltantePendiente(tarjeta) ?? faltaba;
+    // Con la respuesta del dueño a la falla: ya se anotó y se planea con ella, sin volver a preguntar.
+    if (respondioDespuesDeLaFalla) return { asumido: [] };
+
+    const decision = texto ? decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas }) : { accion: "planear", asumido: [] };
+    if (pendiente) {
+      if (rondasHechas >= TOPE_DE_RONDAS) {
+        registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea sin volver a asumir lo que falló (${pendiente.categoria})`);
+        const previas = decision.asumido.filter((otra) => !esLaMismaPregunta(otra.pregunta, pendiente.falto));
+        return { asumido: [{ categoria: pendiente.categoria, pregunta: pendiente.falto, asumio: pendiente.asumio }, ...previas] };
+      }
+      return await preguntarAntesDePlanear(contexto, tarjeta, { pregunta: pendiente.falto, categoria: pendiente.categoria, ronda: rondasHechas + 1 });
+    }
     if (decision.accion !== "preguntar") {
       if (decision.asumido.length) registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
       return { asumido: decision.asumido };
     }
-    try {
-      await crm.preguntar(tarjeta.id, { pregunta: decision.pregunta, categoria: decision.categoria });
-    } catch (error) {
-      registro?.aviso?.(`no se pudo preguntar antes de planear "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
-      return { asumido: [] };
-    }
-    registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${decision.categoria}); se le preguntó al dueño (ronda ${decision.ronda}) y no se planea todavía`);
-    return { esperandoRespuesta: true, pregunta: decision.pregunta, ronda: decision.ronda };
+    return await preguntarAntesDePlanear(contexto, tarjeta, decision);
   } catch (error) {
     registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
     return { asumido: [] };
   }
+}
+
+/** Le pregunta al dueño (crm.preguntar). -> { esperandoRespuesta, pregunta, ronda }, o { asumido: [] } si el CRM no deja (404, 409, red): se planea como siempre. */
+async function preguntarAntesDePlanear(contexto, tarjeta, { pregunta, categoria, ronda }) {
+  const { registro, crm } = contexto;
+  try {
+    await crm.preguntar(tarjeta.id, { pregunta, categoria });
+  } catch (error) {
+    registro?.aviso?.(`no se pudo preguntar antes de planear "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+    return { asumido: [] };
+  }
+  registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${categoria}); se le preguntó al dueño (ronda ${ronda}) y no se planea todavía`);
+  return { esperandoRespuesta: true, pregunta, ronda };
+}
+
+/**
+ * Anota que al plan anterior le faltó una decisión del dueño: crm.decisionFaltante (no cuenta como intento) y la bitácora local.
+ * Nunca lanza ni frena la tarjeta: con un CRM sin la acción (404) o con un fallo, queda solo la bitácora.
+ */
+async function anotarDecisionFaltante(contexto, tarjeta, faltaba) {
+  const { config, registro, crm } = contexto;
+  try {
+    if (typeof crm?.decisionFaltante === "function") {
+      const respuesta = await crm.decisionFaltante(tarjeta.id, { categoria: faltaba.categoria, falto: faltaba.falto, asumio: faltaba.asumio });
+      if (respuesta?.ok === false) registro?.aviso?.(`el CRM no anotó la decisión faltante de "${tarjeta.titulo}" (${respuesta.status ?? "?"}): queda solo en la bitácora`);
+    }
+  } catch (error) {
+    registro?.aviso?.(`no se pudo anotar la decisión faltante de "${tarjeta.titulo}" en el CRM (${String(error?.message ?? error).split("\n")[0]}): queda solo en la bitácora`);
+  }
+  anotarIncidente({
+    config,
+    registro,
+    tarjeta,
+    repo: tarjeta.repo,
+    queFallo: "decision_faltante",
+    causa: `faltaba ${faltaba.falto}; asumió ${faltaba.asumio}`,
+    lineasDelError: [],
+    comoSeResolvio: "pregunta_al_dueno",
+    clase: "decision_faltante",
+    decision: { falto: faltaba.falto, asumio: faltaba.asumio },
+  });
 }
 
 async function planearEnElRepo(contexto, tarjeta) {
