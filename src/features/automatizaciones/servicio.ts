@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import type { CrmStage } from "@/features/crm/types";
-import { avisoSiNoSePuedeDescartar } from "@/features/crm/services/candado-descarte-sin-respuesta";
+import { avisoSiNoSePuedeDescartar, sqlTieneCotizacion } from "@/features/crm/services/candado-descarte-sin-respuesta";
 import { condicionRecuperacionVencida } from "@/features/recuperacion/servicios/alarma";
 import {
   cancelarAutomaticosPendientesDelContacto,
@@ -110,6 +110,7 @@ const SQL_RESPONDIO = Prisma.sql`EXISTS (
    WHERE mi."conversationId" = c."id" AND mi."direction" = 'INBOUND' AND mi."type" <> 'SYSTEM' AND mi."deletedAt" IS NULL
      AND mi."createdAt" > (SELECT min(mo."createdAt") FROM "Message" mo
                             WHERE mo."conversationId" = c."id" AND mo."direction" = 'OUTBOUND' AND mo."type" <> 'SYSTEM' AND mo."deletedAt" IS NULL))`;
+const SQL_TIENE_COTIZACION = sqlTieneCotizacion(Prisma.sql`ct`);
 const SQL_PASO_ACTUAL = Prisma.sql`COALESCE((SELECT e."pasoActual" FROM "EmbudoLead" e WHERE e."conversationId" = c."id"), '')`;
 const SQL_PASO_MAXIMO = Prisma.sql`COALESCE((SELECT e."pasoMaximo" FROM "EmbudoLead" e WHERE e."conversationId" = c."id"), '')`;
 
@@ -163,6 +164,8 @@ function sqlDeCondicion(condicion: Condicion, ahora: Date, recuperacion: Prisma.
       return Prisma.sql`c."lastMessageAt" <= ${new Date(ahora.getTime() - condicion.dias * DIA)}`;
     case "recuperacion_vencida":
       return condicion.operador === "si" ? recuperacion : Prisma.sql`NOT ${recuperacion}`;
+    case "cotizacion":
+      return condicion.operador === "si" ? SQL_TIENE_COTIZACION : Prisma.sql`NOT ${SQL_TIENE_COTIZACION}`;
     case "paso_embudo":
       return sqlDePasoDelEmbudo(condicion);
   }
@@ -241,6 +244,7 @@ type FilaDelLead = {
   ultimoMensajeEn: Date | null;
   ultimoClienteEn: Date | null;
   recuperacionVencida: boolean;
+  tieneCotizacion: boolean;
   pasoActual: string | null;
   pasoMaximo: string | null;
   respondio: boolean;
@@ -261,6 +265,7 @@ async function leerLeads(workspaceId: string, automatizacion: Criterios & { id?:
            (SELECT max(m."createdAt") FROM "Message" m
              WHERE m."conversationId" = c."id" AND m."direction" = 'INBOUND' AND m."type" <> 'SYSTEM' AND m."deletedAt" IS NULL) AS "ultimoClienteEn",
            (CASE WHEN ${recuperacion} THEN true ELSE false END) AS "recuperacionVencida",
+           (CASE WHEN ${SQL_TIENE_COTIZACION} THEN true ELSE false END) AS "tieneCotizacion",
            eb."pasoActual", eb."pasoMaximo", (CASE WHEN ${SQL_RESPONDIO} THEN true ELSE false END) AS "respondio",
            NULLIF(btrim(ct."name"), '') AS "nombre", ct."phoneNumber" AS "telefono",
            u."name" AS "asesora", w."name" AS "linea"
@@ -287,6 +292,7 @@ function aFoto(fila: FilaDelLead): FotoDelLead {
     ultimoMensajeEn: fila.ultimoMensajeEn ? new Date(fila.ultimoMensajeEn) : null,
     ultimoClienteEn: fila.ultimoClienteEn ? new Date(fila.ultimoClienteEn) : null,
     recuperacionVencida: Boolean(fila.recuperacionVencida),
+    tieneCotizacion: Boolean(fila.tieneCotizacion),
     pasoActual: fila.pasoActual,
     pasoMaximo: fila.pasoMaximo,
     respondio: Boolean(fila.respondio),

@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 import {
   INTENTOS_SIN_RESPUESTA,
@@ -27,6 +29,26 @@ import {
  */
 
 export const DIAS_SIN_ESCRIBIR_PARA_DESCARTAR = 30;
+
+/** Un mensaje nuestro que dice que le enviamos la cotización o le pide los datos para hacerla. */
+export const REGEX_MENSAJE_DE_COTIZACION =
+  "(te|le) (env[ií]o|mando|comparto|adjunto) la cotizaci|aqu[ií] (te|le) env[ií]o la cotizaci|datos de cotizaci";
+/** Un PDF cuyo nombre dice que es una cotización o una factura (un catálogo no cuenta). */
+export const REGEX_ARCHIVO_DE_COTIZACION = "(^|[^a-z])cot([^a-z]|iz)|cotizaci|factura|proforma";
+
+/**
+ * "Tiene cotización" en SQL, para el contacto `contacto` (ej. Prisma.sql`ct`): la MISMA definición
+ * del candado. La usa la condición «Tiene cotización» de las automatizaciones (30-nov-2026): así una
+ * automatización que descarta por «Sin respuesta» puede saltarse de entrada a los que el candado frena.
+ */
+export function sqlTieneCotizacion(contacto: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(${contacto}."wonQuoteRef" IS NOT NULL OR EXISTS (
+    SELECT 1 FROM "Message" dq JOIN "Conversation" cq ON cq."id" = dq."conversationId"
+     WHERE cq."contactId" = ${contacto}."id" AND dq."direction" = 'OUTBOUND'
+       AND (coalesce(dq."content", '') ~* ${REGEX_MENSAJE_DE_COTIZACION}
+            OR (dq."type" = 'DOCUMENT' AND coalesce(dq."content", '') ~* ${REGEX_ARCHIVO_DE_COTIZACION}))
+       AND COALESCE(dq."rawPayload"->>'source', '') IN ('manual', 'instance')))`;
+}
 
 const MOTIVOS_SIN_RESPUESTA = new Set(["sin_respuesta", "no_responde"]);
 
@@ -80,8 +102,8 @@ export async function avisoSiNoSePuedeDescartar(input: {
         (SELECT "wonQuoteRef" IS NOT NULL FROM c)
         OR EXISTS (
           SELECT 1 FROM nuestros n
-          WHERE n.contenido ~* '(te|le) (env[ií]o|mando|comparto|adjunto) la cotizaci|aqu[ií] (te|le) env[ií]o la cotizaci|datos de cotizaci'
-             OR (n.tipo = 'DOCUMENT' AND n.contenido ~* '(^|[^a-z])cot([^a-z]|iz)|cotizaci|factura|proforma')
+          WHERE n.contenido ~* ${REGEX_MENSAJE_DE_COTIZACION}
+             OR (n.tipo = 'DOCUMENT' AND n.contenido ~* ${REGEX_ARCHIVO_DE_COTIZACION})
         )
       ) AS tiene_cotizacion,
       (SELECT en FROM ultimo) AS ultimo_cliente,

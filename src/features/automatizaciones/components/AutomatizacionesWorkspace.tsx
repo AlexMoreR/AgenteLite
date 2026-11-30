@@ -84,6 +84,8 @@ function textoDeCondicion(c: Condicion, m: Mapas): string {
       return `${c.dias}+ días sin mensajes`;
     case "recuperacion_vencida":
       return c.operador === "si" ? "Recuperación vencida" : "Sin recuperación vencida";
+    case "cotizacion":
+      return c.operador === "si" ? "Con cotización" : "Sin cotización";
     case "paso_embudo":
       return `Paso del embudo ${c.operador === "es" ? "es" : "ya pasó"} ${c.valores.map(nombreDePasoDelEmbudo).join(", ")}`;
   }

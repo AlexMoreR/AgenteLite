@@ -36,6 +36,8 @@ export type FotoDelLead = {
   /** Último mensaje del cliente (no SYSTEM). */
   ultimoClienteEn: Date | null;
   recuperacionVencida: boolean;
+  /** Tiene cotización (la definición del candado de descarte, en SQL en servicio.ts). */
+  tieneCotizacion: boolean;
   /** EmbudoLead.pasoActual / pasoMaximo (null = sin fila en el embudo o sin paso). */
   pasoActual: string | null;
   pasoMaximo: string | null;
@@ -89,6 +91,8 @@ export function cumpleCondicion(foto: FotoDelLead, condicion: Condicion, ahora: 
       return foto.ultimoMensajeEn === null ? false : ahora.getTime() - foto.ultimoMensajeEn.getTime() >= condicion.dias * DIA;
     case "recuperacion_vencida":
       return condicion.operador === "si" ? foto.recuperacionVencida : !foto.recuperacionVencida;
+    case "cotizacion":
+      return condicion.operador === "si" ? foto.tieneCotizacion : !foto.tieneCotizacion;
     case "paso_embudo":
       return condicion.operador === "es" ? (condicion.valores as readonly string[]).includes(pasoDeHoy(foto)) : yaPaso(foto, condicion.valores);
   }

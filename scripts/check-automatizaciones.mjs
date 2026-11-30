@@ -56,6 +56,7 @@ function foto(parcial = {}) {
     ultimoMensajeEn: hace(4 * DIA),
     ultimoClienteEn: hace(4 * DIA),
     recuperacionVencida: false,
+    tieneCotizacion: false,
     pasoActual: null,
     pasoMaximo: null,
     respondio: true,
@@ -241,6 +242,16 @@ prueba("C: Recuperación vencida sí / no", () => {
   assert.equal(cd.cumpleCondiciones(foto({ recuperacionVencida: true }), si, AHORA), true);
   assert.equal(cd.cumpleCondiciones(foto({ recuperacionVencida: false }), si, AHORA), false);
   assert.equal(cd.cumpleCondiciones(foto({ recuperacionVencida: false }), no, AHORA), true);
+});
+
+prueba("C: Tiene cotización sí / no (30-nov-2026)", () => {
+  const si = solo([{ campo: "cotizacion", operador: "si" }]);
+  const no = solo([{ campo: "cotizacion", operador: "no" }]);
+  assert.equal(cd.cumpleCondiciones(foto({ tieneCotizacion: true }), si, AHORA), true);
+  assert.equal(cd.cumpleCondiciones(foto({ tieneCotizacion: false }), si, AHORA), false);
+  assert.equal(cd.cumpleCondiciones(foto({ tieneCotizacion: true }), no, AHORA), false);
+  assert.equal(cd.cumpleCondiciones(foto({ tieneCotizacion: false }), no, AHORA), true);
+  assert.deepEqual(md.condicionVacia("cotizacion"), { campo: "cotizacion", operador: "no" });
 });
 
 prueba("C: todas a la vez (Y), y solo abiertas", () => {

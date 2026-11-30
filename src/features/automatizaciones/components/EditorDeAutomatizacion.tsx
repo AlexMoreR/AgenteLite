@@ -106,6 +106,13 @@ function FilaDeCondicion({
     case "recuperacion_vencida":
       valor = <span className="flex min-h-8 items-center text-[12px] text-muted-foreground">Tarea de llamada 72 h vencida (la de la alarma)</span>;
       break;
+    case "cotizacion":
+      valor = (
+        <span className="flex min-h-8 items-center text-[12px] text-muted-foreground">
+          Número COT, se le envió la cotización o un PDF de cotización o factura
+        </span>
+      );
+      break;
   }
 
   /*

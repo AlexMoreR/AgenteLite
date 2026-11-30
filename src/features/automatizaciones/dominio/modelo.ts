@@ -89,6 +89,11 @@ export type Condicion =
   /** Tiene vencida la tarea de la Recuperación 72 h (la misma de la alarma de Recuperación). */
   | { campo: "recuperacion_vencida"; operador: "si" | "no" }
   /**
+   * Tiene una cotización (la misma definición del candado de descarte «Sin respuesta»: número COT,
+   * le enviamos la cotización o le pedimos sus datos, o un PDF de cotización o factura).
+   */
+  | { campo: "cotizacion"; operador: "si" | "no" }
+  /**
    * "es" = el paso en que está hoy; "ya_paso" = respondió la bienvenida y su paso más alto va
    * después del elegido (si se eligen varios, vale el más bajo). Ver PASOS DEL EMBUDO.
    */
@@ -104,6 +109,7 @@ export const CAMPOS_DE_CONDICION: ReadonlyArray<{ campo: CampoDeCondicion; etiqu
   { campo: "dias_sin_responder", etiqueta: "Días sin responder" },
   { campo: "dias_sin_mensajes", etiqueta: "Días sin mensajes" },
   { campo: "recuperacion_vencida", etiqueta: "Recuperación vencida" },
+  { campo: "cotizacion", etiqueta: "Tiene cotización" },
   { campo: "paso_embudo", etiqueta: "Paso del embudo" },
 ];
 
@@ -130,6 +136,10 @@ export const OPERADORES: Record<CampoDeCondicion, ReadonlyArray<{ valor: string;
     { valor: "si", etiqueta: "sí" },
     { valor: "no", etiqueta: "no" },
   ],
+  cotizacion: [
+    { valor: "no", etiqueta: "no" },
+    { valor: "si", etiqueta: "sí" },
+  ],
   paso_embudo: [
     { valor: "es", etiqueta: "es" },
     { valor: "ya_paso", etiqueta: "ya pasó" },
@@ -152,6 +162,8 @@ export function condicionVacia(campo: CampoDeCondicion): Condicion {
       return { campo, operador: "al_menos", dias: 3 };
     case "recuperacion_vencida":
       return { campo, operador: "si" };
+    case "cotizacion":
+      return { campo, operador: "no" };
     case "paso_embudo":
       return { campo, operador: "ya_paso", valores: [] };
   }
@@ -320,6 +332,8 @@ function limpiarCondicion(valor: unknown): Condicion | null {
     }
     case "recuperacion_vencida":
       return { campo: "recuperacion_vencida", operador: c.operador === "no" ? "no" : "si" };
+    case "cotizacion":
+      return { campo: "cotizacion", operador: c.operador === "si" ? "si" : "no" };
     case "paso_embudo": {
       const valores = Array.isArray(c.valores) ? PASOS_DEL_EMBUDO.map((p) => p.paso).filter((p) => (c.valores as unknown[]).includes(p)) : [];
       return valores.length ? { campo: "paso_embudo", operador: c.operador === "es" ? "es" : "ya_paso", valores } : null;
