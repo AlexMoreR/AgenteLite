@@ -76,7 +76,7 @@ import {
   textoParaLaNube,
 } from "./revisores.mjs";
 import { esLimiteDeCodex, nombreDelMotor } from "./motores.mjs";
-import { abreSesionNueva, esOrquestador, esperarResultado, lanzarSesionDeLaNube, nombreDelProyecto, sesionFijaDe } from "./nube.mjs";
+import { abreSesionNueva, commitsDeLaRama, esOrquestador, esperarResultado, lanzarSesionDeLaNube, nombreDelProyecto, resultadoDelCommit, sesionFijaDe, tuvoNubeSinSenal } from "./nube.mjs";
 import { archivosDelPlan, archivosExistentesDelPlan, noChoca } from "./choques.mjs";
 import { archivosDelRepo, estaEn, repoCorrecto } from "./repo-correcto.mjs";
 import { vigilarSesion } from "./atasco.mjs";
@@ -1152,6 +1152,7 @@ export function promptDeNube(tarjeta, repo, rama, { entorno = {}, modelo = null,
     [
       "LECCIONES OBLIGATORIAS:",
       `0. SEÑAL DE INICIO, en tus primeros minutos y antes de cualquier otra cosa: git commit --allow-empty -m "inicio: ${rama}" && git push origin ${rama}. Si el Coordinador no ve ese commit (ni ningún otro) en unos minutos, da la sesión por perdida.`,
+      `   Después del push, comprueba que el commit ya llegó a GitHub: git ls-remote origin ${rama} debe mostrar el sha de tu commit (git rev-parse HEAD). Si no está, vuelve a subirlo (git push origin ${rama}) hasta 3 veces, esperando 20 segundos entre cada intento.`,
       `   SI TIENES UNA PREGUNTA O TE FALTA ALGO (una decisión, un dato, una pieza de otro sistema): NO preguntes en el chat (nadie lo lee). Deja un commit vacío con la pregunta en UNA línea, súbelo y TERMINA: git commit --allow-empty -m "pregunta: <la pregunta en una línea>" && git push origin ${rama}. (O, si ya intentaste y no se puede, el commit "resultado:" con FALLO del punto 4.)`,
       `   DEPENDE_DE Y YA_ESTA_HECHO (de las reglas del final): además de escribirlas en tu respuesta, déjalas como commit vacío en UNA línea, súbelo y TERMINA, igual que la pregunta (el chat nadie lo lee): git commit --allow-empty -m "DEPENDE_DE: <id o «título» de esa tarjeta>" && git push origin ${rama}, o git commit --allow-empty -m "YA_ESTA_HECHO: <commit de main> — <motivo en una frase>" && git push origin ${rama}.`,
       `1. PREPARACIÓN, en este orden: ${pasos.join(" → ")}. Sin \`npx prisma generate\` el build falla con errores de tipos falsos.`,
@@ -1199,6 +1200,39 @@ export async function ramaParaLaNube(repo, tarjeta) {
     if (!(await ramaExisteEnElRemoto(repo.ruta, repo.remoto, rama))) return rama;
   }
   throw new ErrorDeEtapa(`Ya hay 20 ramas de la nube para esta tarjeta en GitHub (${principal}-nube…): hay que borrarlas a mano.`);
+}
+
+/**
+ * 29-nov-2026 (T-1126, T-1115): un "sin señal" puede ser falso (la sesión sí arrancó y terminó; su "inicio:" subió tarde). Cuando la
+ * tarjeta ya tuvo un intento `nube_sin_resultado`, antes de lanzar otra sesión se leen las ramas que dejaron sus intentos anteriores
+ * (la principal, -nube2, …). Si alguna tiene "resultado: build=OK tests=OK", se usa esa rama y ese resultado: no se lanza otra
+ * sesión (ni se gasta otro intento). Un resultado FALLO no se rescata: se sigue como hoy. Solo lee. -> { rama, resultado } o null.
+ */
+export async function rescatarResultadoDeIntentosAnteriores(contexto, tarjeta, repo) {
+  if (!tuvoNubeSinSenal(tarjeta)) return null;
+  const principal = nombreDeRama(tarjeta);
+  for (let n = 1; n <= 20; n += 1) {
+    const rama = n === 1 ? principal : `${principal}-nube${n}`;
+    if (!(await ramaExisteEnElRemoto(repo.ruta, repo.remoto, rama))) break;
+    let lectura;
+    try {
+      lectura = await commitsDeLaRama(contexto, repo, rama);
+    } catch {
+      continue;
+    }
+    if (lectura.error) {
+      contexto.registro?.aviso?.(`no pude mirar la rama ${rama} de un intento anterior en GitHub: ${String(lectura.error).split("\n")[0]}`);
+      continue;
+    }
+    // El "resultado:" más nuevo de la rama es el que vale.
+    for (const commit of lectura.commits) {
+      const resultado = resultadoDelCommit(commit.mensaje);
+      if (!resultado) continue;
+      if (resultado.paso) return { rama, resultado: { ...resultado, sha: commit.sha, mensaje: commit.mensaje } };
+      break;
+    }
+  }
+  return null;
 }
 
 /** ¿Está prendida la revisión de los 4 (config.revision.activa, sí por defecto)? */
@@ -1286,37 +1320,45 @@ const REVISORES_MAXIMO_MINUTOS = 10;
  * guarda el link de la sesión (contexto.fase -> el latido se lo cuenta al CRM) y vigila la rama hasta el commit
  * "resultado:". Si dejó FALLO lanza el error con las últimas 30 líneas. Devuelve lo que necesita el resto de construir.
  */
-async function construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, reloj }) {
+async function construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, reloj, rescate = null }) {
   const { config, registro } = contexto;
   const carpeta = carpetaDe(contexto, tarjeta, "nube");
   try {
-    await crearWorktree(repo, carpeta, base, rama);
-    await pushDeRama(carpeta, repo.remoto, rama, { forzar: false });
-    const vistos = new Set((await git(carpeta, ["rev-list", "-n", "100", "HEAD"])).salida.split(/\r?\n/).filter(Boolean));
-    const entorno = { ...Object.fromEntries(["DATABASE_URL", "DIRECT_URL"].map((nombre) => [nombre, entornoSeguro()[nombre]])), ...config.nube.entorno };
-    contexto.fase?.("construyendo", { lugar: "nube", linkSesion: null });
+    // Rescate (29-nov-2026): un intento anterior sí terminó con build y pruebas en OK; no se lanza otra sesión. Se sigue con su rama.
     // El modelo sale de la misma regla fija que en aizen1 (modelos.mjs): construir -> Sonnet, nunca Opus.
     const modelo = modeloDelPaso(config, "construir", tarjeta);
-    registro.info(`construir en la nube: modelo ${nombreDelModelo(modelo)}`);
     const conRevision = revisionActiva(config);
-    const prompt = promptDeNube(tarjeta, repo, rama, { entorno, modelo, lecciones: leccionesDelAgente(contexto, repo), incidentes: incidentesDelRepo(contexto, repo, carpeta), revision: conRevision, modeloRevisar: modeloDelPaso(config, "revisar", tarjeta), modeloRevisarSeguridad: modeloDelPaso(config, "revisarSeguridad", tarjeta), vueltasRevision: vueltasDeRevision(config), sesionFija: Boolean(sesionFijaDe(repo)) && contexto.sesionNueva !== true, orquestador: contexto.orquestador === true && esOrquestador(repo) });
-    // 29-oct-2026: a la sesión fija del proyecto (repos.<repo>.nube.sesionFija) si la tiene; si no, `claude --cloud` con el
-    // chequeo previo. La rama ya está en GitHub (pushDeRama de arriba) antes de lanzar: la sesión fija la baja con git fetch.
-    const lanzado = await lanzarSesionDeLaNube(contexto, { repo, cwd: carpeta, prompt, modelo, tarjeta });
-    // desdeNube: cuándo empieza la espera del resultado (alerta del CRM a las 2 h). En el modo orquestador la espera es de 24 h a propósito: null.
-    contexto.fase?.("construyendo", { lugar: "nube", linkSesion: lanzado.link, desdeNube: contexto.orquestador === true ? null : new Date().toISOString() });
-    registro.info(`construyo en la nube: sesión ${lanzado.link}, rama ${rama} (${lanzado.via})`);
+    let lanzado;
     let resultado;
-    try {
-      resultado = await esperarResultado(contexto, { repo, rama, vistos, reloj, link: lanzado.link, cwd: carpeta, ...(contexto.orquestador === true ? { esperaMinutos: MINUTOS_EN_ORQUESTADOR, sinSenal: MINUTOS_EN_ORQUESTADOR } : {}) });
-    } catch (error) {
-      // Modo orquestador (parte 3): la pregunta de la sesión del proyecto va al dueño con el aviso "necesita" de siempre.
-      if (contexto.orquestador === true && error instanceof ErrorDeEtapa && error.categoria === "nube_pregunta" && error.pregunta) {
-        registro.info(`la sesión de ${nombreDelProyecto(repo)} hizo una pregunta: ${error.pregunta}`);
-        return { link: lanzado.link, pregunta: error.pregunta };
+    if (rescate) {
+      registro.info(`la rama ${rama} de un intento anterior ya trae "resultado: build=OK tests=OK": la uso, no lanzo otra sesión de la nube`);
+      lanzado = { link: "(sesión de un intento anterior)", via: "rescate", modeloForzado: false };
+      resultado = rescate.resultado;
+    } else {
+      await crearWorktree(repo, carpeta, base, rama);
+      await pushDeRama(carpeta, repo.remoto, rama, { forzar: false });
+      const vistos = new Set((await git(carpeta, ["rev-list", "-n", "100", "HEAD"])).salida.split(/\r?\n/).filter(Boolean));
+      const entorno = { ...Object.fromEntries(["DATABASE_URL", "DIRECT_URL"].map((nombre) => [nombre, entornoSeguro()[nombre]])), ...config.nube.entorno };
+      contexto.fase?.("construyendo", { lugar: "nube", linkSesion: null });
+      registro.info(`construir en la nube: modelo ${nombreDelModelo(modelo)}`);
+      const prompt = promptDeNube(tarjeta, repo, rama, { entorno, modelo, lecciones: leccionesDelAgente(contexto, repo), incidentes: incidentesDelRepo(contexto, repo, carpeta), revision: conRevision, modeloRevisar: modeloDelPaso(config, "revisar", tarjeta), modeloRevisarSeguridad: modeloDelPaso(config, "revisarSeguridad", tarjeta), vueltasRevision: vueltasDeRevision(config), sesionFija: Boolean(sesionFijaDe(repo)) && contexto.sesionNueva !== true, orquestador: contexto.orquestador === true && esOrquestador(repo) });
+      // 29-oct-2026: a la sesión fija del proyecto (repos.<repo>.nube.sesionFija) si la tiene; si no, `claude --cloud` con el
+      // chequeo previo. La rama ya está en GitHub (pushDeRama de arriba) antes de lanzar: la sesión fija la baja con git fetch.
+      lanzado = await lanzarSesionDeLaNube(contexto, { repo, cwd: carpeta, prompt, modelo, tarjeta });
+      // desdeNube: cuándo empieza la espera del resultado (alerta del CRM a las 2 h). En el modo orquestador la espera es de 24 h a propósito: null.
+      contexto.fase?.("construyendo", { lugar: "nube", linkSesion: lanzado.link, desdeNube: contexto.orquestador === true ? null : new Date().toISOString() });
+      registro.info(`construyo en la nube: sesión ${lanzado.link}, rama ${rama} (${lanzado.via})`);
+      try {
+        resultado = await esperarResultado(contexto, { repo, rama, vistos, reloj, link: lanzado.link, cwd: carpeta, ...(contexto.orquestador === true ? { esperaMinutos: MINUTOS_EN_ORQUESTADOR, sinSenal: MINUTOS_EN_ORQUESTADOR } : {}) });
+      } catch (error) {
+        // Modo orquestador (parte 3): la pregunta de la sesión del proyecto va al dueño con el aviso "necesita" de siempre.
+        if (contexto.orquestador === true && error instanceof ErrorDeEtapa && error.categoria === "nube_pregunta" && error.pregunta) {
+          registro.info(`la sesión de ${nombreDelProyecto(repo)} hizo una pregunta: ${error.pregunta}`);
+          return { link: lanzado.link, pregunta: error.pregunta };
+        }
+        if (error instanceof ErrorDeEtapa && !error.message.includes(lanzado.link)) error.message += `\nSesión de la nube: ${lanzado.link}`;
+        throw error;
       }
-      if (error instanceof ErrorDeEtapa && !error.message.includes(lanzado.link)) error.message += `\nSesión de la nube: ${lanzado.link}`;
-      throw error;
     }
     // 27-nov-2026 (incidente T-956): la sesión dejó el commit vacío "DEPENDE_DE: …" o "YA_ESTA_HECHO: …". Mismo camino que la
     // revisión previa: la tarjeta espera a la otra sin gastar intento, o pasa a HECHO si git confirma el commit en main (el citado
@@ -1941,8 +1983,9 @@ export async function construir(contexto, tarjeta) {
     // commit de main del que salió la rama (nube.baseComun) para medir el lint de la base y comparar.
     let nube = null;
     if (enNube) {
-      rama = await ramaParaLaNube(repo, tarjeta);
-      nube = await construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, reloj });
+      const rescate = await rescatarResultadoDeIntentosAnteriores(contexto, tarjeta, repo);
+      rama = rescate ? rescate.rama : await ramaParaLaNube(repo, tarjeta);
+      nube = await construirLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, reloj, rescate });
       // Modo orquestador, parte 3: una pregunta de la sesión del proyecto -> "Por revisar" con UN aviso "necesita" (como
       // NECESITO); lo que ella ya subió a main (comprobado con git) -> HECHO sin volver a subir (como YA_ESTA_HECHO).
       const proyecto = nombreDelProyecto(repo);

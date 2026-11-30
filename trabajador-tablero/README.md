@@ -287,6 +287,16 @@ siguen en aizen1.
   tarjeta pasa a ERROR con el link, sin reparación automática. Lo que vuelve se verifica en
   aizen1 con su propio reloj (`nube.verificarMinutos`, 45) y, como mucho, 2 a la vez (`maxParalelo`): la
   verificación de la nube hace fila para no pasar de los puestos de aizen1.
+  **«Sin señal» falso (29-nov-2026, T-1126/T-1115):** GitHub muestra la hora en que se *creó* un commit, no la en que
+  *subió*; si el primer `git push` de la sesión falla sin avisar, `inicio:` llega junto con `resultado:`. Por eso:
+  (1) la sesión comprueba con `git ls-remote origin <rama>` que su `inicio:` llegó y, si no, lo vuelve a subir (3 veces, cada 20 s);
+  (2) al ver la señal, el registro anota la hora del commit y la hora en que se vio; (3) antes de cortar por «sin señal» o «sin
+  resultado» el Coordinador **vuelve a leer la rama una vez**: un `resultado:` (o `DEPENDE_DE:` / `YA_ESTA_HECHO:`) se usa, y
+  cualquier commit nuevo cuenta como señal tardía («la nube dio señal (tarde)») y se sigue esperando hasta `nube.esperaMinutos`;
+  (4) la revisión del corte recibe esos mismos commits y solo escribe «Paso nunca_lanzo» si la punta de la rama (`git ls-remote`)
+  sigue siendo un commit de main; (5) una tarjeta que ya tuvo `nube_sin_resultado` lee las ramas de sus intentos anteriores
+  antes de lanzar otra sesión: si alguna trae `resultado: build=OK tests=OK`, usa esa rama y sigue a la verificación (un FALLO
+  se sigue como siempre).
 - **Al volver con `build=OK tests=OK`** (`nube.confiarEnResultado`, sí por defecto; 26-oct-2026, regla del
   dueño): aizen1 **no compila ni prueba nada** (ni `npm ci`, `prisma generate`, tipos, build, pruebas ni lint).
   Solo comprueba que el código de la rama es el mismo que verificó la nube (commit `resultado:`), lee los

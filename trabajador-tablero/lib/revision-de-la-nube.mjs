@@ -42,6 +42,13 @@ function leerDepuracion(cwd) {
   return { texto, lineas };
 }
 
+/** La punta de la rama en el remoto (sha) o null si la rama no está. Lanza si git no pudo consultar. */
+async function leerPunta(contexto, repo, rama) {
+  const resultado = await correr(["git", "ls-remote", "--heads", repo.remoto, `refs/heads/${rama}`], { cwd: repo.ruta, timeoutMs: 60_000, senal: contexto.senal });
+  if (resultado.codigo !== 0) throw new Error(ultimasLineas(`${resultado.errores}\n${resultado.salida}`, 3) || `git salió con código ${resultado.codigo}`);
+  return resultado.salida.trim().split(/\s+/)[0] || null;
+}
+
 /** La corrida más nueva del workflow de la rama (gh run list): una línea de texto, "" si no hay workflow o null si no se pudo leer. */
 async function leerCorrida(contexto, repo, rama) {
   const { config, senal } = contexto;
@@ -59,10 +66,11 @@ async function leerCorrida(contexto, repo, rama) {
  * Junta lo que se puede leer de la sesión de la nube y dice en qué paso se quedó.
  *   contexto  { config, senal }; repo: el repo del tablero; rama: la rama de la tarjeta
  *   opciones  cwd (el worktree del lanzamiento: de él sale el archivo de depuración), inicio (ms: cuándo empezó la espera),
- *             vistos (Set de SHAs que ya estaban en la rama antes de lanzar: no son de la sesión)
+ *             vistos (Set de SHAs que ya estaban en la rama antes de lanzar: no son de la sesión),
+ *             commits (29-nov-2026: los que ya leyó la espera; así no vuelve a leer GitHub ni dice algo distinto de lo que vio ella)
  * Devuelve { paso, causa, detalle, leido, noSePudoLeer }. NUNCA lanza error.
  */
-export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio = null, vistos = null } = {}) {
+export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio = null, vistos = null, commits: leidos = null } = {}) {
   const leido = [];
   const noSePudoLeer = [];
   try {
@@ -70,9 +78,12 @@ export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio =
     let commits = [];
     let errorDeGithub = null;
     try {
-      const respuesta = await commitsDeLaRama(contexto, repo, rama);
-      commits = respuesta.commits ?? [];
-      errorDeGithub = respuesta.error ?? null;
+      if (Array.isArray(leidos)) commits = leidos;
+      else {
+        const respuesta = await commitsDeLaRama(contexto, repo, rama);
+        commits = respuesta.commits ?? [];
+        errorDeGithub = respuesta.error ?? null;
+      }
     } catch (error) {
       errorDeGithub = error?.message ?? String(error);
     }
@@ -99,6 +110,21 @@ export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio =
       }
     }
 
+    // 3b. La punta de la rama en el remoto (git ls-remote). 29-nov-2026 (T-1126): un commit de la sesión puede estar en la rama y no
+    // salir en la consulta de la API; "nunca_lanzo" solo si de verdad no hay nada nuevo. Una falla de esta lectura no cambia el paso.
+    let puntaNueva = null;
+    if (!nuevos.length && vistos instanceof Set && repo.remoto) {
+      try {
+        const punta = await leerPunta(contexto, repo, rama);
+        if (punta && !vistos.has(punta)) {
+          puntaNueva = punta;
+          leido.push("punta de la rama (git ls-remote)");
+        }
+      } catch (error) {
+        noSePudoLeer.push(`git ls-remote: ${primeraLinea(error?.message ?? error)}`);
+      }
+    }
+
     // 4. El paso.
     const sinRepo = depuracion ? lineaSinRepo(depuracion.texto) : null;
     const conInicio = nuevos.some((commit) => esCommitDeInicio(commit.mensaje));
@@ -106,7 +132,7 @@ export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio =
     let paso;
     if (sinRepo) paso = "sin_repo";
     else if (errorDeGithub && !ramaInexistente) paso = depuracion ? "sin_senal" : "no_se_pudo_leer";
-    else if (!nuevos.length) paso = depuracion ? "sin_senal" : "nunca_lanzo";
+    else if (!nuevos.length) paso = depuracion || puntaNueva ? "sin_senal" : "nunca_lanzo";
     else if (conInicio && !otros.length) paso = "solo_inicio";
     else paso = "sin_resultado";
     // Una causa del tablero no cambia por hora ni SHA: lo variable solo va en el detalle.
@@ -115,6 +141,7 @@ export async function revisarLaNube(contexto, repo, rama, { cwd = null, inicio =
     const detalle = [];
     if (inicio) detalle.push(`Espera de ${Math.max(0, Math.round((Date.now() - inicio) / 60_000))} min.`);
     if (ramaInexistente) detalle.push(`La rama ${rama} no está en GitHub.`);
+    if (puntaNueva) detalle.push(`La punta de la rama en GitHub (${puntaNueva.slice(0, 7)}) no es un commit de main: la sesión sí subió algo.`);
     if (nuevos.length) detalle.push(`Último commit de la sesión: ${String(nuevos[0].sha).slice(0, 7)} ${primeraLinea(nuevos[0].mensaje)}`);
     if (corrida) detalle.push(`Workflow: ${corrida}.`);
     if (sinRepo) detalle.push(`Depuración: ${sinRepo}`);

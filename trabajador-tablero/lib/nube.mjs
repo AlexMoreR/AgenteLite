@@ -762,11 +762,14 @@ export async function repoDeGithub(repo) {
   return coincide[1];
 }
 
-/** Los commits de la rama en GitHub, del más nuevo al más viejo: { commits: [{ sha, mensaje }], error }. */
+/**
+ * Los commits de la rama en GitHub, del más nuevo al más viejo: { commits: [{ sha, mensaje, fecha }], error }.
+ * `fecha` (29-nov-2026) es la hora en que se CREÓ el commit (no la de subida): sirve para dejar escrito si subió tarde.
+ */
 export async function commitsDeLaRama(contexto, repo, rama) {
   const { config, senal } = contexto;
   const github = await repoDeGithub(repo);
-  const comando = [...config.nube.comandoGh, "api", `repos/${github}/commits?sha=${encodeURIComponent(rama)}&per_page=30`, "--jq", ".[] | {sha: .sha, mensaje: .commit.message}"];
+  const comando = [...config.nube.comandoGh, "api", `repos/${github}/commits?sha=${encodeURIComponent(rama)}&per_page=30`, "--jq", ".[] | {sha: .sha, mensaje: .commit.message, fecha: .commit.committer.date}"];
   const resultado = await correr(comando, { cwd: repo.ruta, timeoutMs: 60_000, senal });
   if (resultado.cancelado) throw new ErrorDeEtapa("Se canceló la espera de la nube: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
   if (resultado.codigo !== 0) return { commits: [], error: ultimasLineas(`${resultado.errores}\n${resultado.salida}`, 5) || `gh salió con código ${resultado.codigo}` };
@@ -775,7 +778,7 @@ export async function commitsDeLaRama(contexto, repo, rama) {
     if (!linea.trim()) continue;
     try {
       const dato = JSON.parse(linea);
-      if (typeof dato?.sha === "string") commits.push({ sha: dato.sha, mensaje: String(dato.mensaje ?? "") });
+      if (typeof dato?.sha === "string") commits.push({ sha: dato.sha, mensaje: String(dato.mensaje ?? ""), fecha: typeof dato.fecha === "string" ? dato.fecha : null });
     } catch {
       // Una línea que no es JSON no es un commit.
     }
@@ -859,10 +862,10 @@ export const esCommitDeInicio = (mensaje) => /^inicio:/i.test(String(mensaje ?? 
  * rama, depuración del lanzamiento y workflow; solo lee). La causa en una frase se agrega al mensaje y la revisión viaja aparte en
  * el error ({ paso, causa, detalle }) para el diagnóstico. Si la revisión falla, el error queda igual que antes.
  */
-async function errorSinResultado(contexto, mensaje, { repo, rama, vistos, cwd, inicio }) {
+async function errorSinResultado(contexto, mensaje, { repo, rama, vistos, cwd, inicio, commits = null }) {
   const error = new ErrorDeEtapa(mensaje, { categoria: "nube_sin_resultado" });
   try {
-    const { paso, causa, detalle } = await revisarLaNube(contexto, repo, rama, { cwd, inicio, vistos });
+    const { paso, causa, detalle } = await revisarLaNube(contexto, repo, rama, { cwd, inicio, vistos, commits });
     if (causa) {
       error.message = `${mensaje}\nRevisión del Coordinador: ${causa}.`;
       error.revision = { paso, causa, detalle };
@@ -884,6 +887,62 @@ export async function esperarResultado(contexto, { repo, rama, vistos, reloj, li
   let ultimoFallo = "";
   let huboSenal = false;
   let progresoVisto = null;
+  // Los commits de la última lectura buena: la revisión del corte los usa tal cual (no vuelve a leer GitHub).
+  let ultimaLectura = null;
+
+  /**
+   * Mira los commits de una lectura. Devuelve lo que corta la espera ({ build, … } / { yaHecho } / { dependeDe }) o null si hay que
+   * seguir; lanza la pregunta de la sesión. 29-nov-2026: al ver la señal por primera vez anota la hora del commit y la hora en
+   * que se vio (GitHub muestra cuándo se CREÓ el commit, no cuándo subió: así queda escrito si subió tarde).
+   */
+  const mirar = (commits, { tarde = false } = {}) => {
+    // Del más nuevo al más viejo: lo último que dejó la sesión manda (un "resultado:" después de una pregunta vale).
+    for (const commit of commits) {
+      if (vistos.has(commit.sha)) continue;
+      if (!huboSenal) registro?.info?.(`la nube dio señal${tarde ? " (tarde)" : ""} en la rama ${rama}: ${String(commit.mensaje).split(/\r?\n/)[0].slice(0, 120)} (commit creado ${commit.fecha ?? "?"}, visto ${new Date().toISOString()})`);
+      huboSenal = true;
+      const resultado = resultadoDelCommit(commit.mensaje);
+      if (resultado) return { ...resultado, sha: commit.sha, mensaje: commit.mensaje };
+      // DEPENDE_DE / YA_ESTA_HECHO (27-nov-2026): la sesión terminó sin "resultado:"; el Coordinador decide (etapas.mjs).
+      const yaHecho = yaEstaHechoDe(commit.mensaje, LINEAS_DE_LA_PALABRA);
+      if (yaHecho) {
+        registro?.info?.(`la nube dice que ya estaba hecho (commit ${yaHecho.commit}) en la rama ${rama}`);
+        return { yaHecho, sha: commit.sha, mensaje: commit.mensaje };
+      }
+      const dependeDe = dependenciasDeLaRespuesta(commit.mensaje, LINEAS_DE_LA_PALABRA);
+      if (dependeDe.length) {
+        registro?.info?.(`la nube dice que depende de otra tarjeta (${dependeDe.join(", ")}) en la rama ${rama}`);
+        return { dependeDe, sha: commit.sha, mensaje: commit.mensaje };
+      }
+      const pregunta = preguntaDelCommit(commit.mensaje);
+      if (pregunta) {
+        // `pregunta` va aparte (1-nov-2026): en el modo orquestador sale el aviso "necesita" con ella (etapas.mjs).
+        throw Object.assign(new ErrorDeEtapa(`La sesión de la nube hizo una pregunta y paró: ${pregunta}.${mirala}`, { categoria: "nube_pregunta" }), { pregunta });
+      }
+      // 29-oct-2026: el progreso de la revisión de los 4 ("revision: R1 seguridad=OK …"): el más nuevo va al panel (latido).
+      // Como cualquier commit nuevo, también cuenta como señal para el corte sin señal.
+      const progreso = progresoDelCommit(commit.mensaje);
+      if (progreso) {
+        if (progresoVisto !== commit.sha) {
+          progresoVisto = commit.sha;
+          contexto.fase?.("revisando", { lugar: "nube", revision: progreso });
+          registro?.info?.(`la nube revisa (R${progreso.vuelta}): ${Object.entries(progreso.revisores).map(([clave, estado]) => `${clave}=${estado}`).join(" ")}`);
+        }
+        break;
+      }
+    }
+    return null;
+  };
+
+  // 29-nov-2026 (T-1126, T-1115): antes de cortar por "sin señal" o por "sin resultado" se lee la rama UNA vez más. Si la sesión
+  // ya dejó el "resultado:" (o cualquier commit nuevo) se usa en vez de marcar error; un commit nuevo es señal (tarde).
+  const releer = async () => {
+    const lectura = await commitsDeLaRama(contexto, repo, rama);
+    if (lectura.error) return null;
+    ultimaLectura = lectura.commits;
+    return mirar(lectura.commits, { tarde: true });
+  };
+
   for (;;) {
     if (senal?.aborted) throw new ErrorDeEtapa("Se canceló la espera de la nube: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
     reloj.resta();
@@ -893,47 +952,22 @@ export async function esperarResultado(contexto, { repo, rama, vistos, reloj, li
       ultimoFallo = error;
     } else {
       ultimoFallo = "";
-      // Del más nuevo al más viejo: lo último que dejó la sesión manda (un "resultado:" después de una pregunta vale).
-      for (const commit of commits) {
-        if (vistos.has(commit.sha)) continue;
-        if (!huboSenal) registro?.info?.(`la nube dio señal en la rama ${rama}: ${String(commit.mensaje).split(/\r?\n/)[0].slice(0, 120)}`);
-        huboSenal = true;
-        const resultado = resultadoDelCommit(commit.mensaje);
-        if (resultado) return { ...resultado, sha: commit.sha, mensaje: commit.mensaje };
-        // DEPENDE_DE / YA_ESTA_HECHO (27-nov-2026): la sesión terminó sin "resultado:"; el Coordinador decide (etapas.mjs).
-        const yaHecho = yaEstaHechoDe(commit.mensaje, LINEAS_DE_LA_PALABRA);
-        if (yaHecho) {
-          registro?.info?.(`la nube dice que ya estaba hecho (commit ${yaHecho.commit}) en la rama ${rama}`);
-          return { yaHecho, sha: commit.sha, mensaje: commit.mensaje };
-        }
-        const dependeDe = dependenciasDeLaRespuesta(commit.mensaje, LINEAS_DE_LA_PALABRA);
-        if (dependeDe.length) {
-          registro?.info?.(`la nube dice que depende de otra tarjeta (${dependeDe.join(", ")}) en la rama ${rama}`);
-          return { dependeDe, sha: commit.sha, mensaje: commit.mensaje };
-        }
-        const pregunta = preguntaDelCommit(commit.mensaje);
-        if (pregunta) {
-          // `pregunta` va aparte (1-nov-2026): en el modo orquestador sale el aviso "necesita" con ella (etapas.mjs).
-          throw Object.assign(new ErrorDeEtapa(`La sesión de la nube hizo una pregunta y paró: ${pregunta}.${mirala}`, { categoria: "nube_pregunta" }), { pregunta });
-        }
-        // 29-oct-2026: el progreso de la revisión de los 4 ("revision: R1 seguridad=OK …"): el más nuevo va al panel (latido).
-        // Como cualquier commit nuevo, también cuenta como señal para el corte sin señal.
-        const progreso = progresoDelCommit(commit.mensaje);
-        if (progreso) {
-          if (progresoVisto !== commit.sha) {
-            progresoVisto = commit.sha;
-            contexto.fase?.("revisando", { lugar: "nube", revision: progreso });
-            registro?.info?.(`la nube revisa (R${progreso.vuelta}): ${Object.entries(progreso.revisores).map(([clave, estado]) => `${clave}=${estado}`).join(" ")}`);
-          }
-          break;
-        }
-      }
+      ultimaLectura = commits;
+      const cortado = mirar(commits);
+      if (cortado) return cortado;
     }
     if (!huboSenal && !error && Date.now() >= limiteSinSenal) {
-      throw await errorSinResultado(contexto, `La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${rama} en ${sinSenalMinutos} min: se cortó la espera.${mirala}`, { repo, rama, vistos, cwd, inicio });
+      const cortado = await releer();
+      if (cortado) return cortado;
+      if (!huboSenal) {
+        throw await errorSinResultado(contexto, `La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${rama} en ${sinSenalMinutos} min: se cortó la espera.${mirala}`, { repo, rama, vistos, cwd, inicio, commits: ultimaLectura });
+      }
+      // Apareció un commit nuevo en la lectura del corte: ya hubo señal, se sigue esperando hasta el tope largo de siempre.
     }
     if (Date.now() >= limite) {
-      throw await errorSinResultado(contexto, `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`, { repo, rama, vistos, cwd, inicio });
+      const cortado = await releer();
+      if (cortado) return cortado;
+      throw await errorSinResultado(contexto, `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`, { repo, rama, vistos, cwd, inicio, commits: ultimaLectura });
     }
     const proximo = huboSenal ? limite : Math.min(limite, limiteSinSenal);
     await dormir(Math.min(config.nube.vigilarCadaSegundos * 1000, Math.max(50, proximo - Date.now())), senal);
