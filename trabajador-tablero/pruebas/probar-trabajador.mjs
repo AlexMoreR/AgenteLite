@@ -1939,6 +1939,66 @@ await prueba("29-oct: la nube deja 'inicio:' y, si pregunta, 'pregunta:'; espera
   assert.throws(() => completarConfig({ ...base, nube: { sinSenalMinutos: 0 } }), /nube\.sinSenalMinutos/);
 });
 
+await prueba("29-nov (T-1126): 'inicio:' a los pocos segundos = señal; 'resultado:' al vencer = se toma; commit nuevo recién al cortar = se sigue; nada = nunca_lanzo", async () => {
+  // Un `gh` falso que cambia según el NÚMERO de llamada (así la prueba no depende del reloj): GH_PASOS = [[desdeLaLlamada, commits]].
+  const gh = [
+    process.execPath,
+    "-e",
+    'const fs=require("fs");const f=process.env.GH_CUENTA;let n=0;try{n=+fs.readFileSync(f,"utf8")}catch{}n+=1;fs.writeFileSync(f,String(n));let c=[];for(const [d,l] of JSON.parse(process.env.GH_PASOS))if(n>=d)c=l;for(const x of c)process.stdout.write(JSON.stringify(x)+"\\n")',
+  ];
+  const carpetaDePrueba = fs.mkdtempSync(path.join(os.tmpdir(), "nube-pasos-"));
+  const BASE = { sha: "viejo", mensaje: "base", fecha: "2026-11-29T20:20:00Z" };
+  const INICIO = { sha: "i1", mensaje: "inicio: tablero/abc", fecha: "2026-11-29T20:22:09Z" };
+  const RESULTADO = { sha: "r1", mensaje: "resultado: build=OK tests=OK segundos=9", fecha: "2026-11-29T20:45:34Z" };
+  let corrida = 0;
+  const esperar = async (pasos, nube) => {
+    process.env.GH_PASOS = JSON.stringify(pasos);
+    process.env.GH_CUENTA = path.join(carpetaDePrueba, `cuenta-${(corrida += 1)}`);
+    const lineas = [];
+    const contexto = { config: { nube: { comandoGh: gh, vigilarCadaSegundos: 0.05, esperaMinutos: 0.1, sinSenalMinutos: 0.1, ...nube } }, registro: { info: (m) => lineas.push(m), aviso: (m) => lineas.push(`AVISO ${m}`) } };
+    const llamar = () => esperarResultado(contexto, { repo: { github: "a/b", ruta: AQUI }, rama: "tablero/abc", vistos: new Set(["viejo"]), reloj: { resta: () => 1e9 }, link: LINK_PRUEBA });
+    return { lineas, promesa: llamar() };
+  };
+  try {
+    // (a) "inicio:" casi enseguida y "resultado:" después: se anota la señal (con la hora del commit) y se devuelve el resultado.
+    const a = await esperar([[1, [BASE]], [2, [INICIO, BASE]], [6, [RESULTADO, INICIO, BASE]]]);
+    const resultadoA = await a.promesa;
+    assert.deepEqual([resultadoA.paso, resultadoA.sha], [true, "r1"]);
+    const senal = a.lineas.find((l) => l.includes("la nube dio señal en la rama tablero/abc"));
+    assert.ok(senal?.includes("inicio: tablero/abc"), `anota la señal con el commit de inicio: ${a.lineas.join(" | ")}`);
+    assert.match(senal, /commit de 2026-11-29T20:22:09Z, visto a las /, "queda escrita la hora del commit y la hora en que se vio");
+    // (b) El "resultado:" aparece justo en la lectura de último momento (la llamada 3, tras vencer sinSenalMinutos): se toma, sin error.
+    const b = await esperar([[1, [BASE]], [3, [RESULTADO, INICIO, BASE]]], { sinSenalMinutos: 0.005, vigilarCadaSegundos: 0.5 });
+    const resultadoB = await b.promesa;
+    assert.deepEqual([resultadoB.paso, resultadoB.sha], [true, "r1"]);
+    assert.ok(b.lineas.some((l) => l.includes("la nube dio señal (tarde)")), `salió por la lectura de último momento: ${b.lineas.join(" | ")}`);
+    // (c) Un commit nuevo recién en la lectura del corte: hubo señal, se sigue esperando y llega el resultado.
+    const c = await esperar([[1, [BASE]], [3, [INICIO, BASE]], [6, [RESULTADO, INICIO, BASE]]], { sinSenalMinutos: 0.005, vigilarCadaSegundos: 0.5 });
+    const resultadoC = await c.promesa;
+    assert.equal(resultadoC.sha, "r1");
+    assert.ok(c.lineas.some((l) => l.includes("la nube dio señal (tarde)")));
+    // (c2) Si tras esa señal tardía no llega el resultado, el error es el de la espera larga (no "no dio señal").
+    const c2 = await esperar([[1, [BASE]], [3, [INICIO, BASE]]], { sinSenalMinutos: 0.005, esperaMinutos: 0.03, vigilarCadaSegundos: 0.2 });
+    await assert.rejects(c2.promesa, (error) => error.categoria === "nube_sin_resultado" && /no dejó el commit "resultado:"/.test(error.message) && !/no dio señal/.test(error.message));
+    // (d) Nunca aparece nada: sigue el error nube_sin_resultado, con la causa "nunca_lanzo".
+    const d = await esperar([[1, [BASE]]], { sinSenalMinutos: 0.005, vigilarCadaSegundos: 0.2 });
+    await assert.rejects(d.promesa, (error) => {
+      assert.equal(error.categoria, "nube_sin_resultado");
+      assert.match(error.message, /no dio señal/);
+      assert.match(error.message, /Paso nunca_lanzo/);
+      return true;
+    });
+  } finally {
+    delete process.env.GH_PASOS;
+    delete process.env.GH_CUENTA;
+    fs.rmSync(carpetaDePrueba, { recursive: true, force: true, maxRetries: 3 });
+  }
+  // La instrucción de la nube comprueba con git ls-remote que el "inicio:" subió de verdad (y mantiene la frase de siempre).
+  const texto = promptDeNube({ id: "t", titulo: "t", detalle: "d", tablero: "E", plan: "p" }, { clave: "aizencrm" }, "tablero/abc");
+  assert.match(texto, /git commit --allow-empty -m "inicio: tablero\/abc" && git push origin tablero\/abc/);
+  assert.match(texto, /git ls-remote origin tablero\/abc[^\n]*hasta 3 veces, cada 20 s/);
+});
+
 await prueba("27-nov (T-956): un commit vacío 'DEPENDE_DE:' o 'YA_ESTA_HECHO:' corta esperarResultado enseguida, sin error; un 'resultado:' más nuevo gana", async () => {
   const texto = promptDeNube({ id: "t", titulo: "t", detalle: "d", tablero: "E", plan: "p" }, { clave: "aizencrm" }, "tablero/abc");
   assert.ok(texto.includes('--allow-empty -m "DEPENDE_DE:'), "la nube deja DEPENDE_DE como commit vacío");
@@ -5539,6 +5599,38 @@ process.exit(real.status ?? 1);
     assert.notEqual(shaDe(rama), dejado, "las ramas de aizen1 siguen rehaciéndose con --force");
     await assert.rejects(pushDeRama(clon, "origin", "main", { forzar: false }), /no es una rama del Coordinador/);
     execFileSync("git", ["--git-dir", REMOTO, "branch", "-D", rama], { stdio: "ignore" });
+  });
+
+  await prueba("29-nov (T-1126): una tarjeta con un intento 'nube_sin_resultado' cuya rama anterior ya trae 'resultado: build=OK tests=OK' no lanza otra sesión y sigue a la verificación", async () => {
+    despejar();
+    const desde = leerLog(LOGS.claude).length;
+    const titulo = "Rescate de una rama anterior [mod:rescate]";
+    const id = nueva(titulo, "PLAN_APROBADO", {
+      plan: planDe("rescate"),
+      moderno: true,
+      intentosLista: [{ numero: 1, etapa: "construir", categoria: "nube_sin_resultado", causa: `La sesión de la nube no dio señal. Mírala: ${enlaceDe(titulo)}`, error: null, accion: "reparar", cuentaComoIntento: false }],
+    });
+    // La rama del intento anterior, ya en GitHub: un cambio y el commit "resultado:" (la sesión sí terminó, tarde).
+    const rama = nombreDeRama(tarjetas.get(id));
+    const clon = path.join(T, "clon-rescate");
+    execFileSync("git", ["clone", "--quiet", REMOTO, clon], { stdio: "ignore" });
+    g(clon, "checkout", "--quiet", "-b", "anterior", "origin/main");
+    fs.writeFileSync(path.join(clon, "rescate-nube.txt"), "rescate\n");
+    g(clon, "add", "-A");
+    g(clon, "commit", "-m", "cambios de la nube");
+    g(clon, "commit", "--allow-empty", "-m", "resultado: build=OK tests=OK segundos=42");
+    await pushDeRama(clon, "origin", rama, { forzar: false });
+    const planificador = planificar(nubeConfig({ todoEnLaNube: true }));
+    await planificador.llenar();
+    await correrHasta(planificador, () => ["HECHO", "ERROR"].includes(tarjetas.get(id).estado), 180_000);
+    await planificador.esperarTodas();
+    planificador.parar();
+    const t = tarjetas.get(id);
+    assert.equal(t.estado, "HECHO", t.resultado?.error?.motivo);
+    assert.equal(llamadasALaNube(desde).length, 0, "no se lanzó claude --cloud: el falso no recibió llamada");
+    assert.equal(t.resultado.construidoEn, "nube");
+    assert.equal(t.resultado.rama, rama, "se usó la rama del intento anterior");
+    sinRestos();
   });
 
   await prueba("nube: con todoEnLaNube, una chica se construye en la nube y aizen1 queda con 0 construyendo", async () => {

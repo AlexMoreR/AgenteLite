@@ -41,13 +41,13 @@ else if (accion === "subir-a-main") {
   const rama = decodeURIComponent(String(valor).match(/[?&]sha=([^&]+)/)?.[1] ?? "");
   let texto;
   try {
-    texto = execFileSync("git", ["--git-dir", process.env.GH_FALSO_REMOTO, "log", `refs/heads/${rama}`, "-n", "30", "--format=%H%x1f%B%x1e"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    texto = execFileSync("git", ["--git-dir", process.env.GH_FALSO_REMOTO, "log", `refs/heads/${rama}`, "-n", "30", "--format=%H%x1f%B%x1f%cI%x1e"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch {
     console.error("gh: Not Found (HTTP 404)");
     process.exit(1);
   }
   for (const registro of texto.split("\x1e")) {
-    const [sha, mensaje] = registro.split("\x1f");
-    if (sha?.trim()) console.log(JSON.stringify({ sha: sha.trim(), mensaje: String(mensaje ?? "").trim() }));
+    const [sha, mensaje, fecha] = registro.split("\x1f");
+    if (sha?.trim()) console.log(JSON.stringify({ sha: sha.trim(), mensaje: String(mensaje ?? "").trim(), fecha: String(fecha ?? "").trim() }));
   }
 } else process.exit(2);

@@ -287,6 +287,15 @@ siguen en aizen1.
   tarjeta pasa a ERROR con el link, sin reparación automática. Lo que vuelve se verifica en
   aizen1 con su propio reloj (`nube.verificarMinutos`, 45) y, como mucho, 2 a la vez (`maxParalelo`): la
   verificación de la nube hace fila para no pasar de los puestos de aizen1.
+  **29-nov-2026 (T-1126, sesiones que sí terminaron pero se marcaron "sin señal"):** antes de lanzar `nube_sin_resultado`
+  (sin señal o sin resultado) la espera lee la rama UNA vez más: si ya hay `resultado:` (o `DEPENDE_DE:` / `YA_ESTA_HECHO:`)
+  lo usa; si hay cualquier commit nuevo anota "la nube dio señal (tarde)" y sigue esperando hasta `nube.esperaMinutos`. El
+  registro anota la hora del commit y la hora en que se vio (la hora de un commit es la de su CREACIÓN, no la de su subida:
+  un `inicio:` cuyo primer push falló llega junto con `resultado:`). La revisión del corte usa esa misma lectura y
+  `nunca_lanzo` solo sale si `git ls-remote` tampoco muestra una punta que no sea de main. La instrucción de la nube pide
+  comprobar con `git ls-remote` que `inicio:` subió (y reintentar hasta 3 veces, cada 20 s). Si la tarjeta ya tuvo un
+  `nube_sin_resultado` y la rama de un intento anterior (la principal, `-nube2`, …) trae `resultado: build=OK tests=OK`, se
+  usa esa rama y no se lanza otra sesión (con FALLO sigue como siempre).
 - **Al volver con `build=OK tests=OK`** (`nube.confiarEnResultado`, sí por defecto; 26-oct-2026, regla del
   dueño): aizen1 **no compila ni prueba nada** (ni `npm ci`, `prisma generate`, tipos, build, pruebas ni lint).
   Solo comprueba que el código de la rama es el mismo que verificó la nube (commit `resultado:`), lee los

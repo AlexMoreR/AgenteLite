@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 import { conLaCausaDeLaRevision } from "../lib/bucle.mjs";
 import { causaParaComparar, diagnosticar, esLaMismaCausa } from "../lib/diagnostico.mjs";
@@ -72,6 +73,36 @@ try {
     assert.match(r.detalle, /linea 30/);
     assert.doesNotMatch(r.detalle, /linea 1\n/, "solo las últimas líneas");
     assert.ok(r.leido.some((x) => /depuración/.test(x)));
+  });
+
+  await prueba("29-nov: git ls-remote muestra una punta que no es de main -> sin_senal y no nunca_lanzo; con la punta de main sigue nunca_lanzo; con lo que ya leyó la espera, no vuelve a leer GitHub", async () => {
+    // Un remoto de verdad (carpeta local): main con un commit y una rama con otro commit encima.
+    const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=P", "-c", "user.email=p@x.co", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const remoto = path.join(T, "remoto.git");
+    const trabajo = path.join(T, "trabajo-git");
+    fs.mkdirSync(trabajo);
+    execFileSync("git", ["init", "--bare", "-b", "main", remoto], { stdio: "ignore" });
+    git(trabajo, "init", "-b", "main");
+    git(trabajo, "commit", "--allow-empty", "-m", "main");
+    const deMain = git(trabajo, "rev-parse", "HEAD");
+    git(trabajo, "push", "--quiet", remoto, `HEAD:refs/heads/${RAMA}`);
+    const repoGit = { ...repo, ruta: trabajo, remoto };
+    github({ commits: [BASE] }); // la API todavía no muestra nada nuevo
+    // La punta de la rama es un commit de main: de verdad no hay nada.
+    const sinNada = await revisarLaNube(contexto, repoGit, RAMA, { cwd: carpeta(), vistos: new Set([BASE.sha, deMain]) });
+    assert.equal(sinNada.paso, "nunca_lanzo");
+    // La punta ya no es de main (la sesión sí subió algo): sin_senal.
+    git(trabajo, "commit", "--allow-empty", "-m", "inicio: tablero/x");
+    git(trabajo, "push", "--quiet", remoto, `HEAD:refs/heads/${RAMA}`);
+    const conPunta = await revisarLaNube(contexto, repoGit, RAMA, { cwd: carpeta(), vistos: new Set([BASE.sha, deMain]) });
+    assert.equal(conPunta.paso, "sin_senal");
+    assert.match(conPunta.causa, /Paso sin_senal/);
+    assert.doesNotMatch(conPunta.causa, /nunca_lanzo/);
+    // Con la lectura que ya hizo la espera ({ commits, error }) no se vuelve a preguntarle a GitHub.
+    process.env.GH_REVISION = JSON.stringify({ api: "caido" });
+    const conLectura = await revisarLaNube(contexto, repoGit, RAMA, { cwd: carpeta(), vistos: new Set([BASE.sha]), lectura: { commits: [BASE, { sha: sha("c"), mensaje: "inicio: tablero/x" }], error: null } });
+    assert.equal(conLectura.paso, "solo_inicio");
+    assert.deepEqual(conLectura.noSePudoLeer, []);
   });
 
   await prueba("depuración con el repo sin conectar -> sin_repo", async () => {
