@@ -70,7 +70,7 @@ export default async function ClientePage({ searchParams }: PageProps) {
         okTitle="Tu negocio ya esta listo"
       />
 
-      <div className="relative overflow-hidden rounded-[28px] border border-[var(--line)] bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(240,247,255,0.94))] p-5 shadow-[0_24px_54px_-40px_rgba(15,23,42,0.14)] sm:p-7">
+      <div className="relative overflow-hidden rounded-[28px] border border-[var(--line)] bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(240,247,255,0.94))] p-5 dark:border-border dark:bg-none dark:bg-card shadow-[0_24px_54px_-40px_rgba(15,23,42,0.14)] sm:p-7">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(37,99,235,0.1),transparent_28%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.08),transparent_30%)]" />
         <div className="pointer-events-none absolute right-0 top-0 text-[color-mix(in_srgb,var(--primary)_78%,white)] opacity-10">
           <Sparkles className="h-28 w-28" strokeWidth={1.5} />
@@ -79,10 +79,10 @@ export default async function ClientePage({ searchParams }: PageProps) {
         <div className="relative grid gap-5 xl:grid-cols-[1.25fr_0.75fr] xl:items-start">
           <div className="space-y-4">
             <div className="space-y-2">
-              <h1 className="max-w-[14ch] text-[1.95rem] font-semibold tracking-[-0.06em] text-slate-950 sm:text-[2.5rem]">
+              <h1 className="max-w-[14ch] text-[1.95rem] font-semibold tracking-[-0.06em] text-slate-950 dark:text-foreground sm:text-[2.5rem]">
                 {welcomeHeading}
               </h1>
-              <p className="max-w-[62ch] text-sm leading-6 text-slate-600 sm:text-[15px]">
+              <p className="max-w-[62ch] text-sm leading-6 text-slate-600 dark:text-muted-foreground sm:text-[15px]">
                 {hasWorkspace
                   ? "Tu espacio ya esta listo para operar. Desde aqui puedes crear agentes, conectar canales y preparar Marketing IA con el mismo contexto del negocio."
                   : "Automatiza tu negocio en solo lugar potenciado con ia."}
