@@ -327,7 +327,6 @@ export function EditorDeAutomatizacion({
     onCambio({ ...borrador, acciones });
   };
   const conEnvios = tieneEnvios(borrador.acciones);
-  const conAsignar = borrador.acciones.some((accion) => accion.tipo === "asignar");
 
   return (
     <div className="space-y-5">
@@ -401,7 +400,6 @@ export function EditorDeAutomatizacion({
         <Button variant="outline" size="sm" onClick={() => onCambio({ ...borrador, acciones: [...borrador.acciones, accionVacia("asignar")] })}>
           <Plus className="size-4" /> Añadir acción
         </Button>
-        {conAsignar ? <p className="text-[11px] text-muted-foreground">Asignar nunca toma chats que no respondieron la bienvenida.</p> : null}
       </section>
 
       {conEnvios ? (

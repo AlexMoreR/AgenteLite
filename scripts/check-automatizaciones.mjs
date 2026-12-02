@@ -655,16 +655,16 @@ prueba("H: paso del embudo: Asignado = nadie + ya pasó Bienvenida no toma a los
   assert.equal(cd.cumpleCondiciones(foto({ asignadoA: INGRID, respondio: true }), a, AHORA), false);
 });
 
-prueba("H: regla de Asignar: sin el filtro, igual nunca toma chats que no respondieron la bienvenida", () => {
+prueba("H: Asignar también toma los que nunca respondieron la bienvenida (regla quitada el 02-dic-2026)", () => {
   const asignar = { condiciones: [{ campo: "asignado", operador: "es", valores: [md.SIN_ASIGNAR] }], soloAbiertas: true, acciones: [{ tipo: "asignar", usuarioId: MARIA }] };
   assert.equal(cd.cumpleCondiciones(foto({ asignadoA: null, respondio: true }), asignar, AHORA), true);
-  assert.equal(cd.cumpleCondiciones(foto({ asignadoA: null, respondio: false }), asignar, AHORA), false);
+  assert.equal(cd.cumpleCondiciones(foto({ asignadoA: null, respondio: false }), asignar, AHORA), true);
   // Sin Asignar, la regla no aplica (una etiqueta o una nota sí pueden ir a los que no respondieron).
   const etiquetar = { ...asignar, acciones: [{ tipo: "anadir_etiqueta", etiquetaId: "t1" }] };
   assert.equal(cd.cumpleCondiciones(foto({ asignadoA: null, respondio: false }), etiquetar, AHORA), true);
 });
 
-prueba("H: regla de Asignar: la ejecución tampoco asigna a uno que no respondió", async () => {
+prueba("H: la ejecución asigna también al que no respondió", async () => {
   const a = md.leerAutomatizacionGuardada({
     id: "h1",
     nombre: "Sin dueña a María",
@@ -686,8 +686,8 @@ prueba("H: regla de Asignar: la ejecución tampoco asigna a uno que no respondi�
     },
     AHORA,
   );
-  assert.equal(r.leads, 1);
-  assert.deepEqual(aplicados, [vivo.conversationId]);
+  assert.equal(r.leads, 2);
+  assert.deepEqual(aplicados, [vivo.conversationId, muerto.conversationId]);
 });
 
 prueba("H: paso del embudo: una guardada antes del cambio (sin paso_embudo) se lee igual", () => {
@@ -714,10 +714,10 @@ prueba("H: paso del embudo: una guardada antes del cambio (sin paso_embudo) se l
   assert.equal(cd.cumpleCondiciones(foto({ recuperacionVencida: true, respondio: false }), a, AHORA), true);
 });
 
-prueba("H: el servicio cuenta con el mismo filtro (sqlDeCondicion con paso_embudo, y Asignar exige respondió)", () => {
+prueba("H: el servicio cuenta con el mismo filtro (sqlDeCondicion con paso_embudo, y Asignar ya no exige respondió)", () => {
   const servicio = fs.readFileSync(path.join(RAIZ, "src/features/automatizaciones/servicio.ts"), "utf8");
   assert.match(servicio, /case "paso_embudo":\s*return sqlDePasoDelEmbudo\(condicion\)/);
-  assert.match(servicio, /if \(destino\) \{[\s\S]*?partes\.push\(SQL_RESPONDIO\)/);
+  assert.doesNotMatch(servicio, /if \(destino\) \{[^}]*SQL_RESPONDIO/);
   assert.match(servicio, /export async function contarLeads[\s\S]*?dondeDe\(/);
 });
 

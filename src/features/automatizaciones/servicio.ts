@@ -176,12 +176,12 @@ async function dondeDe(workspaceId: string, criterios: Criterios, ahora: Date, a
   const recuperacion = await condicionRecuperacionVencida(workspaceId, ahora);
   const partes: Prisma.Sql[] = [Prisma.sql`c."workspaceId" = ${workspaceId}`];
   if (criterios.soloAbiertas) partes.push(Prisma.sql`c."status" IN ('OPEN', 'PENDING')`);
-  // Con "Asignar a X": nunca los que ya son de X ("asignarle 20" son 20 NUEVOS), y nunca chats que
-  // no respondieron la bienvenida (regla vigente; igual en cumpleCondiciones).
+  // Con "Asignar a X": nunca los que ya son de X ("asignarle 20" son 20 NUEVOS); igual en cumpleCondiciones.
+  // Hasta el 02-dic-2026 también se saltaba los que nunca respondieron la bienvenida; Alex la quitó
+  // (pasar los 450 descartados de Yair a Ingrid daba 0). Quien los quiera fuera pone «Paso del embudo».
   const destino = destinoDeAsignacion(criterios.acciones);
   if (destino) {
     partes.push(Prisma.sql`COALESCE(c."assignedToUserId", '') <> ${destino}`);
-    partes.push(SQL_RESPONDIO);
   }
   // Con envíos: nunca Ganado / Descartado ni ocultos del CRM.
   if (tieneEnvios(criterios.acciones)) {

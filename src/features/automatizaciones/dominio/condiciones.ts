@@ -107,8 +107,8 @@ export function destinoDeAsignacion(acciones: ReadonlyArray<Accion>): string | n
 /**
  * ¿El lead entra en la automatización? Todas las condiciones (Y), más:
  *  - "Solo chats abiertos";
- *  - con la acción Asignar, no los que ya son de esa persona ("asignarle 20" son 20 NUEVOS) ni los
- *    que nunca respondieron la bienvenida (regla vigente: nunca asignar chats que nunca respondieron);
+ *  - con la acción Asignar, no los que ya son de esa persona ("asignarle 20" son 20 NUEVOS). Hasta el
+ *    02-dic-2026 tampoco tomaba los que nunca respondieron la bienvenida; Alex quitó esa regla;
  *  - con envíos, nunca Ganado / Descartado ni contactos ocultos del CRM.
  */
 export function cumpleCondiciones(
@@ -118,7 +118,7 @@ export function cumpleCondiciones(
 ): boolean {
   if (automatizacion.soloAbiertas && !foto.abierta) return false;
   const destino = destinoDeAsignacion(automatizacion.acciones);
-  if (destino && (foto.asignadoA === destino || !foto.respondio)) return false;
+  if (destino && foto.asignadoA === destino) return false;
   if (automatizacion.acciones.some((a) => a.tipo === "enviar_flujo" || a.tipo === "enviar_texto") && motivoParaNoEnviar(foto)) {
     return false;
   }
