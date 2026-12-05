@@ -436,7 +436,7 @@ const ConversationListItem = memo(function ConversationListItem({
           </div>
           <span
             className={`shrink-0 text-[12px] leading-[1.1] md:text-[12px] ${
-              incomingCountLabel ? "text-[#1DDA61]" : "text-muted-foreground"
+              incomingCountLabel ? "text-[#15A34A]" : "text-muted-foreground"
             }`}
           >
             {conversation.lastMessageAt ? formatConversationTime(conversation.lastMessageAt) : ""}
@@ -508,7 +508,7 @@ const ConversationListItem = memo(function ConversationListItem({
                 : previewText}
           </p>
           {incomingCountLabel ? (
-            <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#1DDA61] px-1.5">
+            <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#15A34A] px-1.5">
               <span className="text-[10px] font-semibold leading-none text-white">
                 {incomingCountLabel}
               </span>
