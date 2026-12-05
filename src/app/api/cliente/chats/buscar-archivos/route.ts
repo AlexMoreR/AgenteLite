@@ -7,14 +7,16 @@ import { prisma } from "@/lib/prisma";
 import { primerEnlace } from "@/lib/primer-enlace";
 
 /*
-  LA SECCIÓN "ARCHIVOS" DEL BUSCADOR DE CHATS, como la de WhatsApp (Alex, 05-dic-2026): Fotos y
-  Enlaces.
+  LA SECCIÓN "ARCHIVOS" DEL BUSCADOR DE CHATS, como la de WhatsApp (Alex, 05-dic-2026): Fotos,
+  Enlaces, Videos, Documentos y Audio. (GIF y Encuestas no: el CRM no los guarda como tipo aparte.)
 
-  - `tipo=fotos`: las fotos de los chats, para la cuadrícula.
+  - `tipo=fotos` / `tipo=videos`: para la cuadrícula.
   - `tipo=enlaces`: los mensajes que traen un link.
+  - `tipo=documentos` / `tipo=audios`: en lista.
 
   Con algo escrito (2 letras o más) se quedan las del chat cuyo nombre o número coincide, o las que
-  lo dicen en el texto (el pie de la foto, o el link y lo que lo acompaña). Sin nada escrito, las
+  lo dicen en el texto (el pie de la foto o del video, el nombre del documento, el link y lo que lo
+  acompaña, o lo que se dijo en el audio). Sin nada escrito, las
   últimas de todos los chats que esta persona ve. Solo los últimos 90 días, como "Mensajes".
 
   Las fotos que siguen en el servidor de WhatsApp (sin guardar) no se muestran: esa dirección vence
@@ -22,9 +24,16 @@ import { primerEnlace } from "@/lib/primer-enlace";
 */
 
 const LETRAS_MINIMAS = 2;
-const FOTOS = 60;
-const ENLACES = 40;
 const LARGO_DEL_TEXTO = 140;
+
+const TIPOS = ["fotos", "enlaces", "videos", "documentos", "audios"] as const;
+type Tipo = (typeof TIPOS)[number];
+const CUANTOS: Record<Tipo, number> = { fotos: 60, videos: 45, enlaces: 40, documentos: 40, audios: 40 };
+const TIPO_DEL_MENSAJE = { fotos: "IMAGE", videos: "VIDEO", documentos: "DOCUMENT", audios: "AUDIO" } as const;
+
+function tipoPedido(valor: string | null): Tipo {
+  return TIPOS.find((tipo) => tipo === valor) ?? "fotos";
+}
 
 export async function GET(request: Request) {
   const alcance = await alcanceDelBuscadorDeChats();
@@ -33,7 +42,7 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
-  const tipo = url.searchParams.get("tipo") === "enlaces" ? "enlaces" : "fotos";
+  const tipo = tipoPedido(url.searchParams.get("tipo"));
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
   const { workspaceId, tapar } = alcance;
 
@@ -42,6 +51,7 @@ export async function GET(request: Request) {
     const telefonos = [q, ...cifrasParaBuscarElTelefono(q)];
     coincidencias.push(
       { content: { contains: q, mode: "insensitive" } },
+      ...(tipo === "audios" ? [{ transcripcion: { contains: q, mode: "insensitive" as const } }] : []),
       { conversation: { contact: { name: { contains: q, mode: "insensitive" } } } },
       ...telefonos.map((cifras) => ({ conversation: { contact: { phoneNumber: { contains: cifras } } } })),
     );
@@ -49,13 +59,13 @@ export async function GET(request: Request) {
 
   const desde = new Date(Date.now() - DIAS_DE_MENSAJES_EN_LA_BUSQUEDA * 24 * 60 * 60 * 1000);
   const delTipo: Prisma.MessageWhereInput =
-    tipo === "fotos"
-      ? {
-          type: "IMAGE",
+    tipo === "enlaces"
+      ? { content: { contains: "http", mode: "insensitive" } }
+      : {
+          type: TIPO_DEL_MENSAJE[tipo],
           mediaUrl: { not: null },
           NOT: [{ mediaUrl: { contains: "whatsapp.net" } }, { mediaUrl: { startsWith: "data:" } }],
-        }
-      : { content: { contains: "http", mode: "insensitive" } };
+        };
 
   const filas = await prisma.message.findMany({
     where: {
@@ -67,10 +77,11 @@ export async function GET(request: Request) {
       conversation: alcance.conversaciones,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: tipo === "fotos" ? FOTOS : ENLACES,
+    take: CUANTOS[tipo],
     select: {
       id: true,
       content: true,
+      transcripcion: true,
       mediaUrl: true,
       createdAt: true,
       direction: true,
@@ -83,11 +94,13 @@ export async function GET(request: Request) {
 
   const archivos = filas.flatMap((fila) => {
     const enlace = tipo === "enlaces" ? primerEnlace(fila.content ?? "") : null;
-    const direccion = tipo === "fotos" ? fila.mediaUrl : enlace;
+    const direccion = tipo === "enlaces" ? enlace : fila.mediaUrl;
     if (!direccion) return [];
     const contacto = fila.conversation.contact;
     const nombre = contacto.name?.trim() || contacto.phoneNumber;
-    const texto = (fila.content ?? "").replace(/\s+/g, " ").trim();
+    // Del audio se muestra lo que se dijo (si ya se transcribió).
+    const crudo = tipo === "audios" ? fila.transcripcion ?? "" : fila.content ?? "";
+    const texto = crudo.replace(/\s+/g, " ").trim();
     return [
       {
         id: fila.id,
