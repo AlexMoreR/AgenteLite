@@ -1047,7 +1047,7 @@ await prueba("falla repetida agotada (25-nov-2026): ERROR con nube_sin_resultado
   const resumen = [
     "Qué se intentó: «Bandeja nueva» se reintentó 3 veces de formas distintas (sesion_nueva, opus, plan_nuevo) y volvió a fallar.",
     "Causa: La sesión de la nube no terminó ni dio señal, ni siquiera abriendo sesiones nuevas.",
-    "Qué decisión se necesita: Abrir el link de la sesión de la nube, ver dónde se quedó y, con la causa clara, tocar Reintentar.",
+    "Qué decisión se necesita: Ya revisé la sesión de la nube. ¿La reintento con otro plan, la parto o la cierro?",
   ].join("\n");
   const agotada = { id: "nube1", titulo: "Bandeja nueva", estado: "ERROR", resultado: { error: { motivo: resumen, categoria: "nube_sin_resultado", causa: "La sesión de la nube no dio señal", agotado: true } } };
   // La regla pura: la tarjeta agotada es "solo página" con la clave de siempre.

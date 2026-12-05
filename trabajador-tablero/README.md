@@ -920,6 +920,23 @@ Se prende con `"boveda": { "ruta": "D:/Magilus" }` en `config.local.json` (sin r
 - **La sesión dice su modelo** con `modelo=<id>` en la primera línea de su commit `resultado:` (p. ej. `resultado: build=OK tests=OK segundos=10 modelo=claude-sonnet-5-5`). Un commit viejo sin `modelo=` no rompe nada.
 - **`(pedido)`** en la tarjeta quiere decir que el modelo solo se pidió en el prompt y no se pudo forzar.
 
+## Revisar solo antes de preguntar al dueño (5-dic-2026)
+
+Tres partes, una sola idea: el dueño no abre sesiones, links ni registros; el Coordinador ya los revisó.
+
+1. **Revisión propia de la nube** (`lib/revision-de-la-nube.mjs`). Cuando una sesión de la nube no deja su resultado, el Coordinador
+   lee desde aizen1: los commits de la rama en GitHub, la punta de la rama (`git ls-remote`) y el archivo de depuración del
+   lanzamiento. Con eso decide en cuál de los 4 pasos se quedó (sin repo / sin señal / solo el commit `inicio:` / sin `resultado:`;
+   más `nunca_lanzo` y `no_se_pudo_leer`). La `causa` es una **frase fija** por paso (así la misma causa repetida se reconoce);
+   lo que cambia de un caso a otro (último commit, hora, líneas de depuración) va aparte, en el `detalle`. Nunca lanza error ni
+   inventa. No puede leer la conversación de la nube.
+2. **Subida deshecha**: la causa en sencillo sale de las líneas del arranque del contenedor (las últimas 30 van al error de la tarjeta).
+3. **La pregunta al dueño es solo de negocio y trae la causa** (`lib/diagnostico.mjs`: `NECESITA`, `resumenDeEscalada`,
+   `resumenDeFallaAgotada`). Ningún texto pide «abrir el link», «que alguien mire» ni «mirar el log»: cita la causa y el archivo donde
+   falló y pide una decisión (reintentar con otro plan, partir la tarea, cambiar lo pedido o cerrar). La primera línea de las 3 líneas
+   sigue siendo la pregunta y termina en «?». Si no quedó causa, dice qué se intentó leer y por qué no alcanzó. La prueba
+   `probar-fallas-repetidas.mjs` recorre todas las categorías y falla si reaparece un texto de «mirar».
+
 ## Pruebas
 
 ```
