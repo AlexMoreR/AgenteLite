@@ -316,8 +316,11 @@ export function ConversationRowMenu({
       el chat y las opciones aparecen arriba, en la barra (BarraDeSeleccionDeChats).
     */
     <span
-      // Sin el mouse encima no ocupan lugar: así la hora queda pegada a la derecha (Alex, 05-dic-2026).
-      className={`-mr-1 shrink-0 ${abierto ? "hidden md:inline-flex" : "hidden md:group-hover:inline-flex md:group-focus-within:inline-flex"}`}
+      // Flotan arriba a la derecha de la fila, encima del nombre de la línea, sin ocupar lugar: al
+      // aparecer no corren la hora ni nada (Alex, 05-dic-2026: "que no agrande, que solo aparezca").
+      className={`shrink-0 max-md:hidden md:absolute md:right-2 md:top-0.5 md:z-10 ${
+        abierto ? "md:opacity-100" : "md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+      }`}
       onClick={(evento) => {
         evento.preventDefault();
         evento.stopPropagation();

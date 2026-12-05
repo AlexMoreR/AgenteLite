@@ -124,7 +124,7 @@ function renderConversationPreview(conversation: SharedInboxConversationItem) {
 }
 
 function getConversationAvatarClassName() {
-  return "size-12 after:border-0";
+  return "size-11 after:border-0";
 }
 
 // Badge de etapa del CRM debajo del avatar. Estilo tag (mismo idioma visual que las etiquetas),
@@ -348,11 +348,12 @@ const ConversationListItem = memo(function ConversationListItem({
 
       {/*
         Columna del avatar: 62px (antes 68) y gap-1.5, para que no quede tanto aire entre la foto y
-        el nombre (Alex, 05-dic-2026); "Caliente" sigue entrando entera. La etapa va abajo con mt-auto: asi cae en la MISMA linea horizontal
-        que la fila de etiquetas de la derecha, en vez de flotar a media altura.
+        el nombre (Alex, 05-dic-2026); "Caliente" sigue entrando entera. La foto es de 44px y la etapa va justo debajo
+        (6px): asi cae en la MISMA linea que las etiquetas de la derecha (PROVEEDOR...). Antes iba con
+        mt-auto al fondo de la fila y quedaba mas abajo (Alex, 05-dic-2026).
       */}
-      <div className="flex flex-col items-center gap-1 self-stretch">
-        <div className="relative size-12 shrink-0">
+      <div className="flex flex-col items-center gap-1.5 self-stretch">
+        <div className="relative size-11 shrink-0">
           <ContactAvatar
             avatarUrl={conversation.avatarUrl}
             label={conversation.label ?? conversation.secondaryLabel ?? ""}
@@ -380,7 +381,7 @@ const ConversationListItem = memo(function ConversationListItem({
             (Alex, 11-11-2026: al quitar el "---" se habia perdido el selector). */}
         {conversation.contactId && CRM_STAGE_META[etapaDeLaFila] ? (
           <span
-            className="mt-auto"
+            className="flex"
             onClick={(evento) => {
               evento.preventDefault();
               evento.stopPropagation();
@@ -393,7 +394,7 @@ const ConversationListItem = memo(function ConversationListItem({
             />
           </span>
         ) : (
-          <span className="mt-auto">{renderStageBadge(conversation.crmStage)}</span>
+          <span className="flex">{renderStageBadge(conversation.crmStage)}</span>
         )}
       </div>
 
@@ -422,7 +423,8 @@ const ConversationListItem = memo(function ConversationListItem({
             ) : null}
           </span>
           {conversation.channelName ? (
-            <span className="shrink-0 truncate text-muted-foreground/70" title={conversation.channelName}>
+            {/* Al pasar el mouse los 3 puntos flotan aca encima (ver ConversationRowMenu): la linea se oculta. */}
+            <span className="shrink-0 truncate text-muted-foreground/70 md:group-hover:invisible" title={conversation.channelName}>
               {conversation.channelName}
             </span>
           ) : null}
