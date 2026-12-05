@@ -312,13 +312,12 @@ export function ConversationRowMenu({
        conversación por debajo. */
     /*
       Los 3 puntos (Alex, 05-dic-2026): en el computador salen solo al pasar el mouse por la fila
-      (y quedan mientras el menú está abierto); en el celular no salen: ahí se mantiene apretado
+      (y quedan mientras el menú está abierto), y si no, no ocupan lugar; en el celular no salen: ahí se mantiene apretado
       el chat y las opciones aparecen arriba, en la barra (BarraDeSeleccionDeChats).
     */
     <span
-      className={`-mr-1 shrink-0 max-md:hidden ${
-        abierto ? "md:opacity-100" : "md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
-      }`}
+      // Sin el mouse encima no ocupan lugar: así la hora queda pegada a la derecha (Alex, 05-dic-2026).
+      className={`-mr-1 shrink-0 ${abierto ? "hidden md:inline-flex" : "hidden md:group-hover:inline-flex md:group-focus-within:inline-flex"}`}
       onClick={(evento) => {
         evento.preventDefault();
         evento.stopPropagation();
