@@ -994,7 +994,7 @@ export const AppSidebar = React.memo(function AppSidebar({
       className={`${mobileConversationActive ? "hidden md:flex" : "flex"} chat-inbox-sidebar min-h-0 flex-1 overflow-hidden border border-border bg-card p-0 shadow-none md:h-full md:shadow-[0_24px_60px_-44px_rgba(15,23,42,0.18)]`}
     >
       <div className="flex min-h-0 w-full flex-col">
-        <div className="relative z-30 shrink-0 border-b border-border bg-card px-3 py-2 backdrop-blur-sm md:px-3 md:py-2">
+        <div className="relative z-30 shrink-0 border-b border-border bg-card px-3 py-2 md:px-3 md:py-2">
           {/*
             La caja "Buscar chats" volvio (19-10-2026): busca SOLO en la bandeja, con la pestaña y
             los filtros puestos. La lupa del encabezado (Ctrl+K) sigue siendo la busqueda general,

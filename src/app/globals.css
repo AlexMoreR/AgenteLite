@@ -132,6 +132,14 @@ body {
     height: var(--app-viewport-height, 100dvh);
     max-height: var(--app-viewport-height, 100dvh);
   }
+
+  /* En Chats el lienzo es blanco, no gris: en el chat abierto el encabezado de la app se esconde y
+     el iPhone pinta la zona de la hora con el fondo de la pagina, y con el gris salia una franja
+     gris con degradado sobre la foto y el número (Alex, 05-dic-2026). */
+  html:has(.chat-inbox-grid),
+  body:has(.chat-inbox-grid) {
+    background-color: var(--card);
+  }
 }
 
 .chat-inbox-grid {

@@ -1,11 +1,8 @@
 import type { MetadataRoute } from "next";
-import { getSystemBrandName, getSystemPrimaryColor } from "@/lib/system-settings";
+import { getSystemBrandName } from "@/lib/system-settings";
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
-  const [brandName, primaryColor] = await Promise.all([
-    getSystemBrandName(),
-    getSystemPrimaryColor(),
-  ]);
+  const brandName = await getSystemBrandName();
 
   return {
     name: brandName,
@@ -19,7 +16,8 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     display: "standalone",
     orientation: "portrait",
     background_color: "#ffffff",
-    theme_color: primaryColor,
+    // Blanco como el encabezado (Alex, 05-dic-2026): ver generateViewport en app/layout.
+    theme_color: "#ffffff",
     lang: "es-CO",
     categories: ["business", "productivity"],
     icons: [

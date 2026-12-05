@@ -54,7 +54,14 @@ const geistMono = Geist_Mono({
  */
 export async function generateViewport(): Promise<Viewport> {
   return {
-    themeColor: await getSystemPrimaryStrongColor(),
+    /*
+     * Blanco (y el de las tarjetas en modo oscuro), no el color de la marca: en iPhone la zona de
+     * la hora tiene que verse igual que el encabezado blanco del chat (Alex, 05-dic-2026).
+     */
+    themeColor: [
+      { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+      { media: "(prefers-color-scheme: dark)", color: "#171717" },
+    ],
     /**
      * Sin esto, en iOS `env(safe-area-inset-*)` vale SIEMPRE 0 y todos los rellenos de area
      * segura que ya hay en el codigo no hacen nada: el compositor del chat quedaba al filo de la
