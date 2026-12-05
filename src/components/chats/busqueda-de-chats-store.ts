@@ -114,3 +114,27 @@ export function leerMensajeAEnfocar() {
 export function useMensajeAEnfocar(): MensajeAEnfocar | null {
   return useSyncExternalStore(suscribir, leerMensajeAEnfocar, () => null);
 }
+
+/* ---------------------------------------------------------------- buscador a pantalla completa */
+
+/*
+  EN EL CELULAR, el buscador ocupa la pantalla entera mientras se busca, como en WhatsApp (Alex,
+  05-dic-2026): flecha atrás y la caja arriba, sin pestañas ni filtros, y debajo Chats, Archivos y
+  Mensajes. Lo prende la bandeja al tocar la caja y lo apaga la flecha; el encabezado de la app
+  (app-shell) lo lee para esconderse mientras tanto.
+*/
+let buscadorAPantallaCompleta = false;
+
+export function ponerBuscadorAPantallaCompleta(abierto: boolean) {
+  if (buscadorAPantallaCompleta === abierto) return;
+  buscadorAPantallaCompleta = abierto;
+  avisar();
+}
+
+export function leerBuscadorAPantallaCompleta(): boolean {
+  return buscadorAPantallaCompleta;
+}
+
+export function useBuscadorAPantallaCompleta(): boolean {
+  return useSyncExternalStore(suscribir, () => buscadorAPantallaCompleta, () => false);
+}

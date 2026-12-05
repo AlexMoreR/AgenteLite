@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
-import { auth } from "@/auth";
-import { canAccessClientModule, getClientWorkspaceAccessForUserCached } from "@/lib/client-workspace-access";
-import { getVisibleChannelIds } from "@/lib/channel-visibility";
+import { alcanceDelBuscadorDeChats } from "@/lib/alcance-del-buscador-de-chats";
 import { DIAS_DE_MENSAJES_EN_LA_BUSQUEDA } from "@/lib/busqueda-de-chats";
-import { canalesQueMonitorea, enmascararSiEsTelefono, enmascararTelefono } from "@/lib/modo-monitoreo";
-import { esSupervisora } from "@/lib/permisos-del-equipo";
+import { enmascararSiEsTelefono, enmascararTelefono } from "@/lib/modo-monitoreo";
 import { prisma } from "@/lib/prisma";
-import { whereEsMio } from "@/lib/chats-asignacion-compartida";
 
 /*
   LOS MENSAJES QUE CONTIENEN LO BUSCADO, como la seccion "Mensajes" del buscador de WhatsApp
@@ -40,13 +35,10 @@ function fragmentoAlrededor(texto: string, q: string): string {
 }
 
 export async function GET(request: Request) {
-  const session = await auth();
-  if (!session?.user?.id || !session.user.role || !["ADMIN", "CLIENTE", "EMPLEADO"].includes(session.user.role)) {
-    return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
-  }
-  const access = await getClientWorkspaceAccessForUserCached(session.user.id);
-  if (!access || !canAccessClientModule(access, "chats")) {
-    return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 403 });
+  // Cada quien ve solo lo que ya ve en la bandeja (ver alcance-del-buscador-de-chats).
+  const alcance = await alcanceDelBuscadorDeChats();
+  if (!alcance.ok) {
+    return NextResponse.json({ ok: false, error: "No autorizado" }, { status: alcance.status });
   }
 
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 80);
@@ -54,22 +46,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: true, mensajes: [] });
   }
 
-  const workspaceId = access.workspaceId;
-  const esJefe = access.membershipRole === "OWNER" || access.membershipRole === "ADMIN";
-  const [esSuper, monitoreadas, visibles] = await Promise.all([
-    esJefe ? Promise.resolve(true) : esSupervisora(workspaceId, session.user.id),
-    canalesQueMonitorea({ workspaceId, userId: session.user.id }),
-    getVisibleChannelIds({ workspaceId, userId: session.user.id, esJefe }),
-  ]);
-  const esManager = esJefe || esSuper;
-  const tapar = monitoreadas.length > 0;
-
-  // Mismas reglas que la bandeja (ver list/route.ts).
-  const deQuienSon: Prisma.ConversationWhereInput = tapar
-    ? { channelId: { in: monitoreadas } }
-    : esManager
-      ? {}
-      : whereEsMio(session.user.id);
+  const { workspaceId, tapar } = alcance;
 
   const desde = new Date(Date.now() - DIAS_DE_MENSAJES_EN_LA_BUSQUEDA * 24 * 60 * 60 * 1000);
   const filas = await prisma.message.findMany({
@@ -83,13 +60,7 @@ export async function GET(request: Request) {
         { content: { contains: q, mode: "insensitive" } },
         { transcripcion: { contains: q, mode: "insensitive" } },
       ],
-      conversation: {
-        AND: [
-          visibles ? { channelId: { in: visibles } } : {},
-          deQuienSon,
-          { contact: { bloqueadoEn: null } },
-        ],
-      },
+      conversation: alcance.conversaciones,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: RESULTADOS,

@@ -1,15 +1,25 @@
 "use client";
 
-import { Mic } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ArrowUpLeft, Camera, Compass, ExternalLink, Mic } from "lucide-react";
 
+import { dominioDelEnlace } from "@/lib/primer-enlace";
 import { ContactAvatar } from "./contact-avatar";
+import { toProxiedMediaUrl } from "./chat-inbox-media";
 import { borrarChatsRecientes, type ChatReciente } from "./busqueda-de-chats-store";
 import type { MensajeEncontrado } from "./chat-inbox-types";
 
 /*
   Las secciones del buscador de chats que copian a WhatsApp (Alex, 19-10-2026): "Búsquedas
-  recientes" al tocar la caja, y "Mensajes" debajo de los chats encontrados.
+  recientes" al tocar la caja, y "Mensajes" debajo de los chats encontrados. En el celular, con el
+  buscador a pantalla completa (05-dic-2026), también "Chats" como título y "Archivos" (Fotos y
+  Enlaces).
 */
+
+/** El título de cada sección del buscador, grande como en WhatsApp. */
+export function TituloDeSeccion({ children }: { children: ReactNode }) {
+  return <h3 className="px-4 pb-1 pt-4 text-xl font-bold text-foreground">{children}</h3>;
+}
 
 export type ChatParaAbrir = { chatKey: string; nombre: string; telefono: string; avatarUrl: string | null };
 
@@ -121,7 +131,7 @@ export function MensajesEncontradosLista({
 }) {
   return (
     <section aria-label="Mensajes encontrados" className="bg-card">
-      <h3 className="px-4 pb-1 pt-4 text-[15px] font-semibold text-foreground">Mensajes</h3>
+      <TituloDeSeccion>Mensajes</TituloDeSeccion>
       <ul className="divide-y divide-border">
         {mensajes.map((mensaje) => (
           <li key={mensaje.id}>
@@ -155,6 +165,190 @@ export function MensajesEncontradosLista({
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- Archivos: Fotos y Enlaces */
+
+export type TipoDeArchivo = "fotos" | "enlaces";
+
+type ArchivoEncontrado = {
+  id: string;
+  chatKey: string;
+  nombre: string;
+  telefono: string;
+  avatarUrl: string | null;
+  url: string;
+  texto: string;
+  deQuien: "cliente" | "nosotros";
+  createdAt: string;
+};
+
+const FILAS_DE_ARCHIVOS: Array<{ tipo: TipoDeArchivo; titulo: string; Icono: typeof Camera }> = [
+  { tipo: "fotos", titulo: "Fotos", Icono: Camera },
+  { tipo: "enlaces", titulo: "Enlaces", Icono: Compass },
+];
+
+/** La seccion "Archivos": Fotos y Enlaces, cada una abre su vista (filtrada por lo escrito). */
+export function ArchivosDelBuscador({ alElegir }: { alElegir: (tipo: TipoDeArchivo) => void }) {
+  return (
+    <section aria-label="Archivos" className="bg-card">
+      <TituloDeSeccion>Archivos</TituloDeSeccion>
+      {/* La línea entre filas va solo bajo el texto, como en WhatsApp. */}
+      <ul>
+        {FILAS_DE_ARCHIVOS.map(({ tipo, titulo, Icono }, indice) => (
+          <li key={tipo}>
+            <button
+              type="button"
+              onClick={() => alElegir(tipo)}
+              className="flex w-full items-center gap-4 pl-4 text-left transition hover:bg-muted/50"
+            >
+              <Icono className="size-6 shrink-0 text-[#25D366]" aria-hidden="true" />
+              <span
+                className={`flex flex-1 items-center gap-3 py-3 pr-4 ${
+                  indice < FILAS_DE_ARCHIVOS.length - 1 ? "border-b border-border" : ""
+                }`}
+              >
+                <span className="flex-1 text-[16px] text-foreground">{titulo}</span>
+                <ArrowUpLeft
+                  className="size-6 shrink-0 rounded-full border border-muted-foreground/50 p-0.5 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Las fotos (en cuadricula) o los enlaces (en lista) de los chats, filtrados por lo escrito. Tocar
+ * uno abre el chat en ese mensaje.
+ */
+export function VistaDeArchivos({
+  tipo,
+  buscado,
+  alAbrir,
+}: {
+  tipo: TipoDeArchivo;
+  buscado: string;
+  alAbrir: (chat: ChatParaAbrir, messageId: string) => void;
+}) {
+  const consulta = `${tipo}|${buscado.trim()}`;
+  const [resultado, setResultado] = useState<{ consulta: string; archivos: ArchivoEncontrado[]; fallo: boolean } | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const espera = window.setTimeout(async () => {
+      try {
+        const respuesta = await fetch(
+          `/api/cliente/chats/buscar-archivos?tipo=${tipo}&q=${encodeURIComponent(buscado.trim())}`,
+          { credentials: "same-origin", cache: "no-store", signal: controller.signal },
+        );
+        const datos = (await respuesta.json().catch(() => null)) as { ok?: boolean; archivos?: ArchivoEncontrado[] } | null;
+        setResultado({
+          consulta,
+          archivos: datos?.ok && Array.isArray(datos.archivos) ? datos.archivos : [],
+          fallo: !datos?.ok,
+        });
+      } catch {
+        if (!controller.signal.aborted) setResultado({ consulta, archivos: [], fallo: true });
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(espera);
+      controller.abort();
+    };
+  }, [consulta, tipo, buscado]);
+
+  const vigente = resultado?.consulta === consulta ? resultado : null;
+  const abrir = (archivo: ArchivoEncontrado) =>
+    alAbrir(
+      { chatKey: archivo.chatKey, nombre: archivo.nombre, telefono: archivo.telefono, avatarUrl: archivo.avatarUrl },
+      archivo.id,
+    );
+
+  return (
+    <section aria-label={tipo === "fotos" ? "Fotos" : "Enlaces"} className="bg-card pb-6">
+      <TituloDeSeccion>{tipo === "fotos" ? "Fotos" : "Enlaces"}</TituloDeSeccion>
+      {!vigente ? (
+        tipo === "fotos" ? (
+          <div className="grid grid-cols-3 gap-0.5 px-0.5 pt-2">
+            {Array.from({ length: 9 }, (_, indice) => (
+              <div key={indice} className="aspect-square animate-pulse bg-muted" />
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 py-6 text-sm text-muted-foreground">Buscando enlaces…</p>
+        )
+      ) : vigente.archivos.length === 0 ? (
+        <p className="px-4 py-6 text-sm text-muted-foreground">
+          {vigente.fallo
+            ? "No se pudo buscar. Revisa la conexión e intenta otra vez."
+            : tipo === "fotos"
+              ? "No hay fotos de los últimos 90 días que coincidan."
+              : "No hay enlaces de los últimos 90 días que coincidan."}
+        </p>
+      ) : tipo === "fotos" ? (
+        <div className="grid grid-cols-3 gap-0.5 px-0.5 pt-2">
+          {vigente.archivos.map((archivo) => (
+            <button
+              key={archivo.id}
+              type="button"
+              onClick={() => abrir(archivo)}
+              className="relative aspect-square overflow-hidden bg-muted"
+              aria-label={`Foto de ${archivo.nombre}, ${horaDelMensaje(archivo.createdAt)}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- fotos del chat, mismo proxy que las burbujas */}
+              <img
+                src={toProxiedMediaUrl(archivo.url)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover"
+              />
+              <span className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-1.5 py-0.5 text-left text-[10px] text-white">
+                {archivo.nombre}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <ul className="divide-y divide-border">
+          {vigente.archivos.map((archivo) => (
+            <li key={archivo.id} className="flex items-stretch">
+              <button
+                type="button"
+                onClick={() => abrir(archivo)}
+                className="flex min-w-0 flex-1 flex-col gap-0.5 px-4 py-2.5 text-left transition hover:bg-muted/50"
+              >
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate text-[14px] font-semibold text-foreground">{archivo.nombre}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">{horaDelMensaje(archivo.createdAt)}</span>
+                </span>
+                <span className="truncate text-[13px] font-medium text-primary">{dominioDelEnlace(archivo.url)}</span>
+                <span className="line-clamp-2 min-w-0 text-[13px] leading-snug text-muted-foreground">
+                  {archivo.deQuien === "nosotros" ? "Tú: " : ""}
+                  <ConLoBuscadoResaltado texto={archivo.texto} buscado={buscado} />
+                </span>
+              </button>
+              <a
+                href={archivo.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Abrir ${dominioDelEnlace(archivo.url)}`}
+                title="Abrir el enlace"
+                className="inline-flex w-12 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
+              >
+                <ExternalLink className="size-4" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

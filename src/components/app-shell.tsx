@@ -37,6 +37,7 @@ import { HelpCopilotWidget } from "@/components/help/help-copilot-widget";
 import type { AdminModuleKey } from "@/lib/admin-modules";
 import { cn } from "@/lib/utils";
 import { fijarDuenoDelGuardado } from "@/components/chats/guardado-local/dueno";
+import { useBuscadorAPantallaCompleta } from "@/components/chats/busqueda-de-chats-store";
 
 type InitialUser = {
   name?: string | null;
@@ -238,6 +239,8 @@ export function AppShell({
   const { data } = useSession();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  // En el celular, mientras se busca en Chats el buscador tapa la pantalla entera (como WhatsApp).
+  const buscadorAPantallaCompleta = useBuscadorAPantallaCompleta();
   const [helpOpen, setHelpOpen] = useState(false);
   const user = data?.user ?? initialUser;
   const currentConnectionKey = searchParams.get("connection")?.trim() || "";
@@ -337,7 +340,7 @@ export function AppShell({
               // iPhone. min-h en vez de h para que el relleno del notch se sume a la altura en
               // vez de comersela. Fija arriba al bajar la pantalla (pedido de Alex, 01-dic-2026).
               "sticky top-0 z-30 flex min-h-12 shrink-0 items-center gap-1.5 border-b border-sidebar-border bg-sidebar pt-[env(safe-area-inset-top)] text-sidebar-foreground transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:min-h-12",
-              hasActiveChatConversation && "hidden md:flex",
+              (hasActiveChatConversation || (isChatWorkspacePath && buscadorAPantallaCompleta)) && "hidden md:flex",
             )}
           >
             {/* Con chats marcados (celular), sus opciones tapan el encabezado, como en WhatsApp. */}

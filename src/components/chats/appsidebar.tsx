@@ -4,8 +4,21 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, MessageSquareText, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { ConversationList } from "@/components/chats/conversation-list";
-import { ChatsRecientes, MensajesEncontradosLista, type ChatParaAbrir } from "./buscador-de-chats-secciones";
-import { useChatsRecientes } from "./busqueda-de-chats-store";
+import {
+  ArchivosDelBuscador,
+  ChatsRecientes,
+  MensajesEncontradosLista,
+  TituloDeSeccion,
+  VistaDeArchivos,
+  type ChatParaAbrir,
+  type TipoDeArchivo,
+} from "./buscador-de-chats-secciones";
+import {
+  leerBuscadorAPantallaCompleta,
+  ponerBuscadorAPantallaCompleta,
+  useBuscadorAPantallaCompleta,
+  useChatsRecientes,
+} from "./busqueda-de-chats-store";
 import type { MensajeEncontrado } from "./chat-inbox-types";
 import { type AssignedFilter, type StatusFilter, type SharedInboxConversationItem } from "./shared-inbox";
 import {
@@ -263,6 +276,28 @@ export const AppSidebar = React.memo(function AppSidebar({
   */
   const [buscadorEscondido, setBuscadorEscondido] = React.useState(false);
   const buscadorEnfocadoRef = React.useRef(false);
+  /*
+    EL BUSCADOR A PANTALLA COMPLETA, solo en el celular (Alex, 05-dic-2026): al tocar la caja se
+    esconden el encabezado de la app y las pastillas, aparece la flecha atrás, y debajo van Chats,
+    Archivos (Fotos y Enlaces) y Mensajes, como en WhatsApp. Sigue prendido al abrir un chat de los
+    resultados: al volver, la búsqueda está donde quedó. Lo apaga la flecha.
+  */
+  const pantallaCompleta = useBuscadorAPantallaCompleta();
+  const [vistaDeArchivos, setVistaDeArchivos] = React.useState<TipoDeArchivo | null>(null);
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const movil = window.matchMedia(MOVIL);
+    // En el computador no aplica: si la ventana se agranda, se apaga.
+    const alCambiarPantalla = () => {
+      if (!movil.matches) ponerBuscadorAPantallaCompleta(false);
+    };
+    movil.addEventListener("change", alCambiarPantalla);
+    return () => {
+      movil.removeEventListener("change", alCambiarPantalla);
+      // Al salir de Chats el encabezado de la app tiene que volver.
+      ponerBuscadorAPantallaCompleta(false);
+    };
+  }, []);
   React.useEffect(() => {
     const lista = conversationListScrollRef.current;
     if (!lista || typeof window === "undefined" || !window.matchMedia) return;
@@ -275,7 +310,7 @@ export const AppSidebar = React.memo(function AppSidebar({
       const actual = lista.scrollTop;
       const delta = actual - ultimoScroll;
       ultimoScroll = actual;
-      if (!movil.matches || buscadorEnfocadoRef.current || actual < ARRIBA_DEL_TODO_PX) {
+      if (!movil.matches || buscadorEnfocadoRef.current || leerBuscadorAPantallaCompleta() || actual < ARRIBA_DEL_TODO_PX) {
         setBuscadorEscondido(false);
       } else if (delta > BAJADA_PARA_ESCONDER_PX) {
         setBuscadorEscondido(true);
@@ -312,10 +347,22 @@ export const AppSidebar = React.memo(function AppSidebar({
       if (enfocado) {
         setBuscadorEscondido(false);
         setRecientesDesde({ chat: selectedConversationId ?? "" });
+        if (window.matchMedia?.(MOVIL).matches) ponerBuscadorAPantallaCompleta(true);
       }
     },
     [selectedConversationId],
   );
+  /** La flecha atrás: de Fotos o Enlaces vuelve a los resultados; de los resultados, a la bandeja. */
+  const salirDelBuscador = React.useCallback(() => {
+    if (vistaDeArchivos) {
+      setVistaDeArchivos(null);
+      return;
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    alBorrarBusqueda?.();
+    setRecientesDesde(null);
+    ponerBuscadorAPantallaCompleta(false);
+  }, [alBorrarBusqueda, vistaDeArchivos]);
   const verRecientes =
     recientesDesde !== null &&
     // Abrir un chat (desde donde sea) las cierra.
@@ -994,7 +1041,11 @@ export const AppSidebar = React.memo(function AppSidebar({
       className={`${mobileConversationActive ? "hidden md:flex" : "flex"} chat-inbox-sidebar min-h-0 flex-1 overflow-hidden border border-border bg-card p-0 shadow-none md:h-full md:shadow-[0_24px_60px_-44px_rgba(15,23,42,0.18)]`}
     >
       <div className="flex min-h-0 w-full flex-col">
-        <div className="relative z-30 shrink-0 border-b border-border bg-card px-3 py-2 md:px-3 md:py-2">
+        <div
+          className={`relative z-30 shrink-0 border-b border-border bg-card px-3 py-2 md:px-3 md:py-2 ${
+            pantallaCompleta ? "pt-[max(env(safe-area-inset-top),0.5rem)]" : ""
+          }`}
+        >
           {/*
             La caja "Buscar chats" volvio (19-10-2026): busca SOLO en la bandeja, con la pestaña y
             los filtros puestos. La lupa del encabezado (Ctrl+K) sigue siendo la busqueda general,
@@ -1011,14 +1062,27 @@ export const AppSidebar = React.memo(function AppSidebar({
               aria-hidden={buscadorEscondido || undefined}
             >
               <div className="min-h-0 overflow-hidden">
-                <div className="px-0.5 pb-2 pt-0.5">
-                  <BuscadorDeChats
-                    valor={busqueda}
-                    alCambiar={alBuscar}
-                    alBorrar={alBorrarBusqueda}
-                    refInput={refBuscador}
-                    alCambiarFoco={alCambiarFocoDelBuscador}
-                  />
+                <div className={`flex items-center gap-1 px-0.5 pt-0.5 ${pantallaCompleta ? "pb-0.5" : "pb-2"}`}>
+                  {pantallaCompleta ? (
+                    <button
+                      type="button"
+                      onClick={salirDelBuscador}
+                      aria-label="Volver"
+                      title="Volver"
+                      className="-ml-1.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-muted md:hidden"
+                    >
+                      <ChevronLeft className="size-7" />
+                    </button>
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <BuscadorDeChats
+                      valor={busqueda}
+                      alCambiar={alBuscar}
+                      alBorrar={alBorrarBusqueda}
+                      refInput={refBuscador}
+                      alCambiarFoco={alCambiarFocoDelBuscador}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -1031,7 +1095,7 @@ export const AppSidebar = React.memo(function AppSidebar({
             tocar en una bandeja. Ahora la fila dice en que estas parado y nada mas; el resto vive
             en el modal, con sus conteos.
           */}
-          <div className="flex items-center gap-2">
+          <div className={`flex items-center gap-2 ${pantallaCompleta ? "hidden" : ""}`}>
             {/*
               Una sola fila que se desliza de lado, como las listas de WhatsApp (Alex, 04-10-2026),
               sin barra de scroll a la vista.
@@ -1196,8 +1260,18 @@ export const AppSidebar = React.memo(function AppSidebar({
             ))}
           </div>
         ) : null}
-        {verRecientes && alAbrirDesdeElBuscador ? (
+        {(verRecientes || (pantallaCompleta && !vistaDeArchivos && !busqueda.trim() && chatsRecientes.length > 0)) &&
+        alAbrirDesdeElBuscador ? (
           <ChatsRecientes recientes={chatsRecientes} alAbrir={(chat) => alAbrirDesdeElBuscador(chat)} />
+        ) : null}
+        {pantallaCompleta && vistaDeArchivos && alAbrirDesdeElBuscador ? (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card">
+            <VistaDeArchivos
+              tipo={vistaDeArchivos}
+              buscado={busqueda}
+              alAbrir={(chat, messageId) => alAbrirDesdeElBuscador(chat, messageId)}
+            />
+          </div>
         ) : null}
         <div
           // Tocar la lista cierra las busquedas recientes.
@@ -1213,9 +1287,12 @@ export const AppSidebar = React.memo(function AppSidebar({
           */
           className={`min-h-0 flex-1 overflow-y-auto overscroll-contain transition-opacity duration-150 [-webkit-overflow-scrolling:touch] [overflow-anchor:none] ${
             listaAtenuada ? "pointer-events-none opacity-40" : ""
-          }`}
+          } ${pantallaCompleta && vistaDeArchivos ? "hidden" : ""}`}
         >
-          {conversationItems.length > 0 ? (
+          {/* A pantalla completa y sin nada escrito no va la bandeja: solo recientes y Archivos. */}
+          {pantallaCompleta && !busqueda.trim() ? null : conversationItems.length > 0 ? (
+            <>
+            {pantallaCompleta ? <TituloDeSeccion>Chats</TituloDeSeccion> : null}
             <ConversationList
               conversations={conversationItems}
               selectedConversationId={selectedConversationId}
@@ -1228,7 +1305,8 @@ export const AppSidebar = React.memo(function AppSidebar({
               versionDeVista={versionDeVista}
               sinPrecarga={Boolean(busqueda.trim())}
             />
-          ) : mensajesEncontrados.length > 0 ? null : (
+            </>
+          ) : mensajesEncontrados.length > 0 || pantallaCompleta ? null : (
             <div className="px-5 py-12 text-center">
               <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
                 <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -1248,6 +1326,7 @@ export const AppSidebar = React.memo(function AppSidebar({
               </div>
             </div>
           )}
+          {pantallaCompleta ? <ArchivosDelBuscador alElegir={setVistaDeArchivos} /> : null}
           {mensajesEncontrados.length > 0 && alAbrirDesdeElBuscador ? (
             <MensajesEncontradosLista
               mensajes={mensajesEncontrados}
