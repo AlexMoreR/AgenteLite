@@ -1127,11 +1127,16 @@ export function resumenDeFallaAgotada({ tarjeta = {}, intentos, diagnostico, dec
   if (decision?.topeReal || decision?.mismaCausa) return resumenDeTresLineas({ tarjeta, lista, diagnostico, decision, etapa });
   const probadas = estrategiasProbadas(lista, categoria);
   const veces = Math.max(probadas.length, Number(tarjeta.reparaciones) || 0);
-  const frase = FRASES_DE_LA_FALLA_AGOTADA[categoria] ?? CAUSA_BASE[categoria] ?? CAUSA_BASE.otra;
+  const frase0 = FRASES_DE_LA_FALLA_AGOTADA[categoria] ?? CAUSA_BASE[categoria] ?? CAUSA_BASE.otra;
+  // Con falla de la nube (revisión propia) o subida deshecha (log de arranque), la causa encontrada va en la frase.
+  const encontrada = enUnaLinea(sinLink(diagnostico?.causa), 150).replace(/[.\s]+$/, "");
+  const conCausa = encontrada && !SIN_CAUSA.test(encontrada) && encontrada !== CAUSA_BASE[categoria] && (categoria === "nube_sin_resultado" || etapa === "subir");
+  const frase = conCausa ? `${frase0.replace(/[.\s]+$/, "")}. Lo que encontré: ${encontrada}.` : frase0;
+  const archivo = primerArchivoDelError(`${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`);
   return [
     enUnaLinea(`Qué se intentó: «${enUnaLinea(tarjeta.titulo ?? "la tarea", 80)}» se reintentó ${veces} ${veces === 1 ? "vez" : "veces"} de formas distintas${probadas.length ? ` (${probadas.join(", ")})` : ""} y volvió a fallar.`, 240),
     enUnaLinea(`Causa: ${frase}`, 240),
-    enUnaLinea(`Qué decisión se necesita: ${NECESITA[categoria] ?? NECESITA.otra}`, 240),
+    enUnaLinea(`Qué decisión se necesita: ${textoNecesita(categoria, { causa: conCausa ? "" : diagnostico?.causa, archivo })}`, 240),
   ].join("\n");
 }
 
@@ -1150,11 +1155,13 @@ const DONDE_POR_ETAPA = {
   construir: "la etapa de construir",
   subir: "la subida (arranque del despliegue)",
 };
-/** Qué registro hay que mirar cuando el intento no dejó una causa concreta (nunca un texto genérico sin salida). */
+/** Qué se intentó leer cuando el intento no dejó una causa concreta, y por qué no alcanzó (nunca una orden de «mirar» al dueño). */
 const REGISTRO_A_MIRAR = {
-  subir: "Mirar el log de arranque del despliegue (contenedor de producción)",
-  otra: "Mirar el log del intento en aizen1 (Detalles técnicos de la tarjeta)",
+  subir: "No quedó causa en el log de arranque del despliegue (contenedor de producción) ni en el del intento",
+  otra: "No quedó causa en el log del intento ni en los commits de la rama",
 };
+/** Quita el link de la sesión que viaja al final de la causa ("<causa> — <link>"): al dueño no se le pide abrirlo. */
+const sinLink = (texto) => String(texto ?? "").replace(/\s*[—-]*\s*https?:\/\/\S+/g, "").trim();
 const SIN_CAUSA = /^\s*$|no se pudo saber la causa|no se reconoci[oó] la causa|no se vio la causa/i;
 
 /** El primer archivo que nombra un error (`ruta/archivo.ext:línea` o `src/x.ts(12,3)`), o "" si no hay ninguno. */
@@ -1173,15 +1180,15 @@ export function primerArchivoDelError(texto) {
 function resumenDeTresLineas({ tarjeta = {}, lista = [], diagnostico, decision, etapa = "" }) {
   const categoria = diagnostico?.categoria ?? "otra";
   const deSubida = etapa === "subir";
-  const causa = enUnaLinea(diagnostico?.causa ?? "", 220);
+  const causa = enUnaLinea(sinLink(diagnostico?.causa), 220);
   const registro = deSubida ? REGISTRO_A_MIRAR.subir : REGISTRO_A_MIRAR.otra;
   const error = SIN_CAUSA.test(causa) || (causa === CAUSA_BASE.otra) ? `${registro}.` : causa.replace(/\.?$/, ".");
   const archivo = primerArchivoDelError(`${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`);
-  const donde = archivo || DONDE_POR_CATEGORIA[categoria] || DONDE_POR_ETAPA[etapa] || (deSubida ? DONDE_POR_ETAPA.subir : "no quedó claro: mirar los Detalles técnicos");
+  const donde = archivo || DONDE_POR_CATEGORIA[categoria] || DONDE_POR_ETAPA[etapa] || (deSubida ? DONDE_POR_ETAPA.subir : "no quedó el paso exacto en el log del intento");
   const reparaciones = lista.filter((intento) => intento.accion === "reparar").length || Number(tarjeta.reparaciones) || 0;
   const probado = reparaciones ? `${reparaciones === 1 ? "1 reparación automática" : `${reparaciones} reparaciones automáticas`}` : "ningún arreglo automático todavía";
   const porQue = decision?.mismaCausa ? MISMA_CAUSA : `llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos`;
-  const necesita = NECESITA[categoria] ?? NECESITA.otra;
+  const necesita = textoNecesita(categoria, { archivo: archivo || "" });
   // 29-nov-2026: por el tope o por la misma causa, la primera línea es la pregunta al dueño (termina en «?»).
   const corta = enUnaLinea(error.replace(/[.\s]+$/, ""), 90);
   const veces = Math.max(2, reparaciones + 1);
@@ -1192,31 +1199,46 @@ function resumenDeTresLineas({ tarjeta = {}, lista = [], diagnostico, decision, 
   ].join("\n");
 }
 
-/** Una frase de qué necesita el dueño, según la causa. */
-const NECESITA = {
+/**
+ * Una frase de la decisión que necesita el dueño, según la causa (parte 3 de «revisar solo la sesión de la nube antes de
+ * preguntar», 5-dic-2026). Solo decisiones de negocio: reintentar con otro plan, partir la tarea, cambiar lo pedido o cerrar.
+ * Nunca pide abrir sesiones, links o registros, ni «que alguien mire»: el Coordinador ya revisó y trae la causa.
+ * Cada entrada es un texto o una función ({ causa, archivo }) que cita la causa y el archivo donde falló, si se tienen.
+ */
+const DECIDE = "¿La reintento con otro plan, la parto o cambio lo pedido?";
+const enArchivo = ({ archivo }) => (archivo ? ` en ${archivo}` : "");
+const porCausa = ({ causa }) => (causa ? ` (${causa})` : "");
+export const NECESITA = {
   limite_claude: "Esperar a que Claude vuelva a tener cupo y tocar Reintentar.",
-  pc_sobrecargado: "Revisar que el PC aizen1 no esté saturado (cerrar programas) y tocar Reintentar.",
-  tiempo_agotado: "Mirar si la tarea se puede dividir en tareas más chicas, o tocar Reintentar.",
-  no_compila: "Que alguien mire el error de compilación de abajo (Detalles técnicos).",
-  fallan_pruebas: "Que alguien mire qué prueba falla (Detalles técnicos) o cambiar lo que pide la tarea.",
-  lint: "Que alguien mire los errores de lint nuevos (Detalles técnicos).",
-  choca_con_main: "Tocar Reintentar para construir otra vez sobre lo último de main, o revisar qué más cambió.",
-  migracion: "Que alguien revise la migración de la base (Detalles técnicos) antes de reintentar.",
+  pc_sobrecargado: () => "El PC estaba saturado y no alcanzó a terminar: ¿la reintento cuando esté libre o la parto en tareas más chicas?",
+  tiempo_agotado: (c) => `Un paso se pasó del tiempo${enArchivo(c)}: ¿la parto en tareas más chicas o la reintento tal cual?`,
+  no_compila: (c) => `No compila${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
+  fallan_pruebas: (c) => `Fallan las pruebas${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
+  lint: (c) => `El lint falla${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
+  choca_con_main: () => "El cambio choca con lo nuevo de main: ¿la reintento sobre lo último de main, la parto o cambio lo pedido?",
+  migracion: (c) => `La migración de la base falla${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
   no_cambio_nada: "Decir con más claridad qué hay que cambiar, o confirmar que ya está hecho (Marcar hecho a mano).",
-  carpeta_trabada: "Revisar el PC aizen1 (carpeta de trabajo trabada) y tocar Reintentar.",
+  carpeta_trabada: () => "La carpeta de trabajo quedó trabada en aizen1: ¿la reintento (se destraba sola al reiniciar) o la cierro?",
   tarea_muy_grande: "Dividir la tarea en tarjetas más chicas.",
-  coordinador_cortado: "Revisar que el Coordinador esté encendido en aizen1 y tocar Reintentar.",
+  coordinador_cortado: () => "El Coordinador se cortó mientras trabajaba: ¿la reintento tal cual o la cierro?",
   sesion_atascada: "Tocar Reintentar; si se vuelve a atascar, dividir la tarea en partes más chicas.",
-  nube_sin_resultado: "Abrir el link de la sesión de la nube, ver dónde se quedó y, con la causa clara, tocar Reintentar.",
+  nube_sin_resultado: ({ causa }) => `Ya revisé la sesión de la nube${causa ? `: ${causa}` : ""}. ¿La reintento con otro plan, la parto o la cierro?`,
   nube_pregunta: "Responder la pregunta (en el detalle de la tarjeta) y aprobar de nuevo la tarea para que se planee con la respuesta.",
   plan_con_preguntas: "Responder las preguntas del plan (en el detalle de la tarjeta) y aprobar de nuevo la tarea, o aprobar el plan tal cual.",
   revision_no_paso: "Leer qué pidió el revisor (en el detalle de la tarjeta): si tiene razón, aclarar el plan y aprobar de nuevo; si no, tocar Reintentar.",
-  nube_sin_acceso_repo: "Revisar que la app de GitHub de Claude tenga acceso al repo (o abrir la sesión fija del proyecto en claude.ai y ver que siga viva) y tocar Reintentar.",
-  choque_de_logica: "Mirar qué cambió en main y qué pide la tarea (Detalles técnicos) y decidir cómo juntarlos; después tocar Reintentar.",
+  nube_sin_acceso_repo: () => "La nube no pudo entrar al repo: ¿la reintento cuando se reconecte GitHub o la cierro?",
+  choque_de_logica: (c) => `Lo nuevo de main no encaja con lo pedido${enArchivo(c)}${porCausa(c)}: ¿cambio lo pedido, la parto o la cierro?`,
   zona: "Leer el motivo (No sube: …): si el envío a clientes no se pidió, aclarar el plan y aprobar de nuevo; si sí se pidió, subirlo a mano.",
   decision_faltante: "Leer qué asumió el agente y, si no es lo que quieres, responder en la tarjeta.",
-  otra: "Que alguien mire los Detalles técnicos y diga qué hacer.",
+  otra: (c) => `Falló${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
 };
+
+/** El texto de NECESITA de una categoría, con la causa y el archivo si se tienen. */
+function textoNecesita(categoria, { causa = "", archivo = "" } = {}) {
+  const entrada = NECESITA[categoria] ?? NECESITA.otra;
+  const corta = enUnaLinea(sinLink(causa), 130).replace(/[.\s]+$/, "");
+  return typeof entrada === "function" ? entrada({ causa: corta, archivo }) : entrada;
+}
 
 /**
  * El resumen para el dueño, de MÁXIMO 3 líneas sencillas (qué falló / qué se probó / qué necesita).
@@ -1248,7 +1270,7 @@ export function resumenDeEscalada({ tarjeta = {}, intentos, diagnostico, decisio
   // 30-oct-2026: si escala porque la falla se repitió igual, se dice (no se gastó otro intento a ciegas).
   // 28-nov-2026: si escala por el tope de intentos reales, se dice (solo el Reintentar del dueño la vuelve a mover).
   const queSeProbo = `Qué se probó: ${decision?.mismaCausa ? `${probado}; ${MISMA_CAUSA}` : decision?.topeReal ? `${probado}; llegó al tope de ${TOPE_DE_INTENTOS_REALES} intentos` : probado}.`;
-  const necesita = `Qué necesita de ti: ${NECESITA[categoria] ?? NECESITA.otra}`;
+  const necesita = `Qué necesita de ti: ${textoNecesita(categoria, { causa: diagnostico?.causa, archivo: primerArchivoDelError(`${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`) })}`;
   return [queFallo.replace(/\.?$/, "."), enUnaLinea(queSeProbo, 240), enUnaLinea(necesita, 240)].join("\n");
 }
 

@@ -36,6 +36,7 @@ import {
   queHacerConLaSubidaDeshecha,
   sinMarcaDeEstrategia,
 } from "../lib/diagnostico.mjs";
+import { NECESITA } from "../lib/diagnostico.mjs";
 import { ErrorDeEtapa, esperarVersion, ramaParaLaNube, subir } from "../lib/etapas.mjs";
 import { nombreDeRama } from "../lib/git.mjs";
 import { CAUSAS_DE_LA_NUBE } from "../lib/revision-de-la-nube.mjs";
@@ -1069,7 +1070,7 @@ try {
         const lineas = tresLineas(resumen, `${categoria}/${JSON.stringify(decision)}`);
         if (categoria === "no_compila") assert.match(lineas[1], /src\/a\.ts\(12,3\)/);
         if (categoria === "fallan_pruebas") assert.match(lineas[1], /pruebas/);
-        if (categoria === "otra") assert.match(lineas[0], /log del intento en aizen1/, "sin causa dice qué registro mirar");
+        if (categoria === "otra") assert.match(lineas[0], /No quedó causa en el log del intento/, "sin causa dice qué se intentó leer");
         if (decision.mismaCausa) assert.match(lineas[2], /misma causa/);
         if (decision.topeReal) assert.match(lineas[2], /tope de 2 intentos/);
       }
@@ -1139,6 +1140,52 @@ try {
     assert.equal(extra.resumen, motivo, "el resumen que va al CRM es el mismo de 3 líneas");
     // Lo que guarda el CRM como `motivo` (máximo 3 líneas) es ese mismo resumen.
     assert.equal(reglas.resumenDeEscalada(motivo).split("\n").length, 3);
+  });
+
+  // 5-dic-2026 (parte 3 de «revisar solo la sesión de la nube antes de preguntar»): ninguna pregunta al dueño le pide abrir, mirar ni revisar.
+  await prueba("parte 3: ninguna categoría de NECESITA pide abrir, mirar o revisar sesiones, links, registros o Detalles técnicos", () => {
+    const PROHIBIDO = [/abrir el link/i, /abrir la sesión/i, /que alguien mire/i, /mirar el log/i, /mirar los detalles técnicos/i, /revisar[^.?]*(sesión|registro|link|detalles técnicos)/i, /\(detalles técnicos\)/i];
+    const CAUSA = "Paso solo_inicio: la sesión dejó el commit \"inicio:\" y nada más";
+    const categorias = Object.keys(NECESITA);
+    assert.ok(categorias.length >= 20, "recorre todas las categorías");
+    let textos = 0;
+    for (const categoria of categorias) {
+      for (const causa of [CAUSA, ""]) {
+        for (const etapa of ["construir", "subir"]) {
+          const diagnostico = { categoria, causa, error: causa ? "error en src/a.ts(12,3)" : "" };
+          const salidas = [
+            resumenDeEscalada({ tarjeta: { reparaciones: 1 }, intentos: [{ accion: "reparar", categoria }], diagnostico, etapa }),
+            resumenDeFallaAgotada({ tarjeta: { reparaciones: 2 }, intentos: [], diagnostico, etapa }),
+            resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico, decision: { topeReal: true }, etapa }),
+            resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico, decision: { mismaCausa: true }, etapa }),
+          ];
+          for (const texto of salidas) {
+            textos += 1;
+            for (const regla of PROHIBIDO) assert.doesNotMatch(texto, regla, `${categoria}/${etapa}/${causa ? "con" : "sin"} causa: ${regla}`);
+          }
+          // Las 3 líneas fijas empiezan con la pregunta, que termina en «?».
+          const tres = resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico, decision: { topeReal: true }, etapa });
+          assert.match(tres.split("\n")[0], /\?$/, `${categoria}: la primera línea es la pregunta`);
+        }
+      }
+    }
+    assert.ok(textos >= categorias.length * 8);
+  });
+
+  await prueba("parte 3: con falla de la nube el resumen trae la causa que encontró la revisión (y con subida deshecha, la del arranque)", () => {
+    const causa = CAUSAS_DE_LA_NUBE.solo_inicio;
+    const nube = { categoria: "nube_sin_resultado", causa: `${causa} — https://claude.ai/code/session_ABC123` };
+    assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: nube }), /Paso solo_inicio/);
+    assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: nube }).split("\n")[2], /Ya revisé la sesión de la nube: Paso solo_inicio.*¿La reintento con otro plan, la parto o la cierro\?/);
+    assert.match(resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico: nube }), /Paso solo_inicio/);
+    assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: nube, decision: { topeReal: true } }), /Paso solo_inicio/);
+    assert.match(resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico: nube, decision: { mismaCausa: true } }), /Paso solo_inicio/);
+    // El link de la sesión no se le pide abrir al dueño: no va en las líneas de decisión.
+    assert.doesNotMatch(resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico: nube }), /claude\.ai/);
+    // Subida deshecha: la causa del arranque del contenedor.
+    const subida = { categoria: "otra", causa: "El contenedor no arrancó: falta la variable AUTH_SECRET en el arranque" };
+    assert.match(resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico: subida, etapa: "subir" }), /AUTH_SECRET/);
+    assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: subida, decision: { topeReal: true }, etapa: "subir" }), /AUTH_SECRET/);
   });
 
   console.log(`\n${pruebas} pruebas OK`);

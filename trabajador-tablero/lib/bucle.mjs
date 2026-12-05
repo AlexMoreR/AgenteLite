@@ -1414,7 +1414,7 @@ async function decidirLaSubidaDeshecha({ crm, registro }, tarjeta, hacer, error,
         : [
             enUnaLinea(`Qué se intentó: se subió «${tarjeta.titulo}» ${veces} veces y cada vez se deshizo; producción volvió a la versión anterior.`, 240),
             enUnaLinea(`Causa: ${sencilla}`, 240),
-            enUnaLinea("Qué decisión se necesita: mirar la causa (Detalles técnicos) y decir si se arregla a mano, se cambia lo pedido o se cierra; después tocar Reintentar.", 240),
+            enUnaLinea("Qué decisión se necesita: ¿la reintento con otro plan, la parto, cambio lo pedido o la cierro?", 240),
           ].join("\n");
     try {
       await crm.error(tarjeta.id, resumen, error?.zonas, reversion, { ...deSubida, resumen, error: conElLogDeLaSubida(deSubida.error, reversion.ultimas) });

@@ -1375,7 +1375,7 @@ await prueba("29-oct: la nube que pregunta y el plan con preguntas van directo a
   assert.deepEqual([sinSenal.accion, sinSenal.cuenta, sinSenal.estrategia], ["reparar", true, "sesion_nueva"]);
   const resumen = resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: sinResultado });
   assert.match(resumen, new RegExp(LINK_PRUEBA.replace(/[.]/g, "\\.")));
-  assert.match(resumen.split("\n")[2], /^Qué necesita de ti: Abrir el link de la sesión de la nube/);
+  assert.match(resumen.split("\n")[2], /^Qué necesita de ti: Ya revisé la sesión de la nube: .*¿La reintento con otro plan, la parto o la cierro\?$/);
 });
 
 await prueba("29-oct: la misma causa 2 veces en la tarjeta (contando todos los intentos) se escala; las ajenas a la tarea no", async () => {
@@ -1550,7 +1550,7 @@ await prueba("31-oct: choca con main no gasta reparación: 1º a 3º choque segu
   assert.ok(reglas.CATEGORIAS_DE_INTENTO.includes("choque_de_logica"));
   const logica = decidir({ diagnostico: { categoria: "choque_de_logica", causa: "main y la tarea no encajan" }, tarjeta: { reparaciones: 0, ultimosIntentos: [] }, etapa: "subir" });
   assert.deepEqual([logica.accion, logica.cuenta], ["escalar", true]);
-  assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: { categoria: "choque_de_logica", causa: "" } }), /choque de lógica[\s\S]*decidir cómo juntarlos/);
+  assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: { categoria: "choque_de_logica", causa: "" } }), /choque de lógica[\s\S]*¿cambio lo pedido, la parto o la cierro\?/);
 });
 
 await prueba("31-oct: el bucle reconstruye un choque con main con /reparar cuenta: false; si el CRM ya no deja (409), escala", async () => {
