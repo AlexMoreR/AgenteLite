@@ -1188,6 +1188,21 @@ try {
     assert.match(resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: subida, decision: { topeReal: true }, etapa: "subir" }), /AUTH_SECRET/);
   });
 
+  await prueba("parte 3: con una causa larguísima y un archivo largo la pregunta final no se pierde (sin «…»)", () => {
+    const larga = `Paso sin_resultado: ${"la sesión dejó commits pero no el commit resultado y siguió sin cambios visibles en GitHub ".repeat(4)}`;
+    const error = "error en src/features/tableros-inteligentes/services/reglas-del-trabajador-muy-largo.ts:123:45";
+    for (const categoria of Object.keys(NECESITA)) {
+      const diagnostico = { categoria, causa: larga, error };
+      for (const texto of [resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico }), resumenDeFallaAgotada({ tarjeta: {}, intentos: [], diagnostico, etapa: "subir" })]) {
+        const decision = texto.split("\n")[2];
+        if (typeof NECESITA[categoria] === "function") {
+          assert.doesNotMatch(decision, /…/, categoria);
+          assert.match(decision, /\?$/, `${categoria}: la línea de decisión termina en la pregunta`);
+        }
+      }
+    }
+  });
+
   console.log(`\n${pruebas} pruebas OK`);
 } finally {
   servidor.close();
