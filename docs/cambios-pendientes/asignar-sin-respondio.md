@@ -1,2 +1,0 @@
-## Automatizaciones
-- `automatizaciones`: desde el 02-dic-2026 (decisión de Alex) la acción Asignar ya NO se salta los chats que nunca respondieron la bienvenida: toma todos los que cumplen las condiciones (salvo los que ya son de la persona destino). Quien quiera solo los que respondieron agrega la condición «Paso del embudo ya pasó Bienvenida». La frase «regla fija: Asignar nunca toma chats que no respondieron la bienvenida» de esta línea ya no vale.
