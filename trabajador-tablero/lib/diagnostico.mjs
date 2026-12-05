@@ -1129,7 +1129,7 @@ export function resumenDeFallaAgotada({ tarjeta = {}, intentos, diagnostico, dec
   const veces = Math.max(probadas.length, Number(tarjeta.reparaciones) || 0);
   const frase0 = FRASES_DE_LA_FALLA_AGOTADA[categoria] ?? CAUSA_BASE[categoria] ?? CAUSA_BASE.otra;
   // Con falla de la nube (revisión propia) o subida deshecha (log de arranque), la causa encontrada va en la frase.
-  const encontrada = enUnaLinea(sinLink(diagnostico?.causa), 150).replace(/[.\s]+$/, "");
+  const encontrada = cortarEnPalabra(sinLink(diagnostico?.causa), 100);
   const conCausa = encontrada && !SIN_CAUSA.test(encontrada) && encontrada !== CAUSA_BASE[categoria] && (categoria === "nube_sin_resultado" || etapa === "subir");
   const frase = conCausa ? `${frase0.replace(/[.\s]+$/, "")}. Lo que encontré: ${encontrada}.` : frase0;
   const archivo = primerArchivoDelError(`${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`);
@@ -1233,11 +1233,23 @@ export const NECESITA = {
   otra: (c) => `Falló${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
 };
 
+/** Corta un texto a `n` letras en el último espacio, sin «…» ni punto final. */
+function cortarEnPalabra(texto, n) {
+  const t = enUnaLinea(texto, 10_000).replace(/[.\s]+$/, "");
+  if (t.length <= n) return t;
+  const hasta = t.slice(0, n);
+  const espacio = hasta.lastIndexOf(" ");
+  return (espacio > n / 2 ? hasta.slice(0, espacio) : hasta).replace(/[.,:;\s]+$/, "");
+}
+
 /** El texto de NECESITA de una categoría, con la causa y el archivo si se tienen. */
 function textoNecesita(categoria, { causa = "", archivo = "" } = {}) {
   const entrada = NECESITA[categoria] ?? NECESITA.otra;
-  const corta = enUnaLinea(sinLink(causa), 130).replace(/[.\s]+$/, "");
-  return typeof entrada === "function" ? entrada({ causa: corta, archivo }) : entrada;
+  // La causa se corta en una palabra (sin «…») y deja lugar a la pregunta final, que nunca debe perderse.
+  const corta = cortarEnPalabra(sinLink(causa), categoria === "nube_sin_resultado" ? 130 : archivo ? 0 : 80);
+  // El archivo se cita con sus dos últimas carpetas/nombres; si ya hay archivo, la causa no se repite (ya va en otra línea).
+  const cerca = archivo.split(/[\/\\]/).slice(-2).join("/");
+  return typeof entrada === "function" ? entrada({ causa: corta, archivo: cerca }) : entrada;
 }
 
 /**
