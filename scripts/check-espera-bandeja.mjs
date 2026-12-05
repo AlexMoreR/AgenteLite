@@ -1013,26 +1013,26 @@ await prueba("marca: 9 min gris; 10 y 14 ambar; 15 rojo", async () => {
 });
 
 await prueba("marca: textos de 12 min, 2 h 5 min y 3 d (siempre con la palabra «espera»)", async () => {
-  assert.equal(dominio.marcaDeEspera(hace(12), T).texto, "espera 12 min");
-  assert.equal(dominio.marcaDeEspera(hace(125), T).texto, "espera 2 h 5 min");
-  assert.equal(dominio.marcaDeEspera(hace(3 * 24 * 60 + 70), T).texto, "espera 3 d");
-  assert.equal(dominio.textoDeEspera(59), "espera 59 min");
-  assert.equal(dominio.textoDeEspera(60), "espera 1 h");
-  assert.equal(dominio.textoDeEspera(24 * 60 - 1), "espera 23 h 59 min");
-  assert.equal(dominio.textoDeEspera(24 * 60), "espera 1 d");
+  assert.equal(dominio.marcaDeEspera(hace(12), T).texto, "12 min");
+  assert.equal(dominio.marcaDeEspera(hace(125), T).texto, "2 h 5 min");
+  assert.equal(dominio.marcaDeEspera(hace(3 * 24 * 60 + 70), T).texto, "3 d");
+  assert.equal(dominio.textoDeEspera(59), "59 min");
+  assert.equal(dominio.textoDeEspera(60), "1 h");
+  assert.equal(dominio.textoDeEspera(24 * 60 - 1), "23 h 59 min");
+  assert.equal(dominio.textoDeEspera(24 * 60), "1 d");
 });
 
 await prueba("marca: sin desde, fecha rota o desde en el futuro", async () => {
   assert.equal(dominio.marcaDeEspera(undefined, T), null);
   assert.equal(dominio.marcaDeEspera(null, T), null);
   assert.equal(dominio.marcaDeEspera("no-es-fecha", T), null);
-  assert.equal(dominio.marcaDeEspera(new Date(T + 90_000).toISOString(), T).texto, "espera 0 min");
+  assert.equal(dominio.marcaDeEspera(new Date(T + 90_000).toISOString(), T).texto, "0 min");
 });
 
 await prueba("marca: el reloj sube cada minuto sin pedir nada (misma fecha, otra hora)", async () => {
   const desde = hace(9);
-  assert.equal(dominio.marcaDeEspera(desde, T).texto, "espera 9 min");
-  assert.equal(dominio.marcaDeEspera(desde, T + 60_000).texto, "espera 10 min");
+  assert.equal(dominio.marcaDeEspera(desde, T).texto, "9 min");
+  assert.equal(dominio.marcaDeEspera(desde, T + 60_000).texto, "10 min");
   assert.equal(dominio.marcaDeEspera(desde, T + 60_000).color, "ambar");
 });
 

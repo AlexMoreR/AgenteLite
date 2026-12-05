@@ -159,15 +159,15 @@ export function minutosDeEspera(
   return Math.max(0, Math.floor((fin - inicio) / MINUTO_DE_ESPERA_MS));
 }
 
-/** «espera 12 min»; desde 60 min «espera 2 h 5 min» (o «espera 2 h» en la hora justa); desde 24 h «espera 3 d». */
+/** «12 min»; desde 60 min «2 h 5 min» (o «2 h» en la hora justa); desde 24 h «3 d». Sin la palabra «espera» desde el 05-dic-2026 (Alex). */
 export function textoDeEspera(minutos: number): string {
-  if (minutos >= MINUTOS_POR_DIA_DE_ESPERA) return `espera ${Math.floor(minutos / MINUTOS_POR_DIA_DE_ESPERA)} d`;
+  if (minutos >= MINUTOS_POR_DIA_DE_ESPERA) return `${Math.floor(minutos / MINUTOS_POR_DIA_DE_ESPERA)} d`;
   if (minutos >= MINUTOS_POR_HORA_DE_ESPERA) {
     const horas = Math.floor(minutos / MINUTOS_POR_HORA_DE_ESPERA);
     const resto = minutos % MINUTOS_POR_HORA_DE_ESPERA;
-    return resto ? `espera ${horas} h ${resto} min` : `espera ${horas} h`;
+    return resto ? `${horas} h ${resto} min` : `${horas} h`;
   }
-  return `espera ${minutos} min`;
+  return `${minutos} min`;
 }
 
 /** Gris por debajo de 10 min, ambar de 10 a 14 y rojo desde 15. */

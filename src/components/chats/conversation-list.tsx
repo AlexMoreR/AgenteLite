@@ -16,6 +16,7 @@ import { marcaDeEspera, type ColorDeEspera } from "@/features/chats/domain/esper
 import { warmConversationCache } from "./chat-conversation-warmup";
 import { clearPendingConversationSelection, setPendingConversationSelection } from "./chat-selection-store";
 import { alternarMarcado, hayMarcados, useEstaMarcado } from "./seleccion-de-chats-store";
+import { useApretonLargo } from "./use-apreton-largo";
 import { readConversationFromCache } from "./chat-history-cache";
 import {
   ALTO_DE_FILA,
@@ -263,8 +264,6 @@ const ConversationListItem = memo(function ConversationListItem({
     la barra de arriba (BarraDeSeleccionDeChats). Solo con el dedo: el mouse no marca.
   */
   const marcado = useEstaMarcado(conversation.id);
-  const apretado = useRef<{ temporizador: number; x: number; y: number } | null>(null);
-  const saltarClic = useRef(false);
   const esTactil = useRef(false);
   const marcarEsta = () =>
     alternarMarcado({
@@ -276,12 +275,7 @@ const ConversationListItem = memo(function ConversationListItem({
       status: conversation.status ?? "OPEN",
       fijado,
     });
-  const soltar = () => {
-    if (apretado.current) {
-      window.clearTimeout(apretado.current.temporizador);
-      apretado.current = null;
-    }
-  };
+  const apreton = useApretonLargo(marcarEsta);
 
   return (
     <Link
@@ -311,8 +305,7 @@ const ConversationListItem = memo(function ConversationListItem({
 
         event.preventDefault();
         // El clic que sigue al apretón largo ya marcó: no abre ni desmarca.
-        if (saltarClic.current) {
-          saltarClic.current = false;
+        if (apreton.consumirClic()) {
           return;
         }
         if (hayMarcados()) {
@@ -321,34 +314,10 @@ const ConversationListItem = memo(function ConversationListItem({
         }
         onSelect(conversation);
       }}
-      onTouchStart={(event) => {
-        const dedo = event.touches[0];
-        if (!dedo || event.touches.length > 1) {
-          soltar();
-          return;
-        }
-        soltar();
-        saltarClic.current = false;
-        apretado.current = {
-          x: dedo.clientX,
-          y: dedo.clientY,
-          temporizador: window.setTimeout(() => {
-            apretado.current = null;
-            saltarClic.current = true;
-            navigator.vibrate?.(25);
-            marcarEsta();
-          }, 450),
-        };
-      }}
-      onTouchMove={(event) => {
-        const dedo = event.touches[0];
-        // Si el dedo se mueve es que está bajando la lista: no es un apretón.
-        if (apretado.current && dedo && Math.hypot(dedo.clientX - apretado.current.x, dedo.clientY - apretado.current.y) > 10) {
-          soltar();
-        }
-      }}
-      onTouchEnd={soltar}
-      onTouchCancel={soltar}
+      onTouchStart={apreton.onTouchStart}
+      onTouchMove={apreton.onTouchMove}
+      onTouchEnd={apreton.onTouchEnd}
+      onTouchCancel={apreton.onTouchCancel}
       // Sin esto, mantener apretado un enlace abre el menú del navegador ("Abrir en pestaña nueva").
       onContextMenu={(event) => {
         if (esTactil.current) {
