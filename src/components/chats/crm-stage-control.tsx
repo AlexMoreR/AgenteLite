@@ -361,7 +361,7 @@ export function CrmStageControl({ contactId, stage, variant = "pill", conversati
         title={error ?? `Etapa CRM: ${currentLabel}`}
         className={
           variant === "chip"
-            ? `inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-full border px-1.5 py-[2px] text-[10px] font-semibold leading-[1.3] transition disabled:opacity-60 ${CRM_STAGE_META[currentStage].borderClassName} ${CRM_STAGE_META[currentStage].backgroundClassName} ${CRM_STAGE_META[currentStage].accentClassName}`
+            ? `inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-[2px] text-[10px] font-semibold leading-[1.3] transition disabled:opacity-60 ${CRM_STAGE_META[currentStage].borderClassName} ${CRM_STAGE_META[currentStage].backgroundClassName} ${CRM_STAGE_META[currentStage].accentClassName}`
             : `inline-flex h-7 max-w-[160px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-white transition disabled:opacity-60 ${STAGE_BUTTON_CLASS[currentStage]}`
         }
       >

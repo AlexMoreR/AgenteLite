@@ -139,7 +139,7 @@ function renderStageBadge(crmStage?: string | null) {
 
   return (
     <span
-      className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border px-2 py-[2px] text-[11px] font-semibold leading-[1.3] ${meta.borderClassName} ${meta.backgroundClassName} ${meta.accentClassName}`}
+      className={`inline-flex max-w-full items-center whitespace-nowrap rounded-md border px-1.5 py-[2px] text-[10px] font-semibold leading-[1.3] ${meta.borderClassName} ${meta.backgroundClassName} ${meta.accentClassName}`}
       title={`Etapa: ${meta.label}`}
     >
       {meta.label}
@@ -423,7 +423,6 @@ const ConversationListItem = memo(function ConversationListItem({
             ) : null}
           </span>
           {conversation.channelName ? (
-            {/* Al pasar el mouse los 3 puntos flotan aca encima (ver ConversationRowMenu): la linea se oculta. */}
             <span className="shrink-0 truncate text-muted-foreground/70 md:group-hover:invisible" title={conversation.channelName}>
               {conversation.channelName}
             </span>
@@ -436,7 +435,7 @@ const ConversationListItem = memo(function ConversationListItem({
             </p>
           </div>
           <span
-            className={`shrink-0 text-[10px] md:text-[10px] ${
+            className={`shrink-0 text-[12px] leading-[1.1] md:text-[12px] ${
               incomingCountLabel ? "text-[#1DDA61]" : "text-muted-foreground"
             }`}
           >
