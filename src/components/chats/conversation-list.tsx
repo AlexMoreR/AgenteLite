@@ -293,7 +293,7 @@ const ConversationListItem = memo(function ConversationListItem({
         que era lo que hacia temblar o pegar la lista (05-11-2026).
       */
       style={ESTILO_DE_FILA}
-      className={`group relative grid w-full grid-cols-[68px_minmax(0,1fr)] items-start gap-2 overflow-hidden border-b border-border px-3 py-2.5 transition-[background-color,box-shadow,transform] duration-200 md:grid-cols-[68px_minmax(0,1fr)] md:px-3 ${
+      className={`group relative grid w-full grid-cols-[62px_minmax(0,1fr)] items-start gap-1.5 overflow-hidden border-b border-border px-3 py-2.5 transition-[background-color,box-shadow,transform] duration-200 md:grid-cols-[62px_minmax(0,1fr)] md:px-3 ${
         isSelected
           ? "bg-primary/10"
           : "hover:bg-muted/50 hover:shadow-[inset_0_0_0_1px_rgba(16,185,129,0.08)]"
@@ -306,7 +306,8 @@ const ConversationListItem = memo(function ConversationListItem({
       />
 
       {/*
-        Columna del avatar. La etapa va abajo con mt-auto: asi cae en la MISMA linea horizontal
+        Columna del avatar: 62px (antes 68) y gap-1.5, para que no quede tanto aire entre la foto y
+        el nombre (Alex, 05-dic-2026); "Caliente" sigue entrando entera. La etapa va abajo con mt-auto: asi cae en la MISMA linea horizontal
         que la fila de etiquetas de la derecha, en vez de flotar a media altura.
       */}
       <div className="flex flex-col items-center gap-1 self-stretch">
