@@ -10,8 +10,9 @@
   siempre el alto total de la lista.
 */
 
-/** Alto fijo de cada fila de la lista, en px (incluye la linea divisoria de abajo). */
-export const ALTO_DE_FILA = 108;
+/** Alto fijo de cada fila de la lista, en px (incluye la linea divisoria de abajo). Era 108; desde
+ * que la etapa va al lado de las etiquetas el contenido mide ~72 px y sobraba aire abajo (Alex, 05-dic-2026). */
+export const ALTO_DE_FILA = 94;
 /** Con esta cantidad de chats o menos se dibujan todos (no vale la pena recortar). */
 export const UMBRAL_PARA_RECORTAR = 36;
 /** Filas extra que se dibujan arriba y abajo de lo visible, para que al bajar rapido no se vea vacio. */

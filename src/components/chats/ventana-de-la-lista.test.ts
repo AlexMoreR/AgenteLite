@@ -117,7 +117,8 @@ test("h) con la lista oculta (mide 0) o vacia no se precarga nada", () => {
 });
 
 test("i) los chats anotados como no precargar (cambio de filtro) se saltan", () => {
-  const excluidas = new Set(CLAVES.slice(0, 8));
+  // Las que caben en 700 px (mas la de arriba cortada): asi no depende de cuanto mida la fila.
+  const excluidas = new Set(CLAVES.slice(0, Math.ceil(700 / ALTO_DE_FILA) + 1));
   assert.deepEqual(clavesAPrecargar({ claves: CLAVES, primeraFila: 0, altoVisible: 700, excluidas }), []);
   // Entra un chat nuevo arriba: solo se precarga ese.
   const conNuevo = ["agent:nuevo", ...CLAVES];

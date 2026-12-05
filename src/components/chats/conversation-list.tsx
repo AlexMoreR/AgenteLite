@@ -703,7 +703,7 @@ export function ConversationList({
     };
   }, [scrollContainerRef]);
 
-  // Alto de la caja y primera fila visible. La fila solo cambia al cruzar una fila entera (108 px):
+  // Alto de la caja y primera fila visible. La fila solo cambia al cruzar una fila entera (ALTO_DE_FILA):
   // la lista se re-dibuja una vez por fila, no en cada cuadro del scroll.
   const [altoVisible, setAltoVisible] = useState(0);
   const [primeraFila, setPrimeraFila] = useState(0);
@@ -1034,10 +1034,11 @@ export function ConversationList({
     <>
       {/*
         El aviso va en una caja de alto CERO pegada arriba (sticky): flota sobre la primera fila sin
-        correr ninguna hacia abajo, ni al aparecer ni al irse.
+        correr ninguna hacia abajo, ni al aparecer ni al irse. Con items-start: sin eso el flex lo
+        estiraba al alto cero de la caja y salia aplastado, una raya azul (Alex, 05-dic-2026).
       */}
       {hayCambiosEnEspera ? (
-        <div className="pointer-events-none sticky top-0 z-20 flex h-0 justify-center">
+        <div className="pointer-events-none sticky top-0 z-20 flex h-0 items-start justify-center">
           <button
             type="button"
             onClick={aplicarOrdenNuevo}
