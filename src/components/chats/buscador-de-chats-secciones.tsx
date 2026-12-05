@@ -235,15 +235,25 @@ export function ArchivosDelBuscador({ alElegir }: { alElegir: (tipo: TipoDeArchi
   );
 }
 
-/** El nombre de un documento: el texto del mensaje o, si no hay, el final de la dirección. */
-function nombreDelDocumento(archivo: ArchivoEncontrado): string {
-  if (archivo.texto) return archivo.texto;
+/**
+ * El nombre de un documento, legible: el texto del mensaje o, si no hay, el archivo guardado sin el
+ * código que le pone el servidor adelante ("1789663367353-LAVACABEZAS_DE_PORCELANA.pdf" →
+ * "LAVACABEZAS DE PORCELANA.pdf"). Si el nombre era solo un código, "Documento PDF".
+ */
+export function nombreDelDocumento(texto: string, url: string): string {
+  if (texto.trim()) return texto.trim();
+  let archivo = "";
   try {
-    const ultimo = new URL(archivo.url, "http://localhost").pathname.split("/").pop() ?? "";
-    return decodeURIComponent(ultimo) || "Documento";
+    archivo = decodeURIComponent(new URL(url, "http://localhost").pathname.split("/").pop() ?? "");
   } catch {
-    return "Documento";
+    archivo = "";
   }
+  const extension = /\.([a-z0-9]{2,5})$/i.exec(archivo)?.[1] ?? "";
+  const sinCodigo = archivo.replace(/^\d{10,}-/, "");
+  const base = extension ? sinCodigo.slice(0, -(extension.length + 1)) : sinCodigo;
+  const esSoloCodigo = !base || /^[0-9a-f-]{16,}$/i.test(base);
+  if (esSoloCodigo) return extension ? `Documento ${extension.toUpperCase()}` : "Documento";
+  return `${base.replace(/_/g, " ")}${extension ? `.${extension}` : ""}`;
 }
 
 /** Una fila de lista (enlaces, documentos y audios): quién, cuándo, el detalle y un botón opcional. */
@@ -428,11 +438,11 @@ export function VistaDeArchivos({
               archivo={archivo}
               buscado={buscado}
               icono={<FileText className="size-5" />}
-              detalle={nombreDelDocumento(archivo)}
+              detalle={nombreDelDocumento(archivo.texto, archivo.url)}
               alAbrir={() => abrir(archivo)}
               accion={
                 <a
-                  href={toProxiedMediaUrl(archivo.url, nombreDelDocumento(archivo))}
+                  href={toProxiedMediaUrl(archivo.url, nombreDelDocumento(archivo.texto, archivo.url))}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Abrir el documento"

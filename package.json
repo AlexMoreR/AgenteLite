@@ -233,7 +233,7 @@
     "test:uso-del-sistema-migracion": "node scripts/check-uso-del-sistema-migracion.mjs",
     "test:como-quedo": "node scripts/check-como-quedo.mjs",
     "test:chats-acceso-por-enlace": "npx tsx --test src/lib/chats-acceso-por-enlace.test.ts",
-    "test:busqueda-de-chats": "npx tsx --test src/lib/busqueda-de-chats.test.ts src/lib/primer-enlace.test.ts",
+    "test:busqueda-de-chats": "npx tsx --test src/lib/busqueda-de-chats.test.ts src/lib/primer-enlace.test.ts src/components/chats/nombre-del-documento.test.ts",
     "test:respuestas-rapidas": "npx tsx --test src/lib/respuestas-rapidas.test.ts",
     "test:respuesta-rapida-empresa-migracion": "node scripts/check-respuesta-rapida-empresa-migracion.mjs",
     "test:lista-sin-brincos": "npx tsx --test src/components/chats/texto-sin-formato.test.ts",
