@@ -1260,7 +1260,9 @@ export const AppSidebar = React.memo(function AppSidebar({
             ))}
           </div>
         ) : null}
-        {(verRecientes || (pantallaCompleta && !vistaDeArchivos && !busqueda.trim() && chatsRecientes.length > 0)) &&
+        {/* Dentro de Fotos, Videos, etc. no van las recientes: esa vista ocupa todo. */}
+        {!(pantallaCompleta && vistaDeArchivos) &&
+        (verRecientes || (pantallaCompleta && !busqueda.trim() && chatsRecientes.length > 0)) &&
         alAbrirDesdeElBuscador ? (
           <ChatsRecientes recientes={chatsRecientes} alAbrir={(chat) => alAbrirDesdeElBuscador(chat)} />
         ) : null}
