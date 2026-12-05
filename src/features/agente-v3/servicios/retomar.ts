@@ -198,6 +198,8 @@ export async function retomarConversacionV3(input: {
           avisarAsesor: avisarAsesor,
           yaLoDijimos: yaLoDijimos,
           pausarIa,
+          // El motor avisa a la asesora y pausa DESPUÉS del respaldo.
+          avisoDelMotor: true,
         });
         console.log("[retomar] v3_responder_con_ia", {
           conversationId: conversation.id,
@@ -216,6 +218,8 @@ export async function retomarConversacionV3(input: {
             avisarAsesor: avisarAsesor,
             yaLoDijimos: yaLoDijimos,
             pausarIa,
+            // El motor avisa a la asesora y pausa DESPUÉS del respaldo.
+            avisoDelMotor: true,
           }),
           "sinRegla",
         ),

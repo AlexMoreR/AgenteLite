@@ -306,6 +306,55 @@ await probar("redactor: si se envía bien pero falta un dato, respondió y pausa
   assert.equal(registro.pausas, 1);
 });
 
+// --- Con avisoDelMotor: el redactor NO avisa ni pausa, deja eso al motor --------------------------------
+await probar("avisoDelMotor: si la IA falla, no avisa y deja el aviso al motor", async () => {
+  sugerenciaSimulada = () => ({ error: ERROR_AL_GENERAR_SUGERENCIA, causa: "tiempo de espera" });
+  const { registro, input } = herramientasDelRedactor();
+  const resultado = await responderConElRedactor({ ...input, avisoDelMotor: true });
+  assert.equal(resultado.respondio, false);
+  assert.equal(resultado.causa, "tiempo de espera");
+  assert.equal(resultado.avisoPendiente, true);
+  assert.notEqual(resultado.pausar, true);
+  assert.deepEqual(registro.avisos, []);
+  assert.equal(registro.pausas, 0);
+});
+
+await probar("avisoDelMotor: si el filtro frena el texto, no avisa ni pausa y pide pausar", async () => {
+  sugerenciaSimulada = () => ({ texto: "Vale $10.000", flujo: null, faltaDato: false, problemas: ["inventa un precio"] });
+  const { registro, input } = herramientasDelRedactor();
+  const resultado = await responderConElRedactor({ ...input, avisoDelMotor: true });
+  assert.equal(resultado.respondio, false);
+  assert.equal(resultado.causa, "el texto rompía una regla: inventa un precio");
+  assert.equal(resultado.avisoPendiente, true);
+  assert.equal(resultado.pausar, true);
+  assert.deepEqual(registro.avisos, []);
+  assert.equal(registro.pausas, 0);
+});
+
+await probar("avisoDelMotor: si iba a repetir, no avisa y deja el aviso al motor", async () => {
+  sugerenciaSimulada = () => ({ texto: "Hola, ¿en qué ciudad estás?", flujo: null, faltaDato: false, problemas: [] });
+  const { registro, input } = herramientasDelRedactor({ yaLoDijimos: true });
+  const resultado = await responderConElRedactor({ ...input, avisoDelMotor: true });
+  assert.equal(resultado.causa, "iba a repetir un mensaje ya enviado");
+  assert.equal(resultado.avisoPendiente, true);
+  assert.deepEqual(registro.avisos, []);
+});
+
+await probar("avisoDelMotor: el envío que falla y el 'falta un dato' siguen como hoy", async () => {
+  sugerenciaSimulada = () => ({ texto: "Hola, ¿en qué ciudad estás?", flujo: null, faltaDato: false, problemas: [] });
+  const sinEnvio = herramientasDelRedactor({ saleElEnvio: false });
+  const r1 = await responderConElRedactor({ ...sinEnvio.input, avisoDelMotor: true });
+  assert.equal(r1.causa, null);
+  assert.notEqual(r1.avisoPendiente, true);
+  assert.deepEqual(sinEnvio.registro.avisos, ["El agente no pudo enviar su respuesta: que conteste una persona"]);
+  sugerenciaSimulada = () => ({ texto: "Te confirmo el envío. ¿En qué ciudad estás?", flujo: null, faltaDato: true, problemas: [] });
+  const falta = herramientasDelRedactor();
+  const r2 = await responderConElRedactor({ ...falta.input, avisoDelMotor: true });
+  assert.equal(r2.respondio, true);
+  assert.equal(falta.registro.avisos.length, 1);
+  assert.equal(falta.registro.pausas, 1);
+});
+
 globalThis.fetch = fetchOriginal;
 console.warn = warnOriginal;
 if (fallas > 0) {

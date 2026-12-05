@@ -3381,6 +3381,8 @@ export async function POST(request: NextRequest) {
             avisarAsesor: avisarAsesorDelV3,
             yaLoDijimos: yaLoDijimosEnElChat,
             pausarIa: pausarIaDelV3,
+            // El motor avisa a la asesora y pausa DESPUÉS del respaldo.
+            avisoDelMotor: true,
           });
           console.log("[EVOLUTION] v3_responder_con_ia", {
             conversationId: conversation.id,
@@ -3400,6 +3402,8 @@ export async function POST(request: NextRequest) {
               avisarAsesor: avisarAsesorDelV3,
               yaLoDijimos: yaLoDijimosEnElChat,
               pausarIa: pausarIaDelV3,
+              // El motor avisa a la asesora y pausa DESPUÉS del respaldo.
+              avisoDelMotor: true,
             }),
             "sinRegla",
           ),

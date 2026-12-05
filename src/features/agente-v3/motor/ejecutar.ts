@@ -17,7 +17,7 @@ import {
 import { anotarDecision } from "../servicios/decisiones";
 import { clasificarIntenciones } from "./clasificar";
 import { decidir, siguienteEstado, type EstadoDeLaCharla } from "./decidir";
-import { mandarRespaldo, type ResultadoDelRespaldo } from "./respaldo";
+import { mandarRespaldo, TITULO_FICHA_CAMILLA, type ResultadoDelRespaldo } from "./respaldo";
 import { fotoDelClienteReciente, type MensajeReciente } from "./foto-y-precio";
 import { guardarEstado, leerEstado } from "./estado";
 import type { Accion, LibroDeReglas, ReglaV3 as Regla } from "../domain/reglas";
@@ -47,7 +47,15 @@ function productosDeLaRegla(regla: Regla): string[] {
  */
 
 /** Lo que devuelve el redactor: el porqué, si a la clienta le llegó algo y por qué falló la IA. */
-export type ResultadoDelRedactor = { porque: string; respondio: boolean; causa: string | null };
+export type ResultadoDelRedactor = {
+  porque: string;
+  respondio: boolean;
+  causa: string | null;
+  /** El redactor NO avisó a la asesora (avisoDelMotor): el motor avisa después del respaldo. */
+  avisoPendiente?: boolean;
+  /** El motor debe pausar la IA después del aviso (caso del filtro). */
+  pausar?: boolean;
+};
 
 export type Herramientas = {
   enviarPaso: (paso: FlowStep) => Promise<boolean>;
@@ -130,10 +138,47 @@ function porqueYRespondio(resultado: string | null | ResultadoDelRedactor | unde
   porque: string | null;
   respondio: boolean | null;
   causa: string | null;
+  avisoPendiente: boolean;
+  pausar: boolean;
 } {
-  if (!resultado) return { porque: null, respondio: null, causa: null };
-  if (typeof resultado === "string") return { porque: resultado, respondio: null, causa: null };
-  return { porque: resultado.porque, respondio: resultado.respondio, causa: resultado.causa };
+  if (!resultado) return { porque: null, respondio: null, causa: null, avisoPendiente: false, pausar: false };
+  if (typeof resultado === "string") return { porque: resultado, respondio: null, causa: null, avisoPendiente: false, pausar: false };
+  return {
+    porque: resultado.porque,
+    respondio: resultado.respondio,
+    causa: resultado.causa,
+    avisoPendiente: resultado.avisoPendiente === true,
+    pausar: resultado.pausar === true,
+  };
+}
+
+/** El texto del aviso a la asesora: la causa y qué le salió a la clienta de respaldo (si algo). */
+function textoDelAvisoDeFalla(causa: string | null, respaldo: ResultadoDelRespaldo | null): string {
+  const base = `El agente no pudo redactar una respuesta (${causa ?? "sin causa"})`;
+  if (respaldo && respaldo.enviados > 0) {
+    if (respaldo.tipo === "ficha") return `${base}; se le mandó la ${TITULO_FICHA_CAMILLA} de respaldo: que conteste una persona`;
+    if (respaldo.tipo === "texto") return `${base}; se le mandó un mensaje de respaldo: que conteste una persona`;
+  }
+  return `${base}: que conteste una persona`;
+}
+
+/**
+ * Cuando el redactor dejó el aviso en manos del motor: UN aviso con la causa y lo que salió de respaldo,
+ * y después la pausa si el redactor la pidió. Nunca rompe el turno.
+ */
+async function avisarDeLaFalla(
+  herramientas: Herramientas,
+  redactor: { causa: string | null; avisoPendiente: boolean; pausar: boolean },
+  respaldo: ResultadoDelRespaldo | null,
+): Promise<void> {
+  if (redactor.avisoPendiente) {
+    try {
+      await herramientas.avisarAsesor(textoDelAvisoDeFalla(redactor.causa, respaldo));
+    } catch (error) {
+      console.error("[agente-v3] aviso de la falla", error instanceof Error ? error.message : error);
+    }
+  }
+  if (redactor.pausar) await herramientas.pausarIa().catch(() => {});
 }
 
 /**
@@ -149,9 +194,10 @@ async function respaldarSiFalla(
   },
   libro: LibroDeReglas,
   estado: EstadoDeLaCharla,
-  redactor: { porque: string; causa: string | null },
+  redactor: { porque: string; causa: string | null; avisoPendiente: boolean; pausar: boolean },
   traza: TrazaV3,
 ): Promise<{ porque: string; acciones: number }> {
+  let respaldoMandado: ResultadoDelRespaldo | null = null;
   try {
     const respaldo = await mandarRespaldo({
       workspaceId: input.workspaceId,
@@ -161,14 +207,18 @@ async function respaldarSiFalla(
       causa: redactor.causa,
       herramientas: input.herramientas,
     });
+    respaldoMandado = respaldo;
     traza.respaldo = { tipo: respaldo.tipo, causa: redactor.causa };
     if (respaldo.estado !== estado) {
       await guardarEstado(input.conversationId, respaldo.estado);
       traza.despues = { pasoActual: respaldo.estado.pasoActual, producto: respaldo.estado.productoActivo };
     }
+    await avisarDeLaFalla(input.herramientas, redactor, respaldoMandado);
     return { porque: `${redactor.porque} ${respaldo.nota}`, acciones: respaldo.enviados };
   } catch (error) {
     console.error("[agente-v3] respaldo", error instanceof Error ? error.message : error);
+    // Si el respaldo ya salió y falló otra cosa (guardar el estado), se avisa con lo que salió.
+    await avisarDeLaFalla(input.herramientas, redactor, respaldoMandado);
     return { porque: redactor.porque, acciones: 0 };
   }
 }
@@ -339,7 +389,7 @@ async function evaluar(
           input,
           libroCompleto,
           estadoAvanzado,
-          { porque: redactor.porque, causa: redactor.causa },
+          { porque: redactor.porque, causa: redactor.causa, avisoPendiente: redactor.avisoPendiente, pausar: redactor.pausar },
           traza,
         );
         return { atendido: true, regla: "Redactor (foto)", ...respaldo };
@@ -417,7 +467,12 @@ async function evaluar(
           input,
           libroCompleto,
           estadoSinCambios,
-          { porque: delRedactor.porque, causa: delRedactor.causa },
+          {
+            porque: delRedactor.porque,
+            causa: delRedactor.causa,
+            avisoPendiente: delRedactor.avisoPendiente,
+            pausar: delRedactor.pausar,
+          },
           traza,
         );
         return { atendido: true, regla: "Redactor", ...respaldo };
@@ -571,7 +626,7 @@ async function responderDesdeElCatalogo(input: {
 }
 
 /** Donde `ejecutarAcciones` deja el respaldo que mandó (si hizo falta) y por qué falló la IA. */
-export type LugarDelRespaldo = { respaldo: ResultadoDelRespaldo | null; causa?: string | null };
+export type LugarDelRespaldo = { respaldo: ResultadoDelRespaldo | null; causa?: string | null; avisado?: boolean };
 
 type EntradaDeAcciones = {
   workspaceId: string;
@@ -660,18 +715,19 @@ async function ejecutarUna(accion: Accion, input: EntradaDeAcciones): Promise<st
 
     case "responder_con_ia": {
       const resultado = await herramientas.responderConIa(accion.guia);
+      if (!resultado || typeof resultado !== "object" || resultado.respondio !== false) return null;
+      const redactor = {
+        causa: resultado.causa,
+        // Un solo aviso por turno, aunque dos acciones de la regla fallen.
+        avisoPendiente: resultado.avisoPendiente === true && !input.resultado?.avisado,
+        pausar: resultado.pausar === true,
+      };
+      let nota: string | null = null;
+      let respaldo: ResultadoDelRespaldo | null = null;
       // Solo si la IA no logró que le llegara nada y hay con qué respaldar. Un solo respaldo por turno.
-      if (
-        resultado &&
-        typeof resultado === "object" &&
-        resultado.respondio === false &&
-        input.estado &&
-        input.libro &&
-        input.resultado &&
-        !input.resultado.respaldo
-      ) {
+      if (input.estado && input.libro && input.resultado && !input.resultado.respaldo) {
         try {
-          const respaldo = await mandarRespaldo({
+          respaldo = await mandarRespaldo({
             workspaceId: input.workspaceId,
             estado: input.estado,
             libro: input.libro,
@@ -681,12 +737,15 @@ async function ejecutarUna(accion: Accion, input: EntradaDeAcciones): Promise<st
           });
           input.resultado.respaldo = respaldo;
           input.resultado.causa = resultado.causa;
-          return respaldo.nota;
+          nota = respaldo.nota;
         } catch (error) {
           console.error("[agente-v3] respaldo", error instanceof Error ? error.message : error);
         }
       }
-      return null;
+      // El aviso va DESPUÉS del respaldo (y la pausa después del aviso). Si no se pudo respaldar, avisa igual.
+      if (redactor.avisoPendiente && input.resultado) input.resultado.avisado = true;
+      await avisarDeLaFalla(herramientas, redactor, respaldo);
+      return nota;
     }
 
     case "avisar_asesor":

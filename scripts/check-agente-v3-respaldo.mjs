@@ -154,23 +154,27 @@ async function atender({
   mundo.guardados = [];
   mundo.sugerencia = sugerencia;
   mundo.flujo = async () => ({ steps: pasos });
-  const registro = { enviados: [], avisos: [], pausas: 0, buscados: [] };
+  const registro = { enviados: [], avisos: [], pausas: 0, buscados: [], orden: [] };
   const yaLoDijimos = async (texto) => yaSalio.includes(texto) || registro.enviados.includes(texto);
   const enviarTexto = async (texto) => {
     registro.enviados.push(texto);
+    registro.orden.push("enviar");
     return true;
   };
   const herramientas = {
     enviarPaso: async (paso) => {
       registro.enviados.push(paso.kind === "text" ? paso.content : `[${paso.kind}]`);
+      registro.orden.push("enviar");
       return true;
     },
     avisarAsesor: async (motivo) => {
       registro.avisos.push(motivo);
+      registro.orden.push("avisar");
     },
     cambiarEtapa: async () => {},
     pausarIa: async () => {
       registro.pausas += 1;
+      registro.orden.push("pausar");
     },
     // Como en producción: la acción de la regla llama al redactor real y devuelve su objeto.
     responderConIa: async (guia) =>
@@ -182,11 +186,15 @@ async function atender({
         enviarTexto,
         avisarAsesor: async (motivo) => {
           registro.avisos.push(motivo);
+          registro.orden.push("avisar");
         },
         yaLoDijimos,
         pausarIa: async () => {
           registro.pausas += 1;
+          registro.orden.push("pausar");
         },
+        // Como en producción: el motor avisa y pausa después del respaldo.
+        avisoDelMotor: true,
       }),
     yaLoDijimos,
     buscarFlujo: async (titulo) => {
@@ -202,11 +210,15 @@ async function atender({
         enviarTexto,
         avisarAsesor: async (motivo) => {
           registro.avisos.push(motivo);
+          registro.orden.push("avisar");
         },
         yaLoDijimos,
         pausarIa: async () => {
           registro.pausas += 1;
+          registro.orden.push("pausar");
         },
+        // Como en producción: el motor avisa y pausa después del respaldo.
+        avisoDelMotor: true,
       }),
   };
   const resultado = await atenderConAgenteV3({
@@ -218,6 +230,22 @@ async function atender({
     herramientas,
   });
   return { resultado, ...registro, guardados: mundo.guardados };
+}
+
+
+const FICHA_TXT = /se le mandó la Ficha Camilla Divan de respaldo/;
+const TEXTO_TXT = /se le mandó un mensaje de respaldo/;
+/** Un solo aviso, que empieza con "El agente no pudo", dice la causa y qué salió de respaldo (o nada). */
+function unAviso(r, causa, salio) {
+  assert.equal(r.avisos.length, 1, `un solo aviso: ${JSON.stringify(r.avisos)}`);
+  assert.ok(r.avisos[0].startsWith("El agente no pudo redactar una respuesta"), r.avisos[0]);
+  assert.ok(r.avisos[0].includes(`(${causa})`), r.avisos[0]);
+  if (salio === "ficha") assert.match(r.avisos[0], FICHA_TXT);
+  else if (salio === "texto") assert.match(r.avisos[0], TEXTO_TXT);
+  else assert.doesNotMatch(r.avisos[0], /respaldo/);
+  assert.match(r.avisos[0], /que conteste una persona$/);
+  // El aviso va después de todo lo que se mandó.
+  assert.equal(r.orden.lastIndexOf("enviar") < r.orden.indexOf("avisar") || !r.orden.includes("enviar"), true, r.orden.join(","));
 }
 
 let pruebas = 0;
@@ -240,8 +268,8 @@ await prueba("(a) PRESENTACION, la IA se pasa del tiempo: salen los pasos de la 
   assert.equal(ultimo.pasoActual, "PRODUCTO");
   assert.deepEqual(ultimo.flujosEnviados, [FICHA]);
   assert.equal(r.guardados.length, 2, "se guarda el estado de hoy y otra vez el del respaldo");
-  assert.equal(r.avisos.length, 1);
-  assert.match(r.avisos[0], /tiempo de espera/);
+  unAviso(r, "tiempo de espera", "ficha");
+  assert.equal(r.pausas, 0, "con tiempo de espera no se pausa");
   assert.equal(r.resultado.atendido, true);
   assert.equal(r.resultado.regla, "Redactor");
   assert.match(r.resultado.porque, /Ficha Camilla Divan/);
@@ -255,7 +283,7 @@ await prueba("(b) 'Las 3' en PRODUCTO con respuesta vacía: sale exactamente el 
   const r = await atender({ mensaje: "Las 3", estado: estadoDe(), sugerencia: fallaVacia });
   assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
   assert.deepEqual(r.buscados, [], "fuera de PRESENTACION no se busca la ficha");
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "respuesta vacía", "texto");
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "respuesta vacía" });
   assert.equal(r.resultado.acciones, 1);
 });
@@ -264,7 +292,7 @@ await prueba("(b) 'Las 3' en PRODUCTO con respuesta vacía: sale exactamente el 
 await prueba("(c) el texto ya había salido: no se repite y solo queda el aviso", async () => {
   const r = await atender({ mensaje: "Las 3", estado: estadoDe(), sugerencia: fallaVacia, yaSalio: [TEXTO_DE_RESPALDO] });
   assert.deepEqual(r.enviados, []);
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "respuesta vacía", "nada");
   assert.equal(r.resultado.atendido, true);
   assert.equal(r.resultado.acciones, 0);
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "nada", causa: "respuesta vacía" });
@@ -278,7 +306,7 @@ await prueba("(c) la ficha ya había salido y el texto también: no sale nada", 
     yaSalio: [TEXTO_DE_RESPALDO],
   });
   assert.deepEqual(r.enviados, []);
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "respuesta vacía", "nada");
 });
 
 // --- (d) PRESENTACION con la ficha ya enviada: texto, sin repetir la ficha --------------------------
@@ -291,6 +319,7 @@ await prueba("(d) PRESENTACION con la ficha ya enviada: sale el texto y la ficha
   assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
   assert.equal(r.guardados.length, 1, "el estado no cambió: no se guarda otra vez");
   assert.equal(r.guardados[0].pasoActual, "PRESENTACION");
+  unAviso(r, "tiempo de espera", "texto");
 });
 
 // --- (e) con un texto (como hoy en producción) todo sigue igual -------------------------------------
@@ -330,8 +359,9 @@ await prueba("(e) filtro con un precio inventado en CIERRE: sale el texto de res
   });
   assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
   assert.equal(r.avisos.length, 1);
-  assert.ok(r.avisos[0].startsWith("El agente no pudo"), r.avisos[0]);
-  assert.ok(r.pausas >= 1, "la IA queda pausada");
+  unAviso(r, "el texto rompía una regla: inventa un precio", "texto");
+  assert.equal(r.pausas, 1, "la IA queda pausada, una vez");
+  assert.deepEqual(r.orden, ["enviar", "avisar", "pausar"], "la pausa va después del envío del respaldo y del aviso");
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "el texto rompía una regla: inventa un precio" });
 });
 
@@ -343,7 +373,7 @@ await prueba("(e) la IA iba a repetir, en PRODUCTO: sale el texto de respaldo si
     yaSalio: ["Ya te lo dije"],
   });
   assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "iba a repetir un mensaje ya enviado", "texto");
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "iba a repetir un mensaje ya enviado" });
 });
 
@@ -408,7 +438,7 @@ await prueba("(g) foto sin texto + falla de la IA: respaldo con el estado ya ava
   assert.deepEqual(r.enviados, ["[image]", "Ficha de la camilla"]);
   assert.equal(r.guardados.length, 2);
   assert.equal(r.guardados.at(-1).pasoActual, "PRODUCTO");
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "tiempo de espera", "ficha");
 });
 
 // --- Por una regla con la acción "responder con IA" ----------------------------------------------
@@ -425,9 +455,7 @@ await prueba("(a') regla responder_con_ia, PRESENTACION sin producto, se pasa de
   assert.equal(r.guardados.length, 1, "el estado se guarda una sola vez");
   assert.equal(r.guardados[0].pasoActual, "PRODUCTO");
   assert.deepEqual(r.guardados[0].flujosEnviados, [FICHA]);
-  assert.equal(r.avisos.length, 1);
-  assert.match(r.avisos[0], /^El agente no pudo/);
-  assert.match(r.avisos[0], /tiempo de espera/);
+  unAviso(r, "tiempo de espera", "ficha");
   assert.match(r.resultado.porque, /Ficha Camilla Divan/);
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "ficha", causa: "tiempo de espera" });
   assert.equal(r.resultado.traza.despues.pasoActual, "PRODUCTO");
@@ -437,7 +465,7 @@ await prueba("(b') regla responder_con_ia, PRODUCTO, respuesta vacía: sale exac
   const r = await atender({ mensaje: "ayuda con ia", porRegla: true, estado: estadoDe(), sugerencia: fallaVacia });
   assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
   assert.deepEqual(r.buscados, []);
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "respuesta vacía", "texto");
   assert.equal(r.guardados.length, 1);
   assert.equal(r.guardados[0].pasoActual, "PRODUCTO");
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "respuesta vacía" });
@@ -452,8 +480,31 @@ await prueba("(c') regla responder_con_ia: el texto ya había salido, no se mand
     yaSalio: [TEXTO_DE_RESPALDO],
   });
   assert.deepEqual(r.enviados, []);
-  assert.equal(r.avisos.length, 1);
+  unAviso(r, "respuesta vacía", "nada");
   assert.deepEqual(r.resultado.traza.respaldo, { tipo: "nada", causa: "respuesta vacía" });
+});
+
+await prueba("(c'') regla con IA y filtro en CIERRE: respaldo, un aviso con la causa y la pausa DESPUÉS del envío", async () => {
+  const r = await atender({
+    mensaje: "ayuda con ia",
+    porRegla: true,
+    estado: estadoDe({ pasoActual: "CIERRE" }),
+    sugerencia: () => ({ texto: "Cuesta $1", productoId: null, flujo: null, faltaDato: false, problemas: ["inventa un precio"] }),
+  });
+  assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
+  unAviso(r, "el texto rompía una regla: inventa un precio", "texto");
+  assert.deepEqual(r.orden, ["enviar", "avisar", "pausar"]);
+});
+
+await prueba("(c'') regla con DOS acciones de IA que fallan: un solo aviso y un solo respaldo", async () => {
+  const r = await atender({
+    mensaje: "ayuda con ia",
+    porRegla: { ...reglaConIa, entonces: [...reglaConIa.entonces, ...reglaConIa.entonces] },
+    estado: estadoDe(),
+    sugerencia: fallaVacia,
+  });
+  assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
+  unAviso(r, "respuesta vacía", "texto");
 });
 
 await prueba("(g') regla [ir_al_paso + responder_con_ia] que falla: sale la ficha pero se respeta el paso de la regla", async () => {
@@ -467,6 +518,7 @@ await prueba("(g') regla [ir_al_paso + responder_con_ia] que falla: sale la fich
   assert.equal(r.guardados.length, 1);
   assert.equal(r.guardados[0].pasoActual, "OBJECIONES");
   assert.deepEqual(r.guardados[0].flujosEnviados, [FICHA]);
+  unAviso(r, "tiempo de espera", "ficha");
 });
 
 await prueba("(f') regla responder_con_ia, la IA responde bien: sin respaldo", async () => {

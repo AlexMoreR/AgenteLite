@@ -35,7 +35,13 @@ export async function responderConElRedactor(input: {
    * contestó él solo el precio equivocado). Se despausa como siempre: a mano desde el chat.
    */
   pausarIa?: () => Promise<void>;
-}): Promise<{ porque: string; respondio: boolean; causa: string | null }> {
+  /**
+   * El MOTOR avisa a la asesora (y pausa) después de mandar el respaldo. Con esto, en las fallas con causa
+   * (error, vacío, filtro, repetido) el redactor NO avisa ni pausa: devuelve `avisoPendiente` y `pausar`.
+   * Sin la opción se comporta como siempre. El envío que falla y el "falta un dato" no cambian.
+   */
+  avisoDelMotor?: boolean;
+}): Promise<{ porque: string; respondio: boolean; causa: string | null; avisoPendiente?: boolean; pausar?: boolean }> {
   const pasarAUnaAsesora = async (motivo: string) => {
     await input.avisarAsesor(motivo);
     await input.pausarIa?.().catch(() => {});
@@ -54,13 +60,25 @@ export async function responderConElRedactor(input: {
   if ("error" in resultado) {
     // Si generar lanzo una excepcion no hay `causa`: se usa su mensaje.
     const causa = ("causa" in resultado ? resultado.causa : null) ?? resultado.error;
+    if (input.avisoDelMotor) {
+      return { porque: `El redactor no pudo responder (${resultado.error}).`, respondio: false, causa, avisoPendiente: true };
+    }
     await input.avisarAsesor(`El agente no pudo redactar una respuesta (${causa}): que conteste una persona`);
     return { porque: `El redactor no pudo responder (${resultado.error}): se avisó a una asesora.`, respondio: false, causa };
   }
 
   if (resultado.problemas.length > 0) {
-    await pasarAUnaAsesora("El agente no pudo responder sin inventar un dato: que conteste una persona");
     console.warn("[agente-v3] redactor sin enviar", { conversationId: input.conversationId, problemas: resultado.problemas });
+    if (input.avisoDelMotor) {
+      return {
+        porque: `El redactor no envió nada porque su texto no cumplía: ${resultado.problemas.join("; ")}.`,
+        respondio: false,
+        causa: `el texto rompía una regla: ${resultado.problemas.join("; ")}`,
+        avisoPendiente: true,
+        pausar: true,
+      };
+    }
+    await pasarAUnaAsesora("El agente no pudo responder sin inventar un dato: que conteste una persona");
     return {
       porque: `El redactor no envió nada porque su texto no cumplía: ${resultado.problemas.join("; ")}. Se avisó a una asesora y se pausó la IA.`,
       respondio: false,
@@ -70,6 +88,9 @@ export async function responderConElRedactor(input: {
   }
 
   if (await input.yaLoDijimos(resultado.texto)) {
+    if (input.avisoDelMotor) {
+      return { porque: "El redactor iba a repetir un mensaje ya enviado.", respondio: false, causa: "iba a repetir un mensaje ya enviado", avisoPendiente: true };
+    }
     await input.avisarAsesor("El agente iba a repetir un mensaje que ya envió: que conteste una persona");
     return { porque: "El redactor iba a repetir un mensaje ya enviado: se avisó a una asesora.", respondio: false, causa: "iba a repetir un mensaje ya enviado" };
   }
