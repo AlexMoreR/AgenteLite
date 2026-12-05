@@ -124,8 +124,9 @@ function BuscadorDeChats({
   refInput?: React.RefObject<HTMLInputElement | null>;
   alCambiarFoco: (enfocado: boolean) => void;
 }) {
+  // Blanco con borde fino y esquinas suaves, no la pastilla gris (Alex, 05-dic-2026).
   return (
-    <div className="flex h-9 items-center gap-2 rounded-full bg-muted px-3 text-muted-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-primary/40">
+    <div className="flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-muted-foreground focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/30">
       <Search className="size-4 shrink-0" aria-hidden="true" />
       <input
         ref={refInput}
@@ -835,7 +836,7 @@ export const AppSidebar = React.memo(function AppSidebar({
   );
 
   const clasesDePastilla = (activa: boolean, grupoDeEsperando = false) =>
-    `inline-flex shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-medium transition [-webkit-touch-callout:none] ${
+    `relative inline-flex shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-medium transition [-webkit-touch-callout:none] ${
       grupoDeEsperando
         ? "border-primary text-primary hover:bg-primary/10"
         : activa
@@ -843,8 +844,18 @@ export const AppSidebar = React.memo(function AppSidebar({
           : "border-border text-muted-foreground hover:bg-muted"
     }`;
 
+  /*
+    El numero va en una bolita roja en la esquina de arriba a la derecha, sin borde (Alex,
+    05-dic-2026); antes iba adentro de la pastilla y la hacia mas ancha. En 0 no sale: una bolita
+    roja con un 0 parece un aviso que no es. La fila tiene aire arriba y a la derecha para que la
+    bolita no se corte (la fila se desliza de lado y eso recorta lo que sobresale).
+  */
   const numeroDePastilla = (numero: number | null | undefined) =>
-    typeof numero === "number" ? <span className="text-[11px] font-semibold leading-none">{numero}</span> : null;
+    typeof numero === "number" && numero > 0 ? (
+      <span className="pointer-events-none absolute -right-2 -top-2 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-semibold leading-none text-white">
+        {numero}
+      </span>
+    ) : null;
 
   /** Una pastilla fija. Con una lista abierta ninguna va pintada ni lleva numero (la pintada es la lista). */
   const pastillaFija = (clave: PastillaFija) => {
@@ -958,7 +969,7 @@ export const AppSidebar = React.memo(function AppSidebar({
         type="button"
         {...toquesDePastilla(claveDeLista(lista.id), () => aplicarGuardado(lista.query))}
         title={`${lista.nombre} (mantén presionado para editar)`}
-        className={`inline-flex shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-medium transition [-webkit-touch-callout:none] ${
+        className={`relative inline-flex shrink-0 select-none items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-medium transition [-webkit-touch-callout:none] ${
           activa
             ? "border-transparent bg-primary text-primary-foreground"
             : "border-border text-foreground/80 hover:bg-muted"
@@ -1031,7 +1042,7 @@ export const AppSidebar = React.memo(function AppSidebar({
               onPointerMove={medirLaFila}
               onPointerDown={empezarArrastre}
               onClickCapture={tragarClicDelArrastre}
-              className={`flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              className={`-mt-1 flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto pr-2 pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
                 filaLista ? "" : "invisible"
               } ${arrastrandoFila ? "cursor-grabbing select-none [&_*]:cursor-grabbing" : filaSeDesborda ? "cursor-grab [&_*]:cursor-grab" : ""}`}
             >

@@ -41,27 +41,27 @@ test("15 min es amarillo y 16 min es rojo", () => {
   assert.equal(colorSinResponder(16), "rojo");
   assert.deepEqual(marcaSinResponder({ desde: haceMinutos(15), resuelto: false, ahora: AHORA }), {
     minutos: 15,
-    texto: "Sin responder · 15 min",
+    texto: "15 min",
     color: "amarillo",
   });
   assert.deepEqual(marcaSinResponder({ desde: haceMinutos(16), resuelto: false, ahora: AHORA }), {
     minutos: 16,
-    texto: "Sin responder · 16 min",
+    texto: "16 min",
     color: "rojo",
   });
 });
 
 test("59 min sigue en minutos y 60 min da 1 h", () => {
-  assert.equal(textoSinResponder(59), "Sin responder · 59 min");
-  assert.equal(textoSinResponder(60), "Sin responder · 1 h");
-  assert.equal(textoSinResponder(119), "Sin responder · 1 h");
-  assert.equal(textoSinResponder(120), "Sin responder · 2 h");
+  assert.equal(textoSinResponder(59), "59 min");
+  assert.equal(textoSinResponder(60), "1 h");
+  assert.equal(textoSinResponder(119), "1 h");
+  assert.equal(textoSinResponder(120), "2 h");
 });
 
 test("23 h 59 min sigue en horas y 24 h da 1 d", () => {
-  assert.equal(textoSinResponder(24 * 60 - 1), "Sin responder · 23 h");
-  assert.equal(textoSinResponder(24 * 60), "Sin responder · 1 d");
-  assert.equal(textoSinResponder(3 * 24 * 60 + 5), "Sin responder · 3 d");
+  assert.equal(textoSinResponder(24 * 60 - 1), "23 h");
+  assert.equal(textoSinResponder(24 * 60), "1 d");
+  assert.equal(textoSinResponder(3 * 24 * 60 + 5), "3 d");
 });
 
 test("un chat resuelto o ya respondido no lleva marca", () => {

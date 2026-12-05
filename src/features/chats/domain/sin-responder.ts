@@ -45,11 +45,12 @@ export function minutosSinResponder(
   return Math.max(0, Math.floor((fin - inicio) / MINUTO_MS));
 }
 
-/** "Sin responder · 12 min"; desde 60 min en horas ("1 h") y desde 24 h en dias ("1 d"). */
+/** "12 min"; desde 60 min en horas ("1 h") y desde 24 h en dias ("1 d"). Sin la palabra "Sin responder"
+ * desde el 05-dic-2026 (Alex): el color ya lo dice y el title de la etiqueta lo explica. */
 export function textoSinResponder(minutos: number): string {
-  if (minutos >= MINUTOS_POR_DIA) return `Sin responder · ${Math.floor(minutos / MINUTOS_POR_DIA)} d`;
-  if (minutos >= MINUTOS_POR_HORA) return `Sin responder · ${Math.floor(minutos / MINUTOS_POR_HORA)} h`;
-  return `Sin responder · ${minutos} min`;
+  if (minutos >= MINUTOS_POR_DIA) return `${Math.floor(minutos / MINUTOS_POR_DIA)} d`;
+  if (minutos >= MINUTOS_POR_HORA) return `${Math.floor(minutos / MINUTOS_POR_HORA)} h`;
+  return `${minutos} min`;
 }
 
 /** Amarillo hasta 15 min inclusive; rojo desde 16. */

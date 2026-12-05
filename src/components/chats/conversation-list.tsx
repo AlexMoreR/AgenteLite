@@ -189,11 +189,11 @@ function ConversationTagsRow({
   /*
     «espera N min» (el cliente espera a una persona; el bot no cuenta) va de primera, en esta misma
     linea de alto fijo: la fila no cambia de alto y la lista virtual no salta. Si esta, reemplaza a
-    "Sin responder · X min": son dos relojes del mismo cliente esperando, y juntos daban dos minutos
+    «X min» (sin responder): son dos relojes del mismo cliente esperando, y juntos daban dos minutos
     distintos en la misma fila.
   */
   const espera = !resuelto && esperaDesde && ahora !== undefined ? marcaDeEspera(esperaDesde, ahora) : null;
-  // "Sin responder · X min" va de primera, antes de las etiquetas, y sale aunque no haya ninguna.
+  // «X min» (sin responder) va de primera, antes de las etiquetas, y sale aunque no haya ninguna.
   const conMarca = !espera && Boolean(sinResponderDesde) && !resuelto;
 
   // La etapa NO va aca: vive debajo del avatar, alineada con esta misma fila. Estuvo un rato en
