@@ -16,7 +16,8 @@ import { generarSugerenciaDeRespuesta } from "@/lib/sugerencia-de-respuesta";
  * Tambien es la accion "responder con IA" del libro: la regla le pasa su guia.
  *
  * Devuelve `porque` (el texto de siempre para el registro), `respondio` (true solo si a la clienta
- * le salio un mensaje) y `causa` (por que fallo la IA al redactar; null en los demas casos).
+ * le salio un mensaje) y `causa` (por que no se pudo redactar: falla de la IA, filtro que freno el texto o mensaje repetido;
+ * null si se envio, o si no se pudo enviar por WhatsApp: ahi no hay respaldo).
  */
 export async function responderConElRedactor(input: {
   workspaceId: string;
@@ -63,13 +64,14 @@ export async function responderConElRedactor(input: {
     return {
       porque: `El redactor no envió nada porque su texto no cumplía: ${resultado.problemas.join("; ")}. Se avisó a una asesora y se pausó la IA.`,
       respondio: false,
-      causa: null,
+      // El filtro frenó el texto: también cuenta como falla para que el motor mande el respaldo.
+      causa: `el texto rompía una regla: ${resultado.problemas.join("; ")}`,
     };
   }
 
   if (await input.yaLoDijimos(resultado.texto)) {
     await input.avisarAsesor("El agente iba a repetir un mensaje que ya envió: que conteste una persona");
-    return { porque: "El redactor iba a repetir un mensaje ya enviado: se avisó a una asesora.", respondio: false, causa: null };
+    return { porque: "El redactor iba a repetir un mensaje ya enviado: se avisó a una asesora.", respondio: false, causa: "iba a repetir un mensaje ya enviado" };
   }
 
   const salio = await input.enviarTexto(resultado.texto);

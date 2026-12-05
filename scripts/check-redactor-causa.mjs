@@ -259,23 +259,24 @@ await probar("redactor: si generar lanza una excepción, la causa es su mensaje"
   assert.deepEqual(registro.avisos, ["El agente no pudo redactar una respuesta (se cayó todo): que conteste una persona"]);
 });
 
-await probar("redactor: si el filtro frena el texto, no responde y pausa la IA", async () => {
+await probar("redactor: si el filtro frena el texto, no responde, pausa la IA y devuelve la causa", async () => {
   sugerenciaSimulada = () => ({ texto: "Vale $10.000", flujo: null, faltaDato: false, problemas: ["inventa un precio"] });
   const { registro, input } = herramientasDelRedactor();
   const resultado = await responderConElRedactor(input);
   assert.equal(resultado.respondio, false);
-  assert.equal(resultado.causa, null);
+  assert.equal(resultado.causa, "el texto rompía una regla: inventa un precio");
   assert.equal(registro.enviados.length, 0);
   assert.equal(registro.pausas, 1);
   assert.deepEqual(registro.avisos, ["El agente no pudo responder sin inventar un dato: que conteste una persona"]);
 });
 
-await probar("redactor: si iba a repetir un mensaje, no responde", async () => {
+await probar("redactor: si iba a repetir un mensaje, no responde y devuelve la causa", async () => {
   sugerenciaSimulada = () => ({ texto: "Hola, ¿en qué ciudad estás?", flujo: null, faltaDato: false, problemas: [] });
   const { registro, input } = herramientasDelRedactor({ yaLoDijimos: true });
   const resultado = await responderConElRedactor(input);
   assert.equal(resultado.respondio, false);
-  assert.equal(resultado.causa, null);
+  assert.equal(resultado.causa, "iba a repetir un mensaje ya enviado");
+  assert.deepEqual(registro.avisos, ["El agente iba a repetir un mensaje que ya envió: que conteste una persona"]);
   assert.equal(registro.enviados.length, 0);
 });
 

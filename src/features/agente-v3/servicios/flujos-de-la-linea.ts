@@ -27,10 +27,11 @@ export async function buscarFlujoDeLaLinea(input: {
 }
 
 /**
- * Qué le devuelven las herramientas al motor después de llamar al redactor. Si la IA falló por una
- * causa (tiempo de espera, respuesta vacía o error), se devuelve el resultado completo para que el
- * motor mande el respaldo. En cualquier otro caso (envío fallido, IA pausada, texto que rompía una
- * regla, mensaje repetido o sí respondió) queda como antes: el texto en modo sinRegla y nada en conIa.
+ * Qué le devuelven las herramientas al motor después de llamar al redactor. Si el redactor no logró
+ * redactar por una causa (tiempo de espera, respuesta vacía o error, texto que rompía una regla del
+ * filtro, o mensaje que se iba a repetir), se devuelve el resultado completo para que el motor mande
+ * el respaldo. En cualquier otro caso (envío fallido por WhatsApp, IA pausada o sí respondió) queda
+ * como antes: el texto en modo sinRegla y nada en conIa.
  */
 export function resultadoParaElMotor(resultado: ResultadoDelRedactor, modo: "conIa"): ResultadoDelRedactor | undefined;
 export function resultadoParaElMotor(resultado: ResultadoDelRedactor, modo: "sinRegla"): ResultadoDelRedactor | string;

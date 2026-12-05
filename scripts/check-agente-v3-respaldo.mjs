@@ -321,6 +321,32 @@ await prueba("(e) el redactor responde bien (respondio: true): no hay respaldo",
   assert.equal(r.resultado.traza.respaldo, undefined);
 });
 
+// --- el filtro frena el texto o la IA iba a repetir: también cuentan como falla ---------------------
+await prueba("(e) filtro con un precio inventado en CIERRE: sale el texto de respaldo, se avisa y se pausa la IA", async () => {
+  const r = await atender({
+    mensaje: "cuánto vale",
+    estado: estadoDe({ pasoActual: "CIERRE" }),
+    sugerencia: () => ({ texto: "Vale $10.000", productoId: null, flujo: null, faltaDato: false, problemas: ["inventa un precio"] }),
+  });
+  assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
+  assert.equal(r.avisos.length, 1);
+  assert.ok(r.avisos[0].startsWith("El agente no pudo"), r.avisos[0]);
+  assert.ok(r.pausas >= 1, "la IA queda pausada");
+  assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "el texto rompía una regla: inventa un precio" });
+});
+
+await prueba("(e) la IA iba a repetir, en PRODUCTO: sale el texto de respaldo si no había salido", async () => {
+  const r = await atender({
+    mensaje: "Las 3",
+    estado: estadoDe(),
+    sugerencia: () => ({ texto: "Ya te lo dije", productoId: null, flujo: null, faltaDato: false, problemas: [] }),
+    yaSalio: ["Ya te lo dije"],
+  });
+  assert.deepEqual(r.enviados, [TEXTO_DE_RESPALDO]);
+  assert.equal(r.avisos.length, 1);
+  assert.deepEqual(r.resultado.traza.respaldo, { tipo: "texto", causa: "iba a repetir un mensaje ya enviado" });
+});
+
 // --- extras: la ficha falla o no aplica -------------------------------------------------------------
 await prueba("(f) si buscarFlujo lanza un error o no encuentra la ficha, sale el texto", async () => {
   for (const buscarFlujo of [async () => { throw new Error("base caída"); }, async () => null]) {
