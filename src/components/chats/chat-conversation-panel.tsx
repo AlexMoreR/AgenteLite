@@ -16,7 +16,6 @@ import {
   CornerUpLeft,
   Forward,
   FileText,
-  Headphones,
   Music,
   ImageIcon,
   LoaderCircle,
@@ -3210,20 +3209,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                                   <MapPin className="size-4 shrink-0 text-[#ef4444]" />
                                   <span>{isSendingLocation ? "Enviando ubicación…" : "Ubicación del local"}</span>
                                 </Button>
-                                {audioConfig ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={() => {
-                                      setIsAttachMenuOpen(false);
-                                      void startAudioRecording();
-                                    }}
-                                    className="flex h-auto w-full items-center justify-start gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] font-medium text-foreground md:py-1.5 transition hover:bg-muted focus:outline-none focus-visible:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-                                  >
-                                    <Headphones className="size-4 shrink-0 text-[#ff7a59]" />
-                                    <span>Grabar audio</span>
-                                  </Button>
-                                ) : null}
+                                {/* "Grabar audio" salio de este menu: ya esta el boton del microfono al lado del mensaje (Alex, 05-dic-2026). */}
                                 {audioConfig ? (
                                   <Button
                                     type="button"
