@@ -15,6 +15,7 @@ import { EtiquetaSinResponder } from "./etiqueta-sin-responder";
 import { marcaDeEspera, type ColorDeEspera } from "@/features/chats/domain/espera-de-chats";
 import { warmConversationCache } from "./chat-conversation-warmup";
 import { clearPendingConversationSelection, setPendingConversationSelection } from "./chat-selection-store";
+import { alternarMarcado, hayMarcados, useEstaMarcado } from "./seleccion-de-chats-store";
 import { readConversationFromCache } from "./chat-history-cache";
 import {
   ALTO_DE_FILA,
@@ -256,6 +257,31 @@ const ConversationListItem = memo(function ConversationListItem({
   const escribiendo = usePresenciaDeChats(conversation.secondaryLabel);
   // Etapa ya limpia, para decidir que se dibuja debajo de la foto.
   const etapaDeLaFila = (conversation.crmStage ?? "").trim() as CrmStage;
+  /*
+    Marcar en el celular, como en WhatsApp (Alex, 05-dic-2026): mantener apretado marca la fila y,
+    mientras haya marcadas, tocar otra la suma o la quita en vez de abrirla. Las opciones salen en
+    la barra de arriba (BarraDeSeleccionDeChats). Solo con el dedo: el mouse no marca.
+  */
+  const marcado = useEstaMarcado(conversation.id);
+  const apretado = useRef<{ temporizador: number; x: number; y: number } | null>(null);
+  const saltarClic = useRef(false);
+  const esTactil = useRef(false);
+  const marcarEsta = () =>
+    alternarMarcado({
+      chatKey: conversation.id,
+      conversationId: conversation.id.replace(/^(agent|official):/, ""),
+      source: conversation.source,
+      contactId: conversation.contactId ?? null,
+      phoneNumber: conversation.secondaryLabel ?? null,
+      status: conversation.status ?? "OPEN",
+      fijado,
+    });
+  const soltar = () => {
+    if (apretado.current) {
+      window.clearTimeout(apretado.current.temporizador);
+      apretado.current = null;
+    }
+  };
 
   return (
     <Link
@@ -265,6 +291,7 @@ const ConversationListItem = memo(function ConversationListItem({
       // de /cliente/chats —la parte cara— por CADA chat visible, trabajo que ya no se usa.
       prefetch={false}
       onPointerDown={(event) => {
+        esTactil.current = event.pointerType === "touch";
         if ("button" in event && event.button !== 0) {
           return;
         }
@@ -283,7 +310,50 @@ const ConversationListItem = memo(function ConversationListItem({
         }
 
         event.preventDefault();
+        // El clic que sigue al apretón largo ya marcó: no abre ni desmarca.
+        if (saltarClic.current) {
+          saltarClic.current = false;
+          return;
+        }
+        if (hayMarcados()) {
+          marcarEsta();
+          return;
+        }
         onSelect(conversation);
+      }}
+      onTouchStart={(event) => {
+        const dedo = event.touches[0];
+        if (!dedo || event.touches.length > 1) {
+          soltar();
+          return;
+        }
+        soltar();
+        saltarClic.current = false;
+        apretado.current = {
+          x: dedo.clientX,
+          y: dedo.clientY,
+          temporizador: window.setTimeout(() => {
+            apretado.current = null;
+            saltarClic.current = true;
+            navigator.vibrate?.(25);
+            marcarEsta();
+          }, 450),
+        };
+      }}
+      onTouchMove={(event) => {
+        const dedo = event.touches[0];
+        // Si el dedo se mueve es que está bajando la lista: no es un apretón.
+        if (apretado.current && dedo && Math.hypot(dedo.clientX - apretado.current.x, dedo.clientY - apretado.current.y) > 10) {
+          soltar();
+        }
+      }}
+      onTouchEnd={soltar}
+      onTouchCancel={soltar}
+      // Sin esto, mantener apretado un enlace abre el menú del navegador ("Abrir en pestaña nueva").
+      onContextMenu={(event) => {
+        if (esTactil.current) {
+          event.preventDefault();
+        }
       }}
       onMouseEnter={() => onPrefetch(conversation)}
       onFocus={() => onPrefetch(conversation)}
@@ -293,8 +363,10 @@ const ConversationListItem = memo(function ConversationListItem({
         que era lo que hacia temblar o pegar la lista (05-11-2026).
       */
       style={ESTILO_DE_FILA}
-      className={`group relative grid w-full grid-cols-[62px_minmax(0,1fr)] items-start gap-1.5 overflow-hidden border-b border-border px-3 py-2.5 transition-[background-color,box-shadow,transform] duration-200 md:grid-cols-[62px_minmax(0,1fr)] md:px-3 ${
-        isSelected
+      className={`group relative grid w-full grid-cols-[62px_minmax(0,1fr)] items-start gap-1.5 overflow-hidden border-b border-border px-3 py-2.5 transition-[background-color,box-shadow,transform] duration-200 [-webkit-touch-callout:none] max-md:select-none md:grid-cols-[62px_minmax(0,1fr)] md:px-3 ${
+        marcado
+          ? "bg-primary/15"
+          : isSelected
           ? "bg-primary/10"
           : "hover:bg-muted/50 hover:shadow-[inset_0_0_0_1px_rgba(16,185,129,0.08)]"
         }`}
@@ -319,6 +391,12 @@ const ConversationListItem = memo(function ConversationListItem({
             fallbackClassName="rounded-full bg-muted text-muted-foreground"
             miniatura
           />
+
+          {marcado ? (
+            <span className="absolute -bottom-1 -right-1 z-10 inline-flex size-[20px] items-center justify-center rounded-full bg-[var(--primary)] text-white ring-2 ring-background">
+              <Check className="size-3.5" strokeWidth={3} />
+            </span>
+          ) : null}
 
           {conversation.channelType ? (
             <span className="absolute -bottom-1 -right-1 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_1px_4px_rgba(15,23,42,0.18)]">

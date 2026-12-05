@@ -310,8 +310,15 @@ export function ConversationRowMenu({
   return (
     /* La fila entera es un enlace al chat: sin cortar el clic, abrir el menú abría la
        conversación por debajo. */
+    /*
+      Los 3 puntos (Alex, 05-dic-2026): en el computador salen solo al pasar el mouse por la fila
+      (y quedan mientras el menú está abierto); en el celular no salen: ahí se mantiene apretado
+      el chat y las opciones aparecen arriba, en la barra (BarraDeSeleccionDeChats).
+    */
     <span
-      className="-mr-1 shrink-0"
+      className={`-mr-1 shrink-0 max-md:hidden ${
+        abierto ? "md:opacity-100" : "md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
+      }`}
       onClick={(evento) => {
         evento.preventDefault();
         evento.stopPropagation();

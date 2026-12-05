@@ -20,6 +20,7 @@ import { ClientPlanWarningBar } from "@/components/client-plan-warning-bar";
 import { Navbar } from "@/components/navbar";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { BarraDeSeleccionDeChats } from "@/components/chats/barra-de-seleccion-de-chats";
 import { BuscadorGlobal } from "@/components/buscador-global";
 import { AppVersionGuard } from "@/components/app-version-guard";
 import { LatidoDeActividad } from "@/components/latido-de-actividad";
@@ -355,6 +356,8 @@ export function AppShell({
               hasActiveChatConversation && "hidden md:flex",
             )}
           >
+            {/* Con chats marcados (celular), sus opciones tapan el encabezado, como en WhatsApp. */}
+            {isChatWorkspacePath ? <BarraDeSeleccionDeChats /> : null}
             <div className="flex w-full items-center gap-1.5 px-1.5">
               <SidebarTrigger className="-ml-1 size-7 [&_svg]:size-7" />
               <Separator orientation="vertical"/>
