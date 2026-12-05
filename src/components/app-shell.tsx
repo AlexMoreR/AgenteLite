@@ -21,6 +21,7 @@ import { Navbar } from "@/components/navbar";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { BarraDeSeleccionDeChats } from "@/components/chats/barra-de-seleccion-de-chats";
+import { SelectorDeCanal } from "@/components/chats/selector-de-canal";
 import { BuscadorGlobal } from "@/components/buscador-global";
 import { AppVersionGuard } from "@/components/app-version-guard";
 import { LatidoDeActividad } from "@/components/latido-de-actividad";
@@ -264,28 +265,11 @@ export function AppShell({
   const isChatWorkspacePath = pathname.startsWith("/cliente/chats");
   const hasActiveChatConversation = Boolean(isChatWorkspacePath && searchParams.get("chatKey")?.trim());
 
-  /**
-   * Que dice el encabezado en Chats.
-   *
-   * Ahi el breadcrumb esta apagado —en el celular competia por el ancho con la conversacion— y
-   * quedaba un encabezado mudo: sin titulo no se sabe si se esta viendo TODO o un canal filtrado,
-   * que es justo lo que confunde cuando aparecen chats que uno no esperaba.
-   *
-   * Con canal seleccionado manda el nombre del canal; sin canal, "Chats".
-   */
-  const chatHeaderTitle = (() => {
-    if (!isChatWorkspacePath) {
-      return null;
-    }
-    if (!currentConnectionKey) {
-      return "Chats";
-    }
-    const canal = chatSidebarItems.find((item) => {
-      const clave = new URL(item.url, "http://localhost").searchParams.get("connection")?.trim() || "";
-      return clave === currentConnectionKey;
-    });
-    return canal?.title ?? "Chats";
-  })();
+  /*
+    En Chats el breadcrumb esta apagado (en el celular competia por el ancho con la conversacion).
+    En su lugar va "Chats" y el selector de linea (SelectorDeCanal): se ve si estas en Todos o en
+    un canal, y se cambia ahi mismo (Alex, 05-dic-2026).
+  */
   const isClientPlanRole = user?.role === "CLIENTE" || user?.role === "EMPLEADO";
   const showClientPlanAlert = Boolean(isClientPlanRole && pathname.startsWith("/cliente") && clientPlanAlert);
   const showClientPlanBlock = Boolean(isClientPlanRole && pathname.startsWith("/cliente") && clientPlanBlock?.isExpired);
@@ -362,7 +346,7 @@ export function AppShell({
               <SidebarTrigger className="-ml-1 size-7 [&_svg]:size-7" />
               <Separator orientation="vertical"/>
               {isChatWorkspacePath ? (
-                <span className="truncate text-base font-medium text-foreground">{chatHeaderTitle}</span>
+                <SelectorDeCanal canales={chatSidebarItems} claveActual={currentConnectionKey} />
               ) : (
                 <RanuraDelTitulo fallback={<AppBreadcrumb pathname={pathname} />} />
               )}
