@@ -440,6 +440,14 @@ export function AudioMessageCard({
           }
         }}
         onError={() => setFallado(true)}
+        // Cuando la duración pasa de desconocida (Infinity) a real, se guarda para el reloj y la onda.
+        onDurationChange={(evento) => {
+          const lectura = lecturaDeLaDuracionDelAudio(evento.currentTarget.duration);
+          if (lectura.estado === "listo") {
+            setDuracion(lectura.segundos);
+            setFallado(false);
+          }
+        }}
         onLoadedMetadata={(evento) => {
           const lectura = lecturaDeLaDuracionDelAudio(evento.currentTarget.duration);
           if (lectura.estado === "listo") {
