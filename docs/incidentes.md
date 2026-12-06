@@ -2420,3 +2420,53 @@ Líneas del error:
 La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/fkikzf1q-coordinador-preguntar-antes-de-planear-p en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6Fc2qG8bBquae8jR3NV
 Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
 ```
+
+### 2026-12-04 23:30 · 6j5b7wzs Agente V3: mensaje de respaldo cuando la IA no logra redactar — parte 1: Agente V3: el respaldo también sale cuando el filtro frena el texto o cuando el mensaj…
+<!-- incidente:6j5b7wzs:2026-12-04 23:30 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: .md
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: .md
+```
+
+### 2026-12-05 00:16 · 80t09agw Agente V3: mensaje de respaldo cuando la IA no logra redactar — parte 2: Agente V3: el aviso a la asesora dice la causa y si ya salió un respaldo, y se pausa d…
+<!-- incidente:80t09agw:2026-12-05 00:16 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: -aviso.md
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: -aviso.md
+```
+
+### 2026-12-05 00:32 · 0azep7vz Coordinador: revisar repo y "ya está en main" antes de planear; contestar preguntas de la nube solo — parte 4: Coordinador: contesta solo las preguntas de la n…
+<!-- incidente:0azep7vz:2026-12-05 00:32 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: respuesta-a-la-nube.mjs, .md, probar-respuesta-a-la-nube.mjs
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: respuesta-a-la-nube.mjs
+no está en aizencrm: .md
+no está en aizencrm: probar-respuesta-a-la-nube.mjs
+```
