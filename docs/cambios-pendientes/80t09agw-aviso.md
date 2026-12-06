@@ -1,2 +1,0 @@
-## Advertencias de operación
-- `aviso_falla_agente_v3`: cuando la IA del Agente V3 no logra redactar, el aviso a la asesora ahora sale DESPUÉS del respaldo y dice la causa y qué le llegó a la clienta: «El agente no pudo redactar una respuesta (<causa>); se le mandó la Ficha Camilla Divan de respaldo / se le mandó un mensaje de respaldo: que conteste una persona» (sin la frase del respaldo si no salió nada). Es un solo aviso por turno. Cuando el filtro frena el texto, la IA se pausa justo después del respaldo, no antes. El prefijo «El agente pide un asesor:» no cambia.

@@ -1,2 +1,0 @@
-## Advertencias de operación
-- `coordinador_revisa_la_nube`: antes de preguntarle al dueño por una falla, el Coordinador revisa solo la sesión de la nube (GitHub, el archivo de depuración del lanzamiento y la corrida del workflow) y, si se deshizo una subida, las líneas del arranque del contenedor; la pregunta al dueño trae esa causa y pide solo una decisión de negocio (reintentar con otro plan, partir, cambiar lo pedido o cerrar). El Coordinador NO puede leer la conversación de la sesión de la nube: si la causa no queda en esas fuentes, la pregunta lo dice.
