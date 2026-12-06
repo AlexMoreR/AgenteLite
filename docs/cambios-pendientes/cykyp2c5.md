@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `audios_de_clientes_m4a`: un audio de cliente guardado en /uploads/chat-media puede existir en el disco y aun así verse mal si el navegador informa duración Infinity; la tarjeta de audio ya no lo marca como "Audio dañado" en ese caso. Si un audio de cliente falta de verdad en el disco, hoy solo se recupera si quedó apuntando a WAHA (recuperar-archivo-de-waha.ts); los que apuntan a /uploads/chat-media no se recuperan solos.

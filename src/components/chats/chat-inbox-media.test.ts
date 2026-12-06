@@ -5,6 +5,7 @@ import {
   calcularCajaDelMedio,
   extraerMiniaturaDelVideo,
   extraerTamanoDelMedio,
+  lecturaDeLaDuracionDelAudio,
   MINIATURA_MAXIMA_CARACTERES,
 } from "./chat-inbox-media";
 
@@ -142,4 +143,11 @@ test("k) caja: una foto muy alargada no queda como una tira (lado minimo)", () =
 
 test("l) caja: sin tamaño no hay caja (se usa la fija)", () => {
   assert.equal(calcularCajaDelMedio(null, TOPES_FOTO), null);
+});
+
+test("la duración del audio: Infinity o NaN no es un audio dañado", () => {
+  assert.deepEqual(lecturaDeLaDuracionDelAudio(6.57), { estado: "listo", segundos: 6.57 });
+  assert.deepEqual(lecturaDeLaDuracionDelAudio(0), { estado: "vacio" });
+  assert.deepEqual(lecturaDeLaDuracionDelAudio(Number.POSITIVE_INFINITY), { estado: "desconocida" });
+  assert.deepEqual(lecturaDeLaDuracionDelAudio(Number.NaN), { estado: "desconocida" });
 });

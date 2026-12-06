@@ -748,3 +748,25 @@ function decodificarOnda(valor: unknown): number[] | null {
     return null;
   }
 }
+
+
+/*
+  Qué hacer con la duración que informa el navegador al cargar los datos de un audio.
+
+  - Un número mayor que cero: el audio sirve y se usa esa duración.
+  - Cero: grabación vacía, el audio no va a sonar.
+  - Infinity o NaN: el navegador todavía no sabe cuánto dura (pasa con los m4a de las clientas hasta que
+    baja más del archivo). NO es un error: antes se marcaba como "Audio dañado" y la asesora no podía ni
+    darle play a un audio bueno.
+*/
+export function lecturaDeLaDuracionDelAudio(
+  valor: number,
+): { estado: "listo"; segundos: number } | { estado: "vacio" } | { estado: "desconocida" } {
+  if (Number.isFinite(valor) && valor > 0) {
+    return { estado: "listo", segundos: valor };
+  }
+  if (valor === 0) {
+    return { estado: "vacio" };
+  }
+  return { estado: "desconocida" };
+}

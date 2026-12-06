@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Pause, Play } from "lucide-react";
 
 import { ContactAvatar } from "@/components/chats/contact-avatar";
-import { getAudioMetaFromMessage } from "./chat-inbox-media";
+import { getAudioMetaFromMessage, lecturaDeLaDuracionDelAudio } from "./chat-inbox-media";
 import type { SharedInboxMessageItem } from "./chat-inbox-types";
 
 /*
@@ -441,10 +441,14 @@ export function AudioMessageCard({
         }}
         onError={() => setFallado(true)}
         onLoadedMetadata={(evento) => {
-          const valor = evento.currentTarget.duration;
-          if (Number.isFinite(valor) && valor > 0) {
-            setDuracion(valor);
+          const lectura = lecturaDeLaDuracionDelAudio(evento.currentTarget.duration);
+          if (lectura.estado === "listo") {
+            setDuracion(lectura.segundos);
             setFallado(false);
+            return;
+          }
+          // Duración todavía desconocida (Infinity/NaN): el audio es bueno, no se marca como dañado.
+          if (lectura.estado === "desconocida") {
             return;
           }
           /*
