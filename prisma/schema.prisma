@@ -260,6 +260,12 @@ model Contact {
   // otro/comparando/no responde/otro), y un enum obligaria a migrar la BD de produccion cada vez
   // que Alex quiera agregar una. Los valores validos viven en crm-config.
   lostReason         String?
+  // Cuando escribio el cliente por PRIMERA vez (su primer mensaje entrante, por cualquier linea).
+  // "Contacto nuevo" en un rango = esta fecha cae en el rango; reemplaza a la etiqueta automatica
+  // "Nuevo lead" (quitada el 06-dic-2026). La llena LA BASE sola, con disparadores sobre Message,
+  // OfficialApiMessage y Conversation (migracion 20261206000000_primer_mensaje_del_contacto): el
+  // codigo no la escribe. Null = nunca escribio (le escribimos nosotros primero).
+  primerMensajeEn    DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   avatarUrl          String?
@@ -276,6 +282,7 @@ model Contact {
   @@unique([workspaceId, phoneNumber])
   @@index([workspaceId, createdAt])
   @@index([workspaceId, updatedAt])
+  @@index([workspaceId, primerMensajeEn])
 }
 
 /// Una fila por cada cambio de etapa del CRM, desde que se creó la tabla (no hay fechas viejas

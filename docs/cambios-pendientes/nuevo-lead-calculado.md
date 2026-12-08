@@ -1,0 +1,8 @@
+## Entidades
+- `Contact`: el lead / cliente. Etapa del CRM (`crmStage`), motivo de pérdida, fecha real de venta (`wonAt`), si está oculto del CRM (`excludedFromCrm`) y `primerMensajeEn`: cuándo escribió el cliente por primera vez (su primer mensaje entrante, por cualquier línea; null = nunca escribió). `primerMensajeEn` lo llena la BASE sola con disparadores sobre `Message`, `OfficialApiMessage` y `Conversation` (migración `20261206000000_primer_mensaje_del_contacto`); el código no lo escribe. En `metadata` van `city` y `address` de la ficha y, desde el panel de envío, `envio` = `{ gestionId, estado (GRATIS/ADICIONAL/COTIZAR/NO_LLEGA), lugar, consultadoEn, porUserId }`: lo último que se le consultó en Gestión para ese cliente (sin migración).
+
+## Conceptos del negocio
+- `contacto_nuevo`: un contacto es nuevo en un rango (hoy, semana, mes) si su `Contact.primerMensajeEn` cae en ese rango. Desde el 06-dic-2026 ya NO existe la etiqueta automática "Nuevo lead" (se borró de todos los contactos y se quitó la tarjeta "Nuevo lead por defecto" de Negocio): se quedaba pegada en clientes de hace meses. "Personas nuevas" del reporte diario se cuenta así; `listar_conversaciones` del MCP trae `primer_mensaje_del_cliente`. Los "leads nuevos reales" de Mi día siguen con su cálculo propio (por teléfono, una vez aunque escriba por dos líneas).
+
+## Advertencias de operación
+- `contactos`: al abrir Contactos ya no se revisa ni se escribe ninguna etiqueta (la "Nuevo lead" automática se quitó el 06-dic-2026): la lista se lee una sola vez. Mi Día busca el último mensaje de cada chat solo desde el chat más viejo de su lista menos 30 días de margen: un chat cuyo último mensaje real sea más viejo que eso sale con "Sin mensajes visibles." en la vista previa.

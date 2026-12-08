@@ -38,7 +38,6 @@ import { normalizeInternalPath } from "@/lib/app-url";
 import { claimConversationIfUnassigned } from "@/lib/conversation-claim";
 import { esPermisoDeEnvioInterno, type PermisoDeEnvioInterno } from "@/lib/chats/permiso-de-envio-interno";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
-import { syncLeadLifecycleForContact } from "@/lib/contact-default-tags";
 import {
   deleteEvolutionInstance,
   sendEvolutionAudioMessage,
@@ -2915,12 +2914,6 @@ async function enviarRespuestaManual(formData: FormData, interno: EnvioInterno |
 
     // Pasos ya enviados y guardados: lo de abajo es secundario y no debe marcar error.
     try {
-      await syncLeadLifecycleForContact({
-        workspaceId: membership.workspace.id,
-        contactId: conversation.contact!.id,
-        hasHistory: true,
-      });
-
       await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
@@ -3141,20 +3134,6 @@ async function enviarRespuestaManual(formData: FormData, interno: EnvioInterno |
   }
   envioMarca("postEnvio");
 
-  // Las etiquetas de ciclo de vida no las espera la asesora: van despues de responder.
-  const workspaceIdDelEnvio = membership.workspace.id;
-  const contactIdDelEnvio = conversation.contact.id;
-  after(async () => {
-    try {
-      await syncLeadLifecycleForContact({
-        workspaceId: workspaceIdDelEnvio,
-        contactId: contactIdDelEnvio,
-        hasHistory: true,
-      });
-    } catch (error) {
-      console.error("[sendManualAgentReplyAction] etiquetas post-envio fallaron (mensaje ya enviado)", error);
-    }
-  });
   envioLog("ok");
 
   // Exito: sin redirect ni revalidatePath (eso forzaba un refetch del RSC que se
@@ -3403,12 +3382,6 @@ async function enviarNotaDeVoz(
         evolution: outbound.raw,
       } as never,
     },
-  });
-
-  await syncLeadLifecycleForContact({
-    workspaceId: membership.workspace.id,
-    contactId: conversation.contact.id,
-    hasHistory: true,
   });
 
   await prisma.conversation.update({
@@ -3877,7 +3850,6 @@ async function enviarArchivoDelChat(
    * le llegaba el catalogo dos veces. Se deja el rastro en el log y se confirma el envio, que
    * es lo que de verdad paso.
    */
-  let guardado = false;
   let mensajeGuardadoId: string | null = null;
   try {
     const mensajeGuardado = await prisma.message.create({
@@ -3907,7 +3879,6 @@ async function enviarArchivoDelChat(
         } as never,
       },
     });
-    guardado = true;
     mensajeGuardadoId = mensajeGuardado.id;
     marca("guardado");
 
@@ -3939,19 +3910,11 @@ async function enviarArchivoDelChat(
 
   /*
     Lo que la asesora no tiene por que esperar va despues de responder, igual que en el texto
-    (sendManualAgentReplyAction y sendUnifiedChatReplyAction): las etiquetas de ciclo de vida y
-    quedarse con el lead si no tenia dueño (mandar el catalogo tambien es atender).
+    (sendManualAgentReplyAction y sendUnifiedChatReplyAction): quedarse con el lead si no tenia
+    dueño (mandar el catalogo tambien es atender).
   */
   const conversationIdDelEnvio = conversation.id;
-  const contactIdDelEnvio = conversation.contact.id;
   after(async () => {
-    if (guardado) {
-      try {
-        await syncLeadLifecycleForContact({ workspaceId, contactId: contactIdDelEnvio, hasHistory: true });
-      } catch (error) {
-        console.error("[chats] etiquetas post-envio del archivo fallaron (archivo ya enviado)", error);
-      }
-    }
     try {
       await claimConversationIfUnassigned({ source: "agent", conversationId: conversationIdDelEnvio, workspaceId, userId });
     } catch (error) {
@@ -4120,12 +4083,6 @@ export async function sendChatLocationReplyAction(input: {
       },
     });
   }
-
-  await syncLeadLifecycleForContact({
-    workspaceId: membership.workspace.id,
-    contactId: conversation.contact.id,
-    hasHistory: true,
-  });
 
   await prisma.conversation.update({
     where: { id: conversation.id },

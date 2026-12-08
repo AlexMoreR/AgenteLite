@@ -277,7 +277,7 @@ async function marcarClienteGanado(workspaceId: string, pedido: DestinoDelEnvio 
   });
   if (!contacto) throw new Error("El contacto del recibo no existe en este negocio");
 
-  // Igual que contact-default-tags.ts: createMany con skipDuplicates (si ya la tiene, no pasa nada).
+  // createMany con skipDuplicates (si ya la tiene, no pasa nada): dos envios a la vez no chocan.
   const etiqueta = await etiquetaCliente(workspaceId);
   await prisma.contactTag.createMany({
     data: [{ contactId: contacto.id, tagId: etiqueta.id, workspaceId }],

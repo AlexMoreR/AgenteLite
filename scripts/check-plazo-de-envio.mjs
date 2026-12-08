@@ -179,7 +179,7 @@ await prueba("cada pedazo ya no hace el permiso sin cache ni getPrimaryWorkspace
   }
 });
 
-await prueba("enviar el archivo: controles a la vez, etiquetas y dueño del chat despues de responder", () => {
+await prueba("enviar el archivo: controles a la vez y dueño del chat despues de responder", () => {
   const accion = cuerpoDe(leer("src/app/actions/agent-actions.ts"), "async function enviarArchivoDelChat(");
   const controles = accion.slice(accion.indexOf("await Promise.all(["), accion.indexOf('marca("datos")'));
   for (const control of ["estaEnModoMonitoreo(", "prisma.conversation.findFirst(", "prisma.message.findFirst(", "stat(filePath)"]) {
@@ -188,12 +188,12 @@ await prueba("enviar el archivo: controles a la vez, etiquetas y dueño del chat
   // El modo monitoreo sigue cortando ANTES de hablar con WhatsApp.
   assert.ok(accion.indexOf("if (enMonitoreo)") < accion.indexOf("sendEvolutionMediaUrl("));
   const despues = accion.slice(accion.indexOf("after(async () => {"));
-  assert.match(despues, /syncLeadLifecycleForContact\(/);
   assert.match(despues, /claimConversationIfUnassigned\(/);
+  // Ya no hay etiqueta automatica "Nuevo lead" (06-dic-2026).
+  assert.doesNotMatch(accion, /syncLeadLifecycleForContact/);
   // La pausa de la IA se sigue esperando (que el bot no conteste encima de la asesora).
   const antes = accion.slice(0, accion.indexOf("after(async () => {"));
   assert.match(antes, /setConversationAutomationPaused\(/);
-  assert.doesNotMatch(antes, /await syncLeadLifecycleForContact\(/);
   assert.match(accion, /contenidoParaWaha,/);
 });
 

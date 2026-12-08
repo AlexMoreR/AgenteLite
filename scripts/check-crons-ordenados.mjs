@@ -463,16 +463,13 @@ await prueba("parte D: Mi Día sin chats no consulta mensajes", async () => {
   assert.deepEqual(datos.leads, []);
 });
 
-await prueba("parte D: Contactos usa syncLeadLifecycleForContacts( y no syncLeadLifecycleForContact(", () => {
+await prueba("parte D: Contactos ya no etiqueta \"Nuevo lead\"", () => {
   const fuente = leer("src/features/contactos/services/getContactosData.ts");
-  assert.match(fuente, /syncLeadLifecycleForContacts\(/);
-  assert.doesNotMatch(fuente, /syncLeadLifecycleForContact\(/);
-  assert.match(fuente, /WHERE EXISTS \(/);
-  assert.doesNotMatch(fuente, /COUNT\(\*\)::int AS "outboundCount"/);
-  assert.match(fuente, /if \(cambiados > 0\) \{\s*rawContacts = await loadContacts\(\);\s*\}/);
+  assert.doesNotMatch(fuente, /syncLeadLifecycleForContact|contact-default-tags/);
+  assert.doesNotMatch(fuente, /\$queryRaw/);
 });
 
-const contactosEstado = { lecturas: 0, cambiados: 0, sync: [] };
+const contactosEstado = { lecturas: 0, consultasCrudas: 0 };
 function contactoDePrueba(id) {
   const fecha = new Date("2026-11-20T12:00:00Z");
   return {
@@ -508,31 +505,20 @@ const { getContactosData } = cargar("src/features/contactos/services/getContacto
         findFirst: async () => null,
       },
       agent: { findFirst: async () => null },
-      $queryRaw: async () => [{ contactId: "k2" }],
-    },
-  },
-  "@/lib/contact-default-tags": {
-    syncLeadLifecycleForContacts: async (args) => {
-      contactosEstado.sync.push(args);
-      return { revisados: args.contactIds.length, cambiados: contactosEstado.cambiados };
+      $queryRaw: async () => {
+        contactosEstado.consultasCrudas += 1;
+        return [];
+      },
     },
   },
 });
 
-await prueba("parte D: Contactos escribe por lotes y no vuelve a leer la lista si nada cambió", async () => {
-  Object.assign(contactosEstado, { lecturas: 0, cambiados: 0, sync: [] });
+await prueba("parte D: Contactos lee la lista una sola vez y no escribe nada", async () => {
+  Object.assign(contactosEstado, { lecturas: 0, consultasCrudas: 0 });
   const datos = await getContactosData({ userId: "u1" });
-  assert.equal(contactosEstado.sync.length, 1, "una sola llamada para toda la página");
-  assert.deepEqual(contactosEstado.sync[0].contactIds, ["k1", "k2"]);
-  assert.deepEqual([...contactosEstado.sync[0].conHistorial], ["k2"]);
   assert.equal(contactosEstado.lecturas, 1);
+  assert.equal(contactosEstado.consultasCrudas, 0);
   assert.deepEqual(datos.contacts.map((c) => c.id).sort(), ["k1", "k2"]);
-});
-
-await prueba("parte D: Contactos vuelve a leer la lista solo si algo cambió", async () => {
-  Object.assign(contactosEstado, { lecturas: 0, cambiados: 1, sync: [] });
-  await getContactosData({ userId: "u1" });
-  assert.equal(contactosEstado.lecturas, 2);
 });
 
 console.log(`\n${pruebas} pruebas de los crons ordenados: todas pasaron.`);

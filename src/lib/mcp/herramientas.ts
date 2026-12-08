@@ -856,6 +856,7 @@ async function listarConversaciones(args: Argumentos, contexto: Contexto) {
           metadata: true,
           crmStage: true,
           excludedFromCrm: true,
+          primerMensajeEn: true,
           ContactTag: { select: { Tag: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
         },
       },
@@ -986,6 +987,9 @@ async function listarConversaciones(args: Argumentos, contexto: Contexto) {
       etapa_crm: fila.contact.crmStage,
       ...etapaDesde(ultimoCambioA(fila.contactId, fila.contact.crmStage)),
       etiquetas: fila.contact.ContactTag.map((fila) => fila.Tag.name),
+      // Cuando escribio el cliente por primera vez (null = nunca escribio). "Contacto nuevo" en un
+      // rango = esta fecha cae en el rango; ya no hay etiqueta "Nuevo lead".
+      primer_mensaje_del_cliente: hora(fila.contact.primerMensajeEn),
       // Contacto de una linea administrativa (proveedores, logistica) o sacado del CRM a mano.
       oculto_del_crm: fila.contact.excludedFromCrm,
       asignada_a: fila.assignedTo?.name ?? null,

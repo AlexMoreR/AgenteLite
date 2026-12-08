@@ -107,9 +107,12 @@ export async function computeDailyMetrics(
       prisma.message.count({
         where: { workspaceId, direction: "OUTBOUND", isStatusBroadcast: false, createdAt: range },
       }),
+      // Personas nuevas: las que escribieron por PRIMERA vez hoy (Contact.primerMensajeEn), no las
+      // fichas creadas hoy. Una ficha se crea tambien al importar o cuando le escribimos nosotros
+      // primero, y eso no es un cliente nuevo (Alex, 06-dic-2026).
       prisma.contact.findMany({
-        where: { workspaceId, createdAt: range },
-        orderBy: { createdAt: "desc" },
+        where: { workspaceId, primerMensajeEn: range },
+        orderBy: { primerMensajeEn: "desc" },
         select: contactSelect,
       }),
       prisma.contact.findMany({

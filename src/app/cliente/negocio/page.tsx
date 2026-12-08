@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { MapPin, Save, Tag } from "lucide-react";
+import { MapPin, Save } from "lucide-react";
 import { auth } from "@/auth";
 import { saveWorkspaceBusinessConfigAction } from "@/app/actions/workspace-actions";
 import { BusinessChatsCleanupMenu } from "./BusinessChatsCleanupMenu";
@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { prisma } from "@/lib/prisma";
 import { getPrimaryWorkspaceForUser } from "@/lib/workspace";
 import { parseWorkspaceBusinessConfig } from "@/lib/workspace-business-config";
@@ -64,44 +63,6 @@ export default async function MiNegocioPage({ searchParams }: PageProps) {
         {/* La accion exige el nombre del negocio; este formulario no lo edita, asi que va oculto
             con el valor actual (sin esto, guardar desde aca fallaba con "Nombre invalido"). */}
         <input type="hidden" name="businessName" value={workspace.name} />
-
-        <div className="space-y-3">
-          <SectionHeader title="Automatizaciones base" />
-          <Card>
-            <CardHeader>
-              <div className="flex items-start gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Tag className="size-4" />
-                </span>
-                <div className="space-y-1">
-                  <CardTitle>Nuevo lead por defecto</CardTitle>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="newLeadTagName">Nombre de la etiqueta</Label>
-                <Input
-                  id="newLeadTagName"
-                  name="newLeadTagName"
-                  defaultValue={config.newLeadTagName}
-                  placeholder="Ej. Nuevo lead"
-                />
-              </div>
-
-              <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
-                <div className="space-y-1">
-                  <Label htmlFor="autoTagNewLeads">Activar etiqueta automática</Label>
-                  <p className="text-sm text-muted-foreground">
-                    Se creará y asignará la etiqueta{" "}
-                    <span className="font-medium text-foreground">Nuevo lead</span> solo en contactos que aparezcan por primera vez.
-                  </p>
-                </div>
-                <Switch id="autoTagNewLeads" name="autoTagNewLeads" defaultChecked={config.autoTagNewLeads} />
-              </div>
-            </CardContent>
-          </Card>
-        </div>
 
         {/* Ubicacion del local: se carga UNA vez y despues las asesoras la mandan desde el chat
             con un toque (menu "+" → "Ubicacion del local"). WhatsApp necesita coordenadas, por eso

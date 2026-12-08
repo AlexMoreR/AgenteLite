@@ -37,8 +37,8 @@ registro retroactivo).
 
 ### `Tag` y `ContactTag` — etiquetas
 `Tag` = etiqueta del workspace (`name`, `color`, `slug`). `ContactTag` = relación N:N contacto↔etiqueta.
-Hay dos etiquetas de ciclo de vida que el sistema asigna solo: **"Nuevo lead"** (slug `nuevo-lead`) y
-**"Lead"** (slug `lead`), gestionadas por `syncLeadLifecycleForContact` (`src/lib/contact-default-tags.ts`).
+El sistema ya no pone etiquetas solo: "Lead" se quitó el 30-09-2026 y "Nuevo lead" el 06-12-2026. Si un
+contacto es nuevo se calcula con `Contact.primerMensajeEn` (su primer mensaje entrante, lo llena la base).
 
 ### `Conversation` y `Message` — el chat
 `Conversation` (1 por contacto+canal): `status` (`OPEN/PENDING/CLOSED/ARCHIVED`), `assignedToUserId`,

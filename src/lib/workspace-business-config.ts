@@ -12,8 +12,6 @@ export type WorkspaceBusinessConfig = {
   facebook: string;
   tiktok: string;
   youtube: string;
-  newLeadTagName: string;
-  autoTagNewLeads: boolean;
   // Ubicacion del local para mandarla por WhatsApp con un toque (boton "Ubicacion" del chat).
   // WhatsApp necesita COORDENADAS, no la direccion escrita: se guardan aparte de `location`.
   // Se cargan una vez pegando el link de Google Maps en Negocio.
@@ -39,8 +37,6 @@ export const defaultWorkspaceBusinessConfig: WorkspaceBusinessConfig = {
   facebook: "",
   tiktok: "",
   youtube: "",
-  newLeadTagName: "Nuevo lead",
-  autoTagNewLeads: true,
   locationLatitude: "",
   locationLongitude: "",
   locationLabel: "",
@@ -66,8 +62,6 @@ export function parseWorkspaceBusinessConfig(raw: unknown): WorkspaceBusinessCon
     facebook: typeof r.facebook === "string" ? r.facebook : "",
     tiktok: typeof r.tiktok === "string" ? r.tiktok : "",
     youtube: typeof r.youtube === "string" ? r.youtube : "",
-    newLeadTagName: typeof r.newLeadTagName === "string" && r.newLeadTagName.trim() ? r.newLeadTagName : defaultWorkspaceBusinessConfig.newLeadTagName,
-    autoTagNewLeads: typeof r.autoTagNewLeads === "boolean" ? r.autoTagNewLeads : true,
     locationLatitude: typeof r.locationLatitude === "string" ? r.locationLatitude : "",
     locationLongitude: typeof r.locationLongitude === "string" ? r.locationLongitude : "",
     locationLabel: typeof r.locationLabel === "string" ? r.locationLabel : "",

@@ -6,7 +6,6 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { canAccessOfficialApiModule } from "@/lib/admin-module-access";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
-import { syncLeadLifecycleForContact } from "@/lib/contact-default-tags";
 import { normalizeInternalPath } from "@/lib/app-url";
 import { getOfficialApiConfigByWorkspaceId, hasOfficialApiBaseCredentials } from "@/lib/official-api-config";
 import { sendOfficialApiImageMessage, sendOfficialApiTextMessage } from "@/lib/official-api-messaging";
@@ -167,15 +166,6 @@ export async function sendOfficialApiReplyAction(formData: FormData): Promise<vo
     if (safeReturnTo) {
       revalidatePath(safeReturnTo);
     }
-    try {
-      await syncLeadLifecycleForContact({
-        workspaceId: membership.workspace.id,
-        contactId: conversation.contactId,
-        hasHistory: true,
-      });
-    } catch (error) {
-      console.error("[official-api] No se pudo sincronizar tags del contacto oficial", error);
-    }
     revalidatePath("/cliente/api-oficial");
     revalidatePath("/cliente/api-oficial/chats");
     if (safeReturnTo) {
@@ -203,15 +193,6 @@ export async function sendOfficialApiReplyAction(formData: FormData): Promise<vo
     redirect(`/cliente/api-oficial/chats?conversationId=${conversation.id}&error=${encodeURIComponent(result.error)}`);
   }
 
-  try {
-    await syncLeadLifecycleForContact({
-      workspaceId: membership.workspace.id,
-      contactId: conversation.contactId,
-      hasHistory: true,
-    });
-  } catch (error) {
-    console.error("[official-api] No se pudo sincronizar tags del contacto oficial", error);
-  }
 
   if (safeReturnTo) {
     revalidatePath(safeReturnTo);

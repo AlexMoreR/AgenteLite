@@ -221,21 +221,15 @@ await prueba("acceso: requireClientWorkspaceAccess usa la lectura del pedido (ca
 const pagina = fs.readFileSync(path.join(raiz, "app/cliente/chats/page.tsx"), "utf8");
 const cuerpoDeLaPagina = pagina.slice(pagina.indexOf("export default async function ClienteChatsPage"));
 
-function bloqueDelAfter(fuente) {
-  const inicio = fuente.indexOf("after(async () => {");
-  assert.ok(inicio >= 0);
-  return fuente.slice(inicio, fuente.indexOf("syncLeadLifecycleForContacts(", inicio));
-}
-
 await prueba("pagina: los chats fijados ya no se leen dentro del JSX", async () => {
   assert.doesNotMatch(pagina, /await leerChatsFijados/);
   assert.match(pagina, /chatsFijados=\{chatsFijados\}/);
 });
 
-await prueba("pagina: businessConfig solo se lee dentro del after() del etiquetado", async () => {
-  const antesDelAfter = cuerpoDeLaPagina.slice(0, cuerpoDeLaPagina.indexOf("after(async () => {"));
-  assert.doesNotMatch(antesDelAfter, /businessConfig/);
-  assert.match(bloqueDelAfter(cuerpoDeLaPagina), /select: \{ businessConfig: true \}/);
+await prueba("pagina: ya no etiqueta \"Nuevo lead\" ni lee la configuracion del negocio", async () => {
+  // La etiqueta automatica se quito el 06-dic-2026: "contacto nuevo" es Contact.primerMensajeEn.
+  assert.doesNotMatch(pagina, /syncLeadLifecycleForContacts|contact-default-tags/);
+  assert.doesNotMatch(cuerpoDeLaPagina, /businessConfig/);
 });
 
 await prueba("pagina: supervisora, firma, monitoreo, canales visibles y fijados en un mismo Promise.all", async () => {
@@ -277,15 +271,6 @@ await prueba("pagina: con un chat abierto, el detalle y la etapa del contacto sa
   assert.ok(promesa >= 0 && detalle >= 0 && espera >= 0);
   assert.ok(promesa < detalle && detalle < espera, "la etapa se pide antes del detalle y se espera despues");
   assert.match(cuerpoDeLaPagina, /const selectedContactId = selectedUnified \? selectedUnified\.contactId \?\? null : null;/);
-});
-
-await prueba("pagina: el etiquetado usa EXISTS y no COUNT(*)", async () => {
-  const bloque = bloqueDelAfter(cuerpoDeLaPagina);
-  assert.match(bloque, /WHERE EXISTS \(/);
-  assert.match(bloque, /unnest\(ARRAY\[\$\{Prisma\.join\(contactIds\)\}\]::text\[\]\)/);
-  assert.match(bloque, /m\."direction" = 'OUTBOUND'/);
-  // El conteo de salientes (outboundCount) ya no existe; el COUNT(*) de entrantes es otra consulta y no cambia.
-  assert.doesNotMatch(bloque, /outboundCount/);
 });
 
 await prueba("pagina: el bloque de la apertura de la asesora no cambia", async () => {

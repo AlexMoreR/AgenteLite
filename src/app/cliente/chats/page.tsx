@@ -58,7 +58,6 @@ import {
 import { isSnoozed } from "@/lib/lead-snooze";
 import { debeMarcarseFueraDeLaVista } from "@/features/chats/domain/chat-abierto-fuera-de-la-vista";
 import { estadoQueAplica, hayBusqueda, whereDeBusquedaDeChats } from "@/lib/busqueda-de-chats";
-import { syncLeadLifecycleForContacts } from "@/lib/contact-default-tags";
 import { tieneCierrePendiente } from "@/lib/crm-stage-sync";
 import { whereEsMio } from "@/lib/chats-asignacion-compartida";
 
@@ -841,69 +840,6 @@ export default async function ClienteChatsPage({ searchParams }: PageProps) {
         }),
       )
     : Promise.resolve([] as FilaUltimoMensaje[]);
-  if (contactIds.length > 0) {
-    after(async () => {
-      try {
-        /*
-          La configuracion del negocio se lee aca adentro, despues de responder: solo la usa este
-          etiquetado. Antes era una consulta mas antes de pintar la pagina.
-        */
-        const workspace = await prisma.workspace.findUnique({
-          where: { id: membership.workspace.id },
-          select: { businessConfig: true },
-        });
-        const businessConfig =
-          workspace &&
-          workspace.businessConfig !== null &&
-          typeof workspace.businessConfig === "object" &&
-          !Array.isArray(workspace.businessConfig)
-            ? (workspace.businessConfig as { autoTagNewLeads?: unknown; newLeadTagName?: unknown })
-            : null;
-        // Sin configuracion, o con el etiquetado apagado, no se hace nada (como antes).
-        if (businessConfig === null || businessConfig.autoTagNewLeads === false) {
-          return;
-        }
-        const newLeadTagName =
-          typeof businessConfig.newLeadTagName === "string" ? businessConfig.newLeadTagName.trim() : "";
-
-        /*
-          Solo importa SI el contacto tiene algun saliente, no cuantos: EXISTS se detiene en el
-          primero. Antes un COUNT(*) ... GROUP BY contaba todos los salientes de los 20 contactos
-          en cada carga de la pagina.
-        */
-        const outboundRows = await prisma.$queryRaw<Array<{ contactId: string }>>`
-          SELECT x."contactId" AS "contactId"
-          FROM unnest(ARRAY[${Prisma.join(contactIds)}]::text[]) AS x("contactId")
-          WHERE EXISTS (
-            SELECT 1
-            FROM "Message" m
-            WHERE m."workspaceId" = ${membership.workspace.id}
-              AND m."contactId" = x."contactId"
-              AND m."direction" = 'OUTBOUND'
-          )
-        `;
-        const conHistorial = new Set<string>(outboundRows.map((row) => row.contactId));
-
-        /*
-          Todos juntos, no uno por uno.
-
-          Antes era una llamada por contacto y cada una hacia unas seis consultas: con 20 contactos
-          en pantalla, 120 consultas -casi todas escrituras- cada vez que alguien abria o refrescaba
-          los chats, y casi siempre para dejar todo como ya estaba. Ahora son seis en total, y
-          cuando no hay nada que cambiar -el caso normal- no se escribe nada.
-        */
-        await syncLeadLifecycleForContacts({
-          workspaceId: membership.workspace.id,
-          contactIds,
-          conHistorial,
-          newLeadTagName,
-        });
-      } catch {
-        // No bloqueamos la carga si falla la sincronización de tags en segundo plano.
-      }
-    });
-  }
-
   // Al abrir una conversacion, marcamos sus mensajes entrantes como leidos (vistos).
   // La escritura se difiere con after() para que NO bloquee el render del chat; el badge
   // de no-leídos del chat abierto se fuerza a 0 en código más abajo, así la UI queda

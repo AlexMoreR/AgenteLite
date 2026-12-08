@@ -163,7 +163,6 @@ import {
   sendNotificarAsesorNotification,
 } from "@/features/agent-actions";
 import { getCreatedFlowItems } from "@/features/flows/services/getCreatedFlowItems";
-import { syncLeadLifecycleForContact } from "@/lib/contact-default-tags";
 import { persistEvolutionHistorySync, syncEvolutionMessagesSince } from "@/lib/evolution-chat-sync";
 import { persistChatMediaFromDataUrl } from "@/lib/chat-media-storage";
 import { dependenciasReales, recuperarArchivoDeWaha } from "@/lib/recuperar-archivo-de-waha";
@@ -2629,51 +2628,16 @@ export async function POST(request: NextRequest) {
 
   after(async () => {
     try {
-      const [outboundCount, workspace, pausaDelChat] = await Promise.all([
-        existingContact
-          ? prisma.message.count({
-              where: {
-                workspaceId: channel.workspaceId,
-                contactId: existingContact.id,
-                direction: "OUTBOUND",
-              },
-            })
-          : Promise.resolve(0),
-        prisma.workspace.findUnique({
-          where: { id: channel.workspaceId },
-          select: { businessConfig: true },
-        }),
-        leerPausaParaElBot({
-          conversationId: conversation.id,
-          workspaceId: channel.workspaceId,
-        }),
-      ]);
+      // Ya no se cuentan los salientes ni se lee la configuracion del negocio: eran para la
+      // etiqueta automatica "Nuevo lead", que se quito el 06-dic-2026. Si el contacto es nuevo lo
+      // dice Contact.primerMensajeEn, que llena la base sola (ver la migracion
+      // 20261206000000_primer_mensaje_del_contacto).
+      const pausaDelChat = await leerPausaParaElBot({
+        conversationId: conversation.id,
+        workspaceId: channel.workspaceId,
+      });
       // Solo "libre" deja hablar al bot: si no se pudo leer la pausa, se trata como pausado.
       const conversationAutomationPaused = pausaDelChat !== "libre";
-
-      const autoTagNewLeads =
-        workspace &&
-        workspace.businessConfig !== null &&
-        typeof workspace.businessConfig === "object" &&
-        !Array.isArray(workspace.businessConfig) &&
-        (workspace.businessConfig as { autoTagNewLeads?: unknown }).autoTagNewLeads !== false;
-      const newLeadTagName =
-        workspace &&
-        workspace.businessConfig !== null &&
-        typeof workspace.businessConfig === "object" &&
-        !Array.isArray(workspace.businessConfig) &&
-        typeof (workspace.businessConfig as { newLeadTagName?: unknown }).newLeadTagName === "string"
-          ? ((workspace.businessConfig as { newLeadTagName?: string }).newLeadTagName ?? "").trim()
-          : "";
-
-      if (autoTagNewLeads) {
-        await syncLeadLifecycleForContact({
-          workspaceId: channel.workspaceId,
-          contactId: contact.id,
-          newLeadTagName,
-          hasHistory: outboundCount > 0,
-        });
-      }
 
       if (messageWasEdited || messageWasDeleted) {
         return;

@@ -29,7 +29,6 @@ import { getConversationAutomationPaused, setConversationAutomationPaused } from
 import { recordConversationActivity, textoDelCandado, textoDeSegundoAsesor } from "@/lib/conversation-activity";
 import { decidirCambioDelCandado } from "@/features/chats/domain/candado-no-reasignar";
 import { notifyRealtimeUpdate } from "@/lib/realtime-notify";
-import { syncLeadLifecycleForContact } from "@/lib/contact-default-tags";
 import { persistAvatarUrl } from "@/lib/contact-avatar-refresh";
 import { backfillEvolutionMessagesByPhone } from "@/lib/evolution-chat-sync";
 import { buildEvolutionGoHistoryAnchor, deleteEvolutionMessageForEveryone, editEvolutionMessage, fetchEvolutionProfilePictureUrl, readGatewayConnection, requestEvolutionGoHistorySync, sendEvolutionTextMessage } from "@/lib/evolution";
@@ -899,30 +898,11 @@ async function enviarRespuestaUnificada(
     */
     const workspaceIdDelEnvio = membership.workspace.id;
     const userIdDelEnvio = userIdDelEnvioOficial;
-    const crmContactIdDelEnvio = conversation.crmContactId;
     const conversationIdDelEnvio = parsed.data.conversationId;
     const sugerenciaIdDelEnvio = parsed.data.sugerenciaId;
     const mensajeDelEnvio = parsed.data.message;
     const conTotalDePanelDelEnvio = parsed.data.conTotalDePanel === "1";
     after(async () => {
-      // Va la ficha del CRM, NO el id de la tabla oficial: ContactTag apunta a Contact, asi que
-      // con el id oficial la consulta reventaba por clave foranea en CADA respuesta enviada por
-      // este canal. El error se tragaba, pero el efecto era real: las etiquetas de ciclo de vida
-      // ("Lead", etc.) nunca se ponian en los chats del canal oficial.
-      // Puede faltar en chats viejos, anteriores al puente: en ese caso no hay nada que
-      // sincronizar y se saltea en vez de fallar.
-      try {
-        if (crmContactIdDelEnvio) {
-          await syncLeadLifecycleForContact({
-            workspaceId: workspaceIdDelEnvio,
-            contactId: crmContactIdDelEnvio,
-            hasHistory: true,
-          });
-        }
-      } catch (error) {
-        console.error("[sendUnifiedChatReplyAction] No se pudo sincronizar tags del contacto oficial", error);
-      }
-
       // Quien contesta se queda con el lead si no tenia dueño (ver conversation-claim).
       await claimConversationIfUnassigned({
         source: "official",
@@ -1441,12 +1421,6 @@ async function aplicarPausaDeIAEnChat(input: {
             evolution: outbound.raw,
           } as never,
         },
-      });
-
-      await syncLeadLifecycleForContact({
-        workspaceId: membership.workspace.id,
-        contactId: conversation.contact.id,
-        hasHistory: true,
       });
 
       await prisma.conversation.update({

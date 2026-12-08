@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { syncLeadLifecycleForContacts } from "@/lib/contact-default-tags";
 import { getContactTags } from "@/lib/chat-conversation-summary";
 import type { ContactosContact, ContactosContactProfile, ContactosData } from "../types";
 
@@ -276,7 +275,6 @@ export async function getContactosData({
         select: {
           id: true,
           name: true,
-          businessConfig: true,
         },
       },
     },
@@ -295,18 +293,6 @@ export async function getContactosData({
     query,
     agentId,
   });
-  const autoTagNewLeads =
-    typeof membership.workspace.businessConfig === "object" &&
-    membership.workspace.businessConfig !== null &&
-    !Array.isArray(membership.workspace.businessConfig) &&
-    (membership.workspace.businessConfig as { autoTagNewLeads?: unknown }).autoTagNewLeads !== false;
-  const newLeadTagName =
-    typeof membership.workspace.businessConfig === "object" &&
-    membership.workspace.businessConfig !== null &&
-    !Array.isArray(membership.workspace.businessConfig) &&
-    typeof (membership.workspace.businessConfig as { newLeadTagName?: unknown }).newLeadTagName === "string"
-      ? ((membership.workspace.businessConfig as { newLeadTagName?: string }).newLeadTagName ?? "").trim()
-      : "";
 
   const [totalContacts, withConversations, withEmail, reportContacts] = await Promise.all([
     prisma.contact.count({
@@ -487,57 +473,13 @@ export async function getContactosData({
     };
   }
 
-  const loadContacts = async () =>
-    prisma.contact.findMany({
-      where: contactWhere,
-      orderBy: [{ updatedAt: "desc" }],
-      skip: (currentPage - 1) * CONTACTS_PAGE_SIZE,
-      take: CONTACTS_PAGE_SIZE,
-      select: buildContactSelect(agentId),
-    });
-
-  let rawContacts = await loadContacts();
-
-  const contactIds = rawContacts.map((contact) => contact.id);
-
-  if (autoTagNewLeads && contactIds.length > 0) {
-    /*
-      Solo importa SI el contacto tiene algun saliente, no cuantos (el numero no se muestra en
-      ninguna pantalla): EXISTS se detiene en el primero. Antes un COUNT(*) ... GROUP BY contaba
-      todos los salientes de los contactos de la pagina en cada carga.
-    */
-    const outboundRows = await prisma.$queryRaw<Array<{ contactId: string }>>`
-      SELECT x."contactId" AS "contactId"
-      FROM unnest(ARRAY[${Prisma.join(contactIds)}]::text[]) AS x("contactId")
-      WHERE EXISTS (
-        SELECT 1
-        FROM "Message" m
-        WHERE m."workspaceId" = ${membership.workspace.id}
-          AND m."contactId" = x."contactId"
-          AND m."direction" = 'OUTBOUND'
-      )
-    `;
-    const conHistorial = new Set<string>(outboundRows.map((row) => row.contactId));
-
-    /*
-      Todos juntos, no uno por uno (igual que la bandeja de chats).
-
-      Antes era una llamada por contacto y cada una hacia unas seis consultas, casi todas
-      escrituras, cada vez que alguien abria la pagina, y casi siempre para dejar todo como ya
-      estaba. Ahora son pocas en total, y cuando no hay nada que cambiar -el caso normal- no se
-      escribe nada ni se vuelve a leer la lista.
-    */
-    const { cambiados } = await syncLeadLifecycleForContacts({
-      workspaceId: membership.workspace.id,
-      contactIds,
-      conHistorial,
-      newLeadTagName,
-    });
-
-    if (cambiados > 0) {
-      rawContacts = await loadContacts();
-    }
-  }
+  const rawContacts = await prisma.contact.findMany({
+    where: contactWhere,
+    orderBy: [{ updatedAt: "desc" }],
+    skip: (currentPage - 1) * CONTACTS_PAGE_SIZE,
+    take: CONTACTS_PAGE_SIZE,
+    select: buildContactSelect(agentId),
+  });
 
   const contacts: ContactosContact[] = rawContacts
     .map((contact) => ({
