@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `waha_sesion_trabada`: una línea de WAHA que se queda en STARTING nunca entrega el QR (WAHA solo lo da en SCAN_QR_CODE y el /start no la mueve). Desde el 08-dic-2026, si la pantalla del QR la ve en STARTING más de 2 minutos, el CRM la apaga y la vuelve a prender sola (igual que STOPPED y FAILED, con 30 s entre intentos). Por eso, con una línea trabada, el QR puede tardar unos 2 minutos en aparecer: hay que dejar la pantalla abierta. Le pasó a Ventas 1 el 7-dic desde las 6:34 p. m.

@@ -260,14 +260,24 @@ export async function asegurarSesionWaha(input: {
 
   await sincronizarWebhookUnaVez(input.connection, existente, input.webhookUrl ?? "");
 
-  if (existente.status === "STOPPED" || existente.status === "FAILED") {
-    const ahora = Date.now();
+  const ahora = Date.now();
+  if (existente.status === "STARTING") {
+    if (!arrancandoDesde.has(input.sesion)) {
+      arrancandoDesde.set(input.sesion, ahora);
+    }
+  } else {
+    arrancandoDesde.delete(input.sesion);
+  }
+
+  if (sesionWahaTrabada(existente.status, arrancandoDesde.get(input.sesion), ahora)) {
     const ultimo = ultimoIntentoDeLevantar.get(input.sesion) ?? 0;
     // Se le da tiempo a levantarse antes de volver a insistir.
     if (ahora - ultimo < ESPERA_ENTRE_INTENTOS_MS) {
       return existente;
     }
     ultimoIntentoDeLevantar.set(input.sesion, ahora);
+    // El reinicio vuelve a pasar por STARTING: el reloj de "trabada" arranca de cero.
+    arrancandoDesde.delete(input.sesion);
 
     /*
       DETENER y despues arrancar. Arrancar solo NO alcanza.
@@ -312,6 +322,27 @@ const webhookYaSincronizado = new Set<string>();
  */
 const ultimoIntentoDeLevantar = new Map<string, number>();
 const ESPERA_ENTRE_INTENTOS_MS = 30_000;
+
+/**
+ * Desde cuando vemos cada sesion en STARTING (la primera vez que este proceso la vio asi).
+ *
+ * Ventas 1 se quedo en STARTING desde el 7-dic a las 6:34 p. m. y nunca salio el QR: WAHA solo lo
+ * da en SCAN_QR_CODE, el /start no la mueve (para WAHA ya "arranco") y aca solo se reiniciaban
+ * STOPPED y FAILED. Nadie la destrababa (Alex, 08-dic-2026).
+ */
+const arrancandoDesde = new Map<string, number>();
+
+/** Arrancar tarda segundos. Mas que esto en STARTING es una sesion trabada. */
+export const TOPE_ARRANCANDO_MS = 2 * 60_000;
+
+/**
+ * Si hay que apagar y volver a prender la sesion: caida (STOPPED / FAILED) o pegada en STARTING
+ * por mas de TOPE_ARRANCANDO_MS. Nunca una que esta andando (WORKING) o esperando el QR.
+ */
+export function sesionWahaTrabada(estado: string, arrancandoDesdeMs: number | undefined, ahoraMs: number): boolean {
+  if (estado === "STOPPED" || estado === "FAILED") return true;
+  return estado === "STARTING" && arrancandoDesdeMs !== undefined && ahoraMs - arrancandoDesdeMs >= TOPE_ARRANCANDO_MS;
+}
 
 async function sincronizarWebhookUnaVez(
   connection: WahaConnection,
