@@ -275,7 +275,8 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     if (vencida) throw new ErrorDeEtapa("La tarjeta venció en el CRM mientras se trabajaba.");
     // La sesión descubrió que falta otra tarjeta, o que ya estaba hecho (commit comprobado en main): sin intento ni reparación.
     // Preguntar antes de planear (29-nov-2026): la tarjeta ya quedó en APROBADO «Esperando respuesta» (crm.preguntar): no se manda plan,
-    // no es un error y no cuenta intento, igual que DEPENDE_DE. El WhatsApp de la pregunta lo manda el CRM.
+    // no es un error y no cuenta intento, igual que DEPENDE_DE. El WhatsApp al dueño con la pregunta (y el recordatorio cada 2 h
+    // mientras no responda) lo manda el CRM: al recibir /preguntar y en la vuelta de cada minuto (aviso-de-fila.ts, 8-dic-2026).
     if (hacer === "planear" && salida.esperandoRespuesta) {
       registro.info(`"${tarjeta.titulo}": esperando la respuesta del dueño (ronda ${salida.ronda ?? "?"}); no la planeo todavía`);
       return { ok: true, estado: "APROBADO", esperando: "Esperando respuesta" };

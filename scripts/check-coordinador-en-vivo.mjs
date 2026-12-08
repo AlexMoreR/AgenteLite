@@ -447,6 +447,30 @@ await prueba("la fila: lo que sigue en orden y lo bloqueado con su motivo (otra 
   assert.ok(!("f6" in bloqueadas) && !fila.siguientes.some((i) => i.tarjetaId === "f6"), "sin repo no es del Coordinador");
 });
 
+await prueba("la fila (8-dic-2026): una APROBADO que espera tu respuesta sale de la fila tomable, con la pregunta COMPLETA y la categoría", async () => {
+  const larga = `¿Se devuelve el abono si la clienta cancela? ${"Más detalle de la duda. ".repeat(40)}FIN`;
+  estado.tarjetas.push(
+    tarjeta({ id: "r1", numero: 41, titulo: "Con pregunta", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(300), resultado: { preguntaPrevia: { pregunta: larga, categoria: "politica", ronda: 1, cuando: hace(240).toISOString() } } }),
+    tarjeta({ id: "r2", titulo: "Ya respondida", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(200), resultado: { preguntaPrevia: { pregunta: "¿x?", categoria: "plata", ronda: 1, cuando: hace(100).toISOString(), respondidaEn: hace(50).toISOString() } } }),
+  );
+  const vista = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.deepEqual(vista.fila.siguientes.map((i) => i.tarjetaId), ["r2"], "la respondida sigue en la fila; la que espera, no");
+  assert.ok(!vista.fila.bloqueadas.some((i) => i.tarjetaId === "r1"));
+  assert.equal(vista.esperanTuRespuesta.cantidad, 1);
+  const [espera] = vista.esperanTuRespuesta.tarjetas;
+  assert.equal(espera.tarjetaId, "r1");
+  assert.equal(espera.motivo, `Espera tu respuesta (política): ${larga.replace(/\s+/g, " ").trim()}`);
+  assert.deepEqual([espera.pregunta.categoria, espera.pregunta.ronda, espera.numero, espera.estado], ["politica", 1, 41, "APROBADO"]);
+  assert.equal(espera.enFilaDesde, hace(240).toISOString(), "desde cuándo espera: la hora de la pregunta");
+  // Cada tarjeta de la fila trae desde cuándo está (sin historial: su creación) para el aviso de 1 hora.
+  assert.equal(vista.fila.siguientes[0].enFilaDesde, hace(200).toISOString());
+  const texto = servicio.textoDelCoordinador(vista);
+  assert.ok(texto.includes(`Esperan tu respuesta (1): «Con pregunta» (espera tu respuesta (política): ${larga.replace(/\s+/g, " ").trim()}).`));
+  const mcp = fs.readFileSync(path.join(process.cwd(), "src/lib/mcp/tableros-inteligentes.ts"), "utf8");
+  assert.match(mcp, /esperan_tu_respuesta: \{/);
+  assert.match(mcp, /pregunta: item\.pregunta\?\.texto/);
+});
+
 await prueba("la fila: las que esperan que las apruebes en la pantalla (Meta Ads) van a bloqueadas con su motivo y «Necesita humano»; Libro V3 por voz sigue en la fila", async () => {
   const resumenDePasos = (pasos) => [pasos.actual, pasos.necesitaHumano, pasos.pasos.map((paso) => paso.estado).join(",")];
   const aprobada = (via, minutos = 30, extra = {}) => ({ creadoEn: hace(minutos), despues: { momento: "tarea", via }, ...extra });

@@ -2577,6 +2577,11 @@ export function esperaPreguntaPrevia({ estado, resultado }: { estado: string; re
   return previa !== null && !previa.respondidaEn;
 }
 
+/** La pregunta previa que la tarjeta espera que el dueño conteste (esperaPreguntaPrevia); null si no espera ninguna. */
+export function preguntaPreviaQueEspera({ estado, resultado }: { estado: string; resultado?: unknown }): PreguntaPrevia | null {
+  return esperaPreguntaPrevia({ estado, resultado }) ? preguntaPreviaDe(resultado) : null;
+}
+
 /** Un texto (para el 409) si la tarjeta ya hizo TOPE_DE_RONDAS_PREVIAS rondas; null si todavía puede preguntar. */
 export function puedePreguntarAntes(resultado: unknown): string | null {
   return rondasPrevias(resultado) >= TOPE_DE_RONDAS_PREVIAS
@@ -2584,9 +2589,12 @@ export function puedePreguntarAntes(resultado: unknown): string | null {
     : null;
 }
 
-/** La entrada de `preguntar`: la pregunta (una línea, máximo 500 letras) y su categoría; un texto si algo falta o está mal. */
+/** Letras máximas de una pregunta previa (8-dic-2026: eran 500 y el Coordinador mandaba 200; ahora llega completa). */
+export const TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA = 2000;
+
+/** La entrada de `preguntar`: la pregunta (una línea, máximo 2000 letras) y su categoría; un texto si algo falta o está mal. */
 export function preguntaPreviaDeEntrada(cuerpo: Record<string, unknown>): { pregunta: string; categoria: CategoriaDePreguntaPrevia } | string {
-  const pregunta = typeof cuerpo?.pregunta === "string" ? cuerpo.pregunta.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+  const pregunta = typeof cuerpo?.pregunta === "string" ? cuerpo.pregunta.replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA) : "";
   if (!pregunta) return "Falta la pregunta.";
   const categoria = cuerpo.categoria;
   if (typeof categoria !== "string" || !(CATEGORIAS_DE_PREGUNTA_PREVIA as readonly string[]).includes(categoria)) {

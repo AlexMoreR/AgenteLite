@@ -26,7 +26,7 @@ import { leerEstadoDeMeta, leerMetaTrabajando } from "@/features/tableros-inteli
 import { horaDeBogotaTexto } from "@/features/tableros-inteligentes/services/reglas-coordinador-en-vivo";
 import { recogidaDelResultado } from "@/features/tableros-inteligentes/services/reglas-trabajador";
 import { dondeTableroVivo } from "@/features/tableros-inteligentes/services/tableros-archivados";
-import { avisosDeAprobacionPrendidos, avisosPrendidos, leerEstadoDeAvisos, sistemasPrendido, telefonoDeSistemasGuardado, telefonoGuardado } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { avisosDeAprobacionPrendidos, avisosPrendidos, leerAvisosDeLaFila, leerEstadoDeAvisos, sistemasPrendido, telefonoDeSistemasGuardado, telefonoGuardado } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
 import { resumenDeAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { MOTIVO_TERMINADA, terminadasPrendidas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { tieneAccesoAlDrive } from "@/features/cerebro/services/conexion";
@@ -610,6 +610,16 @@ async function estadoDeAvisosAlDueno(workspaceId: string) {
   return `PRENDIDA: el reloj revisa cada minuto y avisa por la línea Admin solo si el Coordinador se cae, se queda sin trabajo, una tarjeta se traba o algo necesita al dueño (o Claude se agota)${cola}`;
 }
 
+/** Tablero IA (8-dic-2026): la pregunta antes de planear, su recordatorio y la fila quieta: interruptor, número, cuántas lleva y el último envío. */
+async function estadoDeAvisosDeLaFila(workspaceId: string) {
+  const [prendido, telefono, guardado] = await Promise.all([avisosPrendidos(workspaceId), telefonoGuardado(workspaceId), leerAvisosDeLaFila(workspaceId)]);
+  const ultimo = guardado.ultimo;
+  const cola = `; ${Object.keys(guardado.tarjetas).length} tarjeta(s) avisada(s) que siguen esperando${ultimo ? `; último: ${ultimo.cuando.slice(0, 16).replace("T", " ")} UTC, ${ultimo.salio ? "salió" : `no salió (${ultimo.motivo ?? "?"})`}` : "; todavía no ha salido ninguno"}`;
+  if (!prendido) return `APAGADA: interruptor general de avisos apagado en Mi empresa → Claude, no sale nada${cola}`;
+  if (!telefono) return `PRENDIDA pero SIN NÚMERO: falta el número del dueño en Mi empresa → Claude, así que nada sale${cola}`;
+  return `PRENDIDA: al llegar una pregunta antes de planear le manda al dueño por la línea Admin el T-n, el título, la pregunta completa y cómo responder (también de noche); la recuerda cada 2 h mientras no responda, y avisa cada 2 h de las tarjetas APROBADO o PLAN_APROBADO con más de 1 h en la fila sin que se tomen, con el motivo (de 9 p. m. a 7 a. m. solo la pregunta nueva)${cola}`;
+}
+
 /** Avisos por WhatsApp al equipo por las tarjetas del Tablero IA: interruptor general, último aviso enviado y último que no salió. */
 async function estadoDeAvisosAlEquipo(workspaceId: string) {
   const { activo, ultimo, ultimoFallido } = await resumenDeAvisosAlEquipo(workspaceId);
@@ -944,8 +954,11 @@ async function automatizaciones(
     features_solas_tablero: await estadoDeFeaturesSolas(workspaceId).catch(() => "no se pudo leer"),
     resumen_diario_tablero: await estadoDelResumenDiario(),
     // Revisión previa del Coordinador (29-nov-2026): una lectura corta con Sonnet antes de cada plan; no tiene interruptor.
-    revision_previa_del_coordinador: "activa: antes de planear, el Coordinador lee los manuales con Sonnet y, si al dueño le falta una decisión de plata, política, caso raro o lo que ve la clienta, le pregunta por WhatsApp (máximo 3 rondas por tarjeta). No tiene interruptor: corre siempre",
+    // 8-dic-2026: solo frenan plata y política (y lo de la clienta con precios, envíos, garantía o promesas); lo demás se asume en el plan.
+    revision_previa_del_coordinador: "activa: antes de planear, el Coordinador lee los manuales con Sonnet y, si al dueño le falta una decisión de plata o política (o de lo que ve la clienta cuando toca precios, envíos, garantía o promesas), no planea y le pregunta por WhatsApp (máximo 3 rondas por tarjeta). Las de caso raro y las demás de la clienta no se preguntan: se planea con la opción recomendada y queda escrito en «Lo que asumí» del plan. No tiene interruptor: corre siempre",
     avisos_al_dueno_tablero: await estadoDeAvisosAlDueno(workspaceId).catch(() => "no se pudo leer"),
+    // 8-dic-2026: la pregunta antes de planear por WhatsApp, su recordatorio cada 2 h y las tarjetas con más de 1 h en la fila.
+    avisos_de_la_fila_tablero: await estadoDeAvisosDeLaFila(workspaceId).catch(() => "no se pudo leer"),
     avisos_al_equipo_tablero: await estadoDeAvisosAlEquipo(workspaceId).catch(() => "no se pudo leer"),
     avisos_de_terminadas_tablero: await estadoDeAvisosDeTerminadas(workspaceId).catch(() => "no se pudo leer"),
     alarma_cupos_sin_usar_tablero: await estadoDeLaAlarmaDeCupos(workspaceId).catch(() => "no se pudo leer"),

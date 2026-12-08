@@ -59,6 +59,7 @@ import {
   madreDeUnaAprobacionHeredada,
   categoriaDeLaFila,
   prioridadDeLaFila,
+  preguntaPreviaQueEspera,
   recogidaDelResultado,
   viaConHerencia,
   esReglaFeaturesConHerencia,
@@ -81,6 +82,7 @@ import {
 } from "./meta-de-trabajo";
 import { ErrorDelTrabajador, type ContextoTrabajador } from "./trabajador";
 import { linkDeLaTarjeta } from "./tableros";
+import { motivoDeEsperaRespuesta } from "./aviso-de-fila";
 import { quienTraba, type FlechaDeDependencia } from "./aviso-de-bloqueo";
 import { codigoDeTarjeta, ESTADOS_TARJETA } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
@@ -367,6 +369,12 @@ export type ItemDeFila = {
   pasos?: PasosVista;
   /** En las que esperan a otra (31-oct-2026): la tarjeta de la que depende (la primera POR_REVISAR o, si no hay, la primera pendiente). */
   esperaA?: EsperaA;
+  /** En las de la fila (8-dic-2026, para el aviso de 1 hora): el número T-n, el estado y desde cuándo (ISO) está en la fila. */
+  numero?: number | null;
+  estado?: string;
+  enFilaDesde?: string | null;
+  /** En las que esperan tu respuesta (8-dic-2026): la pregunta completa y su categoría. */
+  pregunta?: { texto: string; categoria: string; ronda: number; cuando: string };
 };
 
 /** La tarjeta de la que depende una "esperando a otra"; `estado` va tal como está en la base (p. ej. "POR_REVISAR"). */
@@ -384,6 +392,11 @@ export type VistaDelCoordinador = {
   fila: { siguientes: ItemDeFila[]; bloqueadas: ItemDeFila[] };
   /** Las tarjetas del Coordinador en ERROR (26-oct-2026): cuántas son y cuáles (con la línea para el dueño, si la dejó). */
   errores: { cantidad: number; tarjetas: ItemDeFila[] };
+  /**
+   * Las APROBADO que esperan tu respuesta a una pregunta antes de planear (8-dic-2026): /candidatas y /tomar las saltan, así que
+   * no van en la fila tomable. Motivo «Espera tu respuesta (categoría): <pregunta completa>».
+   */
+  esperanTuRespuesta: { cantidad: number; tarjetas: ItemDeFila[] };
   /** Las que esperan a otra tarjeta que no está HECHO: "Esperando a «X»" (o "…, que está en error"). Se calcula con las flechas, no es un estado. */
   esperandoAOtra: {
     cantidad: number;
@@ -573,9 +586,13 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
       take: 40,
       select: {
         id: true,
+        numero: true,
         titulo: true,
         detalle: true,
         estado: true,
+        // La pregunta previa (8-dic-2026): una APROBADO que espera tu respuesta no va en la fila tomable.
+        resultado: true,
+        creadoEn: true,
         urgente: true,
         prioridad: true,
         repo: true,
@@ -612,17 +629,20 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     }),
   ]);
   const trabaMas = await trabaMasDeLasEnError(vivo, enError);
+  const desdeCuando = await entradaALaFila(paraTomar);
 
   const siguientes: ItemDeFila[] = [];
   const bloqueadas: ItemDeFila[] = [];
   const esperando: ItemDeFila[] = [];
+  const esperanTuRespuesta: ItemDeFila[] = [];
   // Las que dependen de una POR_REVISAR (se muestra como "N en Por revisar"; el nombre se queda por la medición).
   let esperanTuSiFinal = 0;
-  const item = (tarjeta: { id: string; titulo: string }, motivo: string | null): ItemDeFila => ({
+  const item = (tarjeta: { id: string; titulo: string; numero?: number | null; estado?: string; enFilaDesde?: string | null }, motivo: string | null): ItemDeFila => ({
     tarjetaId: tarjeta.id,
     titulo: tarjeta.titulo,
     link: linkDeLaTarjeta(tarjeta.id),
     motivo,
+    ...("enFilaDesde" in tarjeta ? { numero: tarjeta.numero ?? null, estado: tarjeta.estado, enFilaDesde: tarjeta.enFilaDesde ?? null } : {}),
   });
   // El mismo orden con que /tomar escoge (ORDEN_PARA_TOMAR, 21-nov-2026): SUBIENDO primero, después el nivel (prioridadDeLaFila:
   // Urgente, Alta, Media, Baja), el desempate (categoriaDeLaFila) y, en empate, la más vieja (sort es estable y paraTomar viene
@@ -639,8 +659,20 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     })
     .sort((a, b) => a.sube - b.sube || a.prioridad - b.prioridad || a.categoria - b.categoria)
     .map(({ tarjeta }) => tarjeta);
-  for (const tarjeta of enOrden) {
-    if (!(ESTADOS_DE_FILA as readonly string[]).includes(tarjeta.estado)) continue;
+  for (const enLaFila of enOrden) {
+    if (!(ESTADOS_DE_FILA as readonly string[]).includes(enLaFila.estado)) continue;
+    // El número, el estado y desde cuándo está en la fila viajan con cada item (el aviso de 1 hora los usa).
+    const tarjeta = { ...enLaFila, numero: enLaFila.numero ?? null, enFilaDesde: desdeCuando.get(enLaFila.id) ?? null };
+    // Espera tu respuesta (8-dic-2026): /candidatas y /tomar la saltan; va aparte, con la pregunta completa.
+    const previa = preguntaPreviaQueEspera({ estado: enLaFila.estado, resultado: enLaFila.resultado });
+    if (previa) {
+      esperanTuRespuesta.push({
+        ...item({ ...tarjeta, enFilaDesde: previa.cuando ?? tarjeta.enFilaDesde }, motivoDeEsperaRespuesta(previa)),
+        pregunta: { texto: previa.pregunta, categoria: previa.categoria, ronda: previa.ronda, cuando: previa.cuando },
+        pasos: pasosDeLaTarjeta({ estado: enLaFila.estado, necesitaHumano: true }),
+      });
+      continue;
+    }
     const espera = tarjeta.entrantes[0]?.origen.titulo;
     // Espera la pantalla (31-oct-2026): /candidatas nunca la da, así que no va en la fila sino en bloqueadas con su motivo.
     const pantalla = motivoDeLaPantalla(tarjeta.zonaProtegida ?? [], await viaDelHistorial(tarjeta.id, tarjeta.historial ?? []));
@@ -671,6 +703,7 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     siguientes: siguientes.slice(0, MAXIMO_DE_FILA),
     bloqueadas: bloqueadas.slice(0, MAXIMO_DE_FILA),
     errores: { cantidad: errores.length, tarjetas: errores.slice(0, MAXIMO_DE_FILA) },
+    esperanTuRespuesta: { cantidad: esperanTuRespuesta.length, tarjetas: esperanTuRespuesta.slice(0, MAXIMO_DE_FILA) },
     trabaMas,
     esperandoAOtra: { cantidad: esperando.length, esperanTuSiFinal, tarjetas: esperando.slice(0, MAXIMO_DE_FILA) },
     // Para el motivo de la meta (27-nov-2026): las que esperan tu aprobación (POR_APROBAR o PLAN_LISTO), no las de Por revisar.
@@ -678,6 +711,23 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
       .filter((tarjeta) => tarjeta.estado === "POR_APROBAR" || tarjeta.estado === "PLAN_LISTO")
       .map((tarjeta) => ({ tarjetaId: tarjeta.id, titulo: tarjeta.titulo })),
   };
+}
+
+/**
+ * Desde cuándo (ISO) está cada tarjeta de la fila (8-dic-2026, para el aviso de 1 hora): su último cambio en el historial (así
+ * un latido o una edición de la base no cuentan), o su creación. Si la lectura falla, la creación; nunca lanza.
+ */
+async function entradaALaFila(tarjetas: readonly { id: string; creadoEn?: Date | null }[]): Promise<Map<string, string>> {
+  const desde = new Map<string, string>();
+  for (const tarjeta of tarjetas) if (tarjeta.creadoEn instanceof Date) desde.set(tarjeta.id, tarjeta.creadoEn.toISOString());
+  if (!tarjetas.length) return desde;
+  try {
+    const ultimos = await prisma.historialTarjeta.groupBy({ by: ["tarjetaId"], where: { tarjetaId: { in: tarjetas.map((tarjeta) => tarjeta.id) } }, _max: { creadoEn: true } });
+    for (const fila of ultimos) if (fila._max.creadoEn) desde.set(fila.tarjetaId, fila._max.creadoEn.toISOString());
+  } catch {
+    // Sin el historial queda la fecha de creación.
+  }
+  return desde;
 }
 
 /** Cuántas flechas se leen para saber quién traba (la fila del panel solo mira 40 tarjetas; esta cuenta usa la suya). */
@@ -827,6 +877,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     carga,
     fila: { siguientes: fila.siguientes, bloqueadas: fila.bloqueadas },
     errores: fila.errores,
+    esperanTuRespuesta: fila.esperanTuRespuesta,
     esperandoAOtra: fila.esperandoAOtra,
     hoy,
     uso: { ...uso, texto: textoDelUso(uso, ahora) },
@@ -919,6 +970,11 @@ export function textoDelCoordinador(vista: VistaDelCoordinador): string {
 
   if (vista.fila.siguientes.length) lineas.push(`Sigue en la fila: ${vista.fila.siguientes.map((item, i) => `${i + 1}. «${item.titulo}»${item.motivo ? ` (${item.motivo})` : ""}`).join("; ")}.`);
   else lineas.push("La fila está vacía.");
+  // 8-dic-2026: las que no se planean hasta que el dueño responda, con la pregunta completa.
+  const esperanRespuesta = vista.esperanTuRespuesta?.tarjetas ?? [];
+  if (esperanRespuesta.length) {
+    lineas.push(`Esperan tu respuesta (${vista.esperanTuRespuesta.cantidad}): ${esperanRespuesta.map((item) => `«${item.titulo}» (${primeraEnMinuscula(item.motivo ?? "espera tu respuesta")})`).join("; ")}.`);
+  }
   lineas.push(`En error: ${vista.errores.cantidad}${vista.errores.cantidad ? ` — ${vista.errores.tarjetas.map((item) => `«${item.titulo}»${item.motivo ? ` (${item.motivo})` : ""}`).join("; ")}` : ""}.`);
   const { esperanTuSiFinal } = vista.esperandoAOtra;
   const enPorRevisar = esperanTuSiFinal > 0 ? ` (${esperanTuSiFinal} en Por revisar)` : "";

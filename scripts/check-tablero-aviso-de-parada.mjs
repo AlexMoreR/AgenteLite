@@ -91,6 +91,7 @@ const reiniciar = () => {
     latido: new Date("2026-11-27T15:00:00Z").toISOString(),
     esperando: [],
     previas: [],
+    vista: null,
     alertas: [],
     enviados: [],
     fallaElEnvio: false,
@@ -143,7 +144,7 @@ const mocks = {
   "./aprobacion-automatica": { tareaAprobadaPorElDueno: async () => false },
   "./coordinador-en-vivo": {
     ultimoLatido: async () => ({ recibidoEn: estado.latido }),
-    vistaDelCoordinador: async () => ({ trabajando: 10, meta: 10, motivoBajoMeta: null }),
+    vistaDelCoordinador: async () => estado.vista ?? { trabajando: 10, meta: 10, motivoBajoMeta: null },
     leerAreaFeatures: async () => null,
   },
   "./tableros": {
@@ -294,20 +295,145 @@ prueba("pregunta previa: formato fijo de 3 líneas, gana sobre un resultado.preg
   assert.equal(estaParada(previa(1, "¿x?", { respondidaEn: "2026-11-29T11:00:00Z" })), false, "ya respondida: no está parada");
 });
 
-await pruebaAsync("una tarjeta APROBADO con pregunta previa sí avisa, una sola vez por ronda y uno nuevo por la ronda siguiente", async () => {
+/* ------------------------------------------------------------------ preguntas antes de planear y fila quieta (8-dic-2026) */
+
+const deLaFila = () => JSON.parse(estado.ajustes.get("tablero:avisos-dueno:fila:ws1") ?? "{}");
+const LARGA = `¿Cuánto es el abono mínimo para reservar? ${"Detalle de la duda que no se puede cortar. ".repeat(12)}FIN-DE-LA-PREGUNTA`;
+
+await pruebaAsync("pregunta previa: sale UN WhatsApp con T-n, título, la pregunta COMPLETA, la categoría y cómo responder; no va por el aviso de parada", async () => {
   guardarNumero();
-  estado.previas = [previa(1, "¿Cuánto es el abono mínimo?")];
+  assert.ok(LARGA.length > 500);
+  estado.previas = [previa(1, LARGA)];
   await vuelta(DIA);
   await vuelta(new Date(DIA.getTime() + MIN));
-  assert.equal(estado.enviados.length, 1);
-  assert.ok(estado.enviados[0].text.includes("*T-77:* ¿Cuánto es el abono mínimo?"));
-  assert.equal(guardado().paradas.pre1, "APROBADO|ronda 1|¿Cuánto es el abono mínimo?");
-  estado.previas = [previa(2, "¿Se devuelve el abono?")];
-  await vuelta(new Date(DIA.getTime() + 2 * MIN));
+  assert.equal(estado.enviados.length, 1, "uno solo, aunque pasen dos vueltas");
+  const { text, phoneNumber, instanceName } = estado.enviados[0];
+  assert.equal(phoneNumber, NUMERO_DUENO);
+  assert.equal(instanceName, "admin-inst");
+  assert.ok(text.startsWith("👩‍💻 *COORDINADOR*"));
+  assert.ok(text.includes("T-77 «Abonos»"));
+  assert.ok(text.includes(LARGA.replace(/\s+/g, " ").trim()), "la pregunta va completa, sin cortar");
+  assert.ok(text.includes("(plata)"));
+  assert.match(text, /dile a Claude por voz «responde la pregunta de T-77/);
+  assert.ok(text.includes("https://app.aizenbot.com/cliente/tablero-ia?tarjeta=pre1"));
+  assert.equal(guardado().paradas?.pre1, undefined, "el aviso de parada ya no la manda");
+  assert.equal(deLaFila().tarjetas.pre1.marca, "pregunta|ronda 1");
+});
+
+await pruebaAsync("pregunta previa: recordatorio cada 2 h mientras no responda, una ronda nueva avisa enseguida y al responder se olvida", async () => {
+  guardarNumero();
+  estado.previas = [previa(1, "¿Cuánto es el abono mínimo?", { cuando: DIA.toISOString() })];
+  await vuelta(DIA);
+  await vuelta(new Date(DIA.getTime() + 119 * MIN));
+  assert.equal(estado.enviados.length, 1, "antes de 2 h no recuerda");
+  await vuelta(new Date(DIA.getTime() + 2 * HORA));
   assert.equal(estado.enviados.length, 2);
+  assert.match(estado.enviados[1].text, /recordatorio: lleva 2 h esperando/);
+  await vuelta(new Date(DIA.getTime() + 3 * HORA));
+  assert.equal(estado.enviados.length, 2, "máximo uno cada 2 h");
+  estado.previas = [previa(2, "¿Se devuelve el abono?")];
+  await vuelta(new Date(DIA.getTime() + 3 * HORA + MIN));
+  assert.equal(estado.enviados.length, 3, "ronda nueva: enseguida");
+  assert.ok(estado.enviados[2].text.includes("¿Se devuelve el abono?"));
   estado.previas = [];
-  await vuelta(new Date(DIA.getTime() + 3 * MIN));
-  assert.equal(guardado().paradas?.pre1, undefined, "contestada: la marca se olvida");
+  await vuelta(new Date(DIA.getTime() + 3 * HORA + 2 * MIN));
+  assert.equal(deLaFila().tarjetas.pre1, undefined, "contestada: se olvida");
+});
+
+await pruebaAsync("pregunta previa de noche: la nueva sale, el recordatorio espera a las 7 a. m.; con el interruptor apagado, nada", async () => {
+  guardarNumero();
+  estado.previas = [previa(1, "¿Cuánto?")];
+  await vuelta(NOCHE);
+  assert.equal(estado.enviados.length, 1);
+  await vuelta(new Date(NOCHE.getTime() + 3 * HORA)); // 2 a. m.
+  assert.equal(estado.enviados.length, 1);
+  reiniciar();
+  guardarNumero();
+  estado.ajustes.set("tablero:avisos-dueno:activo:ws1", "false");
+  estado.previas = [previa(1, "¿Cuánto?")];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 0);
+});
+
+await pruebaAsync("pregunta previa: si el WhatsApp no sale no se anota y se reintenta; /preguntar la manda sin esperar la vuelta", async () => {
+  estado.previas = [previa(1, "¿Cuánto?")];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 0);
+  assert.equal(deLaFila().tarjetas?.pre1, undefined);
+  assert.equal(deLaFila().ultimo.salio, false);
+  guardarNumero();
+  // Lo que llama la ruta /preguntar (sin la vista del Coordinador).
+  assert.equal(await avisos.revisarPreguntasYFila("ws1", new Date(DIA.getTime() + MIN)), 1);
+  assert.equal(estado.enviados.length, 1);
+  // Dos llamadas a la vez (la ruta y el reloj) no mandan dos mensajes.
+  reiniciar();
+  guardarNumero();
+  estado.previas = [previa(1, "¿Cuánto?")];
+  await Promise.all([avisos.revisarPreguntasYFila("ws1", DIA), avisos.revisarPreguntasYFila("ws1", DIA)]);
+  assert.equal(estado.enviados.length, 1);
+});
+
+const itemDeFila = (id, titulo, estadoDeLaTarjeta, horas, motivo = null, extra = {}) => ({
+  tarjetaId: id, titulo, numero: 500 + horas, estado: estadoDeLaTarjeta, motivo, link: `https://app.aizenbot.com/cliente/tablero-ia?tarjeta=${id}`,
+  enFilaDesde: new Date(DIA.getTime() - horas * HORA).toISOString(), ...extra,
+});
+const vistaCon = ({ siguientes = [], bloqueadas = [], esperando = [], ...extra }) => ({
+  trabajando: 2, meta: 10, motivoBajoMeta: null, enLinea: true, tareas: [], trabaMas: null,
+  sesionClaude: { vencida: false, desde: null, texto: null }, uso: { limiteAlcanzado: false, reiniciaEn: null, motor: null, texto: "sin límite" },
+  fila: { siguientes, bloqueadas }, esperandoAOtra: { cantidad: esperando.length, esperanTuSiFinal: 0, tarjetas: esperando }, ...extra,
+});
+
+await pruebaAsync("fila quieta: APROBADO o PLAN_APROBADO con más de 1 hora avisa con el motivo exacto, juntas en un mensaje y máximo 1 cada 2 h", async () => {
+  guardarNumero();
+  estado.vista = vistaCon({
+    siguientes: [itemDeFila("libre", "Libre hace 3 h", "APROBADO", 3), itemDeFila("nueva", "Recién aprobada", "APROBADO", 0.5), itemDeFila("sube", "Subiendo", "SUBIENDO", 5)],
+    bloqueadas: [
+      itemDeFila("dep", "Depende", "PLAN_APROBADO", 2, "Espera a la tarjeta «La base»"),
+      itemDeFila("choca", "Choca", "APROBADO", 2, "toca la misma zona que otra tarea"),
+      { tarjetaId: "dueno", titulo: "Plan listo", motivo: "Espera tu aprobación del plan", link: "x" },
+    ],
+    esperando: [itemDeFila("dep", "Depende", "PLAN_APROBADO", 2, "Esperando a «La base», que está en error")],
+    motivoBajoMeta: "pausado por el uso de Claude (96 % de 95 %) — 2 de 10 trabajando",
+  });
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 1);
+  const { text } = estado.enviados[0];
+  assert.match(text, /⏳ \*T-503 «Libre hace 3 h»\* lleva 3 h en la fila sin que se tome: pausado por el uso de Claude \(96 % de 95 %\)\n/);
+  assert.match(text, /«Depende»\* lleva 2 h en la fila sin que se tome: Esperando a «La base», que está en error/);
+  assert.match(text, /«Choca»\* lleva 2 h en la fila sin que se tome: toca la misma zona que otra tarea/);
+  for (const fuera of ["Recién aprobada", "Subiendo", "Plan listo"]) assert.ok(!text.includes(fuera), fuera);
+  await vuelta(new Date(DIA.getTime() + HORA));
+  assert.equal(estado.enviados.length, 2, "la de 0,5 h cumple su hora y avisa sola");
+  assert.ok(estado.enviados[1].text.includes("Recién aprobada"));
+  assert.ok(!estado.enviados[1].text.includes("Libre hace 3 h"), "las ya avisadas no repiten antes de 2 h");
+  await vuelta(new Date(DIA.getTime() + 2 * HORA));
+  assert.equal(estado.enviados.length, 3, "a las 2 h vuelven las primeras");
+  assert.ok(estado.enviados[2].text.includes("Libre hace 3 h"));
+  assert.ok(!estado.enviados[2].text.includes("Recién aprobada"));
+  // Se tomó: se olvida.
+  estado.vista = vistaCon({});
+  await vuelta(new Date(DIA.getTime() + 2 * HORA + MIN));
+  assert.deepEqual(deLaFila().tarjetas, {});
+});
+
+await pruebaAsync("fila quieta: el motivo de la libre (apagado, sesión vencida, límite, sin puesto) y una que espera respuesta no sale dos veces", async () => {
+  const libre = (extra) => avisos.motivoDeLaFilaLibre({ enLinea: true, sesionClaude: { texto: null }, uso: { limiteAlcanzado: false, texto: "" }, motivoBajoMeta: null, ...extra });
+  assert.equal(libre({ enLinea: false }), "el Coordinador está apagado o sin conexión");
+  assert.equal(libre({ sesionClaude: { texto: "En pausa: sesión de Claude vencida" } }), "En pausa: sesión de Claude vencida");
+  assert.match(libre({ uso: { limiteAlcanzado: true, texto: "vuelve a las 3 p. m." } }), /límite de uso \(vuelve a las 3 p\. m\.\)/);
+  assert.match(libre({}), /sin puesto libre/);
+  guardarNumero();
+  estado.previas = [previa(1, "¿Cuánto?")];
+  estado.vista = vistaCon({ siguientes: [itemDeFila("pre1", "Abonos", "APROBADO", 5)] });
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 1);
+  assert.equal(estado.enviados[0].text.match(/Abonos/g).length, 1, "va como pregunta, no también como quieta");
+  // De noche las quietas esperan.
+  reiniciar();
+  guardarNumero();
+  estado.vista = vistaCon({ siguientes: [itemDeFila("libre", "Libre", "APROBADO", 3)] });
+  await vuelta(NOCHE);
+  assert.equal(estado.enviados.filter((m) => m.text.includes("⏳")).length, 0);
 });
 
 await pruebaAsync("si falla la revisión de paradas, los demás avisos siguen", async () => {

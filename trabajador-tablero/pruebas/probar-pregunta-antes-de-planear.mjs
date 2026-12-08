@@ -221,6 +221,17 @@ try {
     assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
   });
 
+  await prueba("menos preguntas (8-dic-2026): una decisión pendiente de caso raro no se pregunta; se planea y queda en «Lo que asumí»", async () => {
+    const { preguntas, crm } = crmFalso();
+    const intento = { numero: 2, etapa: "construir", categoria: "decision_faltante", causa: "Decisión faltante (caso_raro): faltaba ¿Qué pasa si la clienta no contesta?; asumió esperar un día", accion: "esperar", cuentaComoIntento: false };
+    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [revision-falla]", { ultimosIntentos: [intento] }), crm);
+    assert.notEqual(r.salida.esperandoRespuesta, true);
+    assert.equal(preguntas.length, 0);
+    assert.equal(r.plan.length, 1);
+    assert.ok(r.plan[0].prompt.includes("Lo que asumí"));
+    assert.ok(r.plan[0].prompt.includes("¿Qué pasa si la clienta no contesta?"));
+  });
+
   await prueba("con 3 rondas hechas: planea y el prompt dice «no lo vuelvas a asumir» con la suposición anterior", async () => {
     const { preguntas, decisiones, crm } = crmFalso();
     const rondas = [1, 2, 3].map((ronda) => ({ pregunta: `otra pregunta ${ronda}`, categoria: "politica", ronda, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }));

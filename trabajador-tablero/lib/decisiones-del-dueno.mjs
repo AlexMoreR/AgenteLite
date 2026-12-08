@@ -13,8 +13,26 @@ export const CATEGORIAS_DE_DECISION = {
 
 /** Máximo de rondas de preguntas por tarjeta; con 3 hechas se planea y lo que faltaba se deja escrito como supuesto. */
 export const TOPE_DE_RONDAS = 3;
-/** Letras máximas de una pregunta. */
-export const TOPE_DE_LETRAS_DE_LA_PREGUNTA = 200;
+/** Letras máximas de una pregunta (8-dic-2026: eran 200 y el dueño recibía la pregunta cortada; el CRM guarda hasta 2000). */
+export const TOPE_DE_LETRAS_DE_LA_PREGUNTA = 2000;
+/** Letras máximas de «dónde está escrito» en un YA_DECIDIDO. */
+const TOPE_DE_LETRAS_DE_DONDE = 200;
+
+/**
+ * MENOS PREGUNTAS (8-dic-2026, aprobado por el dueño): solo frenan y se le preguntan las de plata y política. Las de caso raro y
+ * las de la clienta se planean con la opción recomendada y quedan escritas en «Lo que asumí». Excepción (regla SEO del dueño: el
+ * agente decide solo salvo precios, envíos, garantía o promesas): una de la clienta que toca eso sí se pregunta.
+ */
+export const CATEGORIAS_QUE_PREGUNTAN = ["plata", "politica"];
+const TOCA_PLATA_O_PROMESAS = /\b(precio|precios|cobr\w*|cuesta|valor(es)?|descuento\w*|env[ií]o\w*|despach\w*|flete\w*|garant[ií]a\w*|devoluci[oó]n\w*|reembols\w*|promet\w*|promesa\w*|compromis\w*)\b/i;
+
+/** ¿Esta decisión frena la tarjeta y se le pregunta al dueño? Si no, se planea y se deja escrita como supuesto. */
+export function seLePreguntaAlDueno(decision) {
+  const categoria = decision?.categoria;
+  if (CATEGORIAS_QUE_PREGUNTAN.includes(categoria)) return true;
+  if (categoria === "clienta") return TOCA_PLATA_O_PROMESAS.test(String(decision?.pregunta ?? decision?.falto ?? ""));
+  return false;
+}
 
 const CLAVES = Object.keys(CATEGORIAS_DE_DECISION);
 const TOPE_DE_LETRAS_DE_UN_MANUAL = 12000;
@@ -78,7 +96,7 @@ export function leerRevisionPrevia(texto) {
       const [categoriaCruda, ...resto] = decidido[1].split("|");
       const categoria = categoriaDe(categoriaCruda);
       if (!categoria) continue;
-      yaDecididas.push({ categoria, donde: resto.join("|").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA) });
+      yaDecididas.push({ categoria, donde: resto.join("|").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_DONDE) });
     }
   }
   return { faltan, yaDecididas };
@@ -94,6 +112,8 @@ function respuestasDe(valor) {
  * ¿Se pregunta o se planea? -> { accion: 'planear' | 'preguntar', pregunta?, categoria?, ronda?, asumido: [] }.
  * `revision`: lo que devuelve leerRevisionPrevia (o el texto crudo de Sonnet). `rondasHechas`: preguntas ya hechas a esta tarjeta.
  * Empate de importancia: gana el orden de CATEGORIAS_DE_DECISION y después la que vino primero.
+ * Solo se pregunta lo que pide seLePreguntaAlDueno (plata, política y la clienta con precios, envíos, garantía o promesas); si nada
+ * de lo que falta lo pide, se planea y todo va en `asumido` con `sinPreguntar: true`.
  */
 export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDelDueno } = {}) {
   const leida = typeof revision === "string" ? leerRevisionPrevia(revision) : revision;
@@ -114,10 +134,16 @@ export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDel
   );
 
   const rondas = Number.isFinite(Number(rondasHechas)) ? Number(rondasHechas) : 0;
+  const comoSupuesto = ({ categoria, importancia, pregunta }) => ({ categoria, importancia, pregunta });
   if (rondas >= TOPE_DE_RONDAS) {
-    return { accion: "planear", asumido: ordenadas.map(({ categoria, importancia, pregunta }) => ({ categoria, importancia, pregunta })) };
+    return { accion: "planear", asumido: ordenadas.map(comoSupuesto) };
   }
-  return { accion: "preguntar", pregunta: ordenadas[0].pregunta, categoria: ordenadas[0].categoria, ronda: rondas + 1, asumido: [] };
+  // Menos preguntas (8-dic-2026): caso raro y clienta (salvo precios, envíos, garantía o promesas) no frenan: se asumen.
+  const aPreguntar = ordenadas.filter((falta) => seLePreguntaAlDueno(falta));
+  if (aPreguntar.length === 0) {
+    return { accion: "planear", asumido: ordenadas.map((falta) => ({ ...comoSupuesto(falta), sinPreguntar: true })) };
+  }
+  return { accion: "preguntar", pregunta: aPreguntar[0].pregunta, categoria: aPreguntar[0].categoria, ronda: rondas + 1, asumido: [] };
 }
 
 // ---- Parte 3 (30-nov-2026): en el reintento se detecta la decisión faltante que causó la falla --------------------------------------------

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ACCIONES_DEL_TRABAJADOR, type AccionDelTrabajador } from "@/features/tableros-inteligentes/services/reglas-trabajador";
 import { accionDelTrabajador } from "@/features/tableros-inteligentes/services/trabajador";
+import { revisarPreguntasYFila } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
 import { SIN_CACHE, contextoDelPedido, respuestaDeError, sinClave } from "../../autenticar";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +83,18 @@ export const dynamic = "force-dynamic";
               resultado: subir() no vuelve a compilar la rama ya probada. 400 si commit o base no son un sha.
   (El arranque del Coordinador es otra ruta: /api/trabajador/tablero/arranque.)
   409 si la tarjeta no está en el estado de esa acción. Ver services/trabajador.ts.
+  Tras un `preguntar` que salió bien (8-dic-2026), el WhatsApp al dueño con la pregunta completa sale enseguida
+  (revisarPreguntasYFila); si falla, la respuesta al Coordinador no cambia y la vuelta de cada minuto lo reintenta.
 */
+
+/** El WhatsApp de la pregunta nueva. Nunca lanza: la tarjeta ya quedó esperando y el reloj de cada minuto reintenta. */
+async function avisarLaPregunta(workspaceId: string) {
+  try {
+    await revisarPreguntasYFila(workspaceId, new Date());
+  } catch (error) {
+    console.warn("[trabajador/preguntar] no salió el WhatsApp de la pregunta", error instanceof Error ? error.message : String(error));
+  }
+}
 export async function POST(request: Request, { params }: { params: Promise<{ id: string; accion: string }> }) {
   const contexto = await contextoDelPedido(request);
   if (!contexto) return sinClave();
@@ -99,6 +111,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   try {
     const respuesta = await accionDelTrabajador(contexto, id, accion as AccionDelTrabajador, cuerpo);
+    if (accion === "preguntar") await avisarLaPregunta(contexto.workspaceId);
     return NextResponse.json(respuesta, { headers: SIN_CACHE });
   } catch (fallo) {
     return respuestaDeError(fallo);

@@ -377,6 +377,12 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
 
       <Bloque titulo="Fila" id="cev-fila">
         {fila.siguientes.length ? <ListaDeFila items={fila.siguientes} /> : <p className="text-sm text-muted-foreground">No hay nada esperando su turno.</p>}
+        {vista.esperanTuRespuesta?.tarjetas.length ? (
+          <div className="space-y-1.5 pt-1">
+            <h3 className="text-xs font-medium text-muted-foreground">Esperan tu respuesta</h3>
+            <ListaDeFila items={vista.esperanTuRespuesta.tarjetas} />
+          </div>
+        ) : null}
         {fila.bloqueadas.length ? (
           <div className="space-y-1.5 pt-1">
             <h3 className="text-xs font-medium text-muted-foreground">Bloqueadas</h3>

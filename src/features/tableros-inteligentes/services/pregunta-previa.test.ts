@@ -93,6 +93,21 @@ test("preguntar desde PLANEANDO: queda en APROBADO, sin candado, sin error, y el
   assert.equal(historial[0].despues.nota, `Esperando respuesta: ${PREGUNTA.pregunta}`);
 });
 
+test("preguntar (8-dic-2026): la pregunta se guarda completa hasta 2000 letras, en el resultado y en la nota del historial", async () => {
+  const larga = `¿Se devuelve el abono? ${"Una duda larga que no se puede cortar. ".repeat(30)}FIN`;
+  assert.ok(larga.length > 500 && larga.length < 2000);
+  tarjeta("PLANEANDO", null);
+  await preguntar({ pregunta: larga, categoria: "politica" });
+  const completa = larga.replace(/\s+/g, " ").trim();
+  assert.equal(json(fila.resultado.preguntaPrevia).pregunta, completa);
+  assert.equal(json(fila.resultado.preguntasPrevias)[0].pregunta, completa);
+  assert.equal(historial[0].despues.nota, `Esperando respuesta: ${completa}`);
+  tarjeta("PLANEANDO", null);
+  await preguntar({ pregunta: "x".repeat(2500), categoria: "plata" });
+  assert.equal(json(fila.resultado.preguntaPrevia).pregunta.length, reglas.TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA);
+  assert.equal(reglas.TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA, 2000);
+});
+
 test("preguntar quita un error viejo del resultado y no baja el intento de 0 a -1", async () => {
   tarjeta("PLANEANDO", { error: { motivo: "viejo", en: "PLANEANDO" } }, { intentos: 0 });
   await preguntar(PREGUNTA);

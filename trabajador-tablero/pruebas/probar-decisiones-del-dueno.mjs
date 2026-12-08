@@ -2,7 +2,8 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
+import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
 function prueba(nombre, fn) {
@@ -24,7 +25,11 @@ prueba("con una de plata que falta, se pregunta con una sola pregunta de una lí
   assert.equal(r.accion, "preguntar");
   assert.equal(r.categoria, "plata");
   assert.equal(r.ronda, 1);
-  assert.ok(!r.pregunta.includes("\n") && r.pregunta.length <= 200 && r.pregunta.length > 10);
+  assert.ok(!r.pregunta.includes("\n") && r.pregunta.length > 10);
+  // 8-dic-2026: la pregunta ya no se corta a 200 letras (llega completa al dueño), solo a TOPE_DE_LETRAS_DE_LA_PREGUNTA.
+  assert.equal(r.pregunta, larga);
+  assert.equal(TOPE_DE_LETRAS_DE_LA_PREGUNTA, 2000);
+  assert.equal(decidir(`FALTA: plata | 3 | ${"x".repeat(3000)}`).pregunta.length, 2000);
 });
 
 prueba("si la categoría ya está escrita en un manual, no se pregunta", () => {
@@ -61,7 +66,38 @@ prueba("si el dueño ya contestó esa pregunta, no se repite", () => {
 });
 
 prueba("si faltan y NADA_FALTA vienen juntas, valen las faltas", () => {
-  assert.equal(decidir("NADA_FALTA\nFALTA: clienta | 1 | ¿Qué recibe?").accion, "preguntar");
+  assert.equal(decidir("NADA_FALTA\nFALTA: politica | 1 | ¿Se devuelve?").accion, "preguntar");
+});
+
+prueba("menos preguntas: caso raro y clienta no frenan, se planean y quedan como supuesto", () => {
+  const r = decidir("FALTA: caso_raro | 3 | ¿Y si la clienta no contesta?\nFALTA: clienta | 2 | ¿Qué texto ve en el botón?");
+  assert.equal(r.accion, "planear");
+  assert.deepEqual(r.asumido.map((una) => [una.categoria, una.sinPreguntar]), [["caso_raro", true], ["clienta", true]]);
+  const bloque = bloqueDeLoQueAsumi(r.asumido);
+  assert.match(bloque, /Lo que asumí/);
+  assert.match(bloque, /no se le preguntan/);
+  assert.match(bloque, /¿Qué texto ve en el botón\?/);
+  // Las de la 3.ª ronda siguen con su texto de siempre.
+  assert.match(bloqueDeLoQueAsumi([{ categoria: "plata", pregunta: "¿Cuánto?" }]), /3 rondas/);
+});
+
+prueba("menos preguntas: la de la clienta que toca precios, envíos, garantía o promesas sí se pregunta", () => {
+  for (const pregunta of ["¿Qué precio ve la clienta?", "¿Le decimos cuándo llega el envío?", "¿Qué garantía le damos?", "¿Le prometemos entrega en 2 días?"]) {
+    const r = decidir(`FALTA: clienta | 2 | ${pregunta}`);
+    assert.equal(r.accion, "preguntar", pregunta);
+    assert.equal(r.categoria, "clienta");
+  }
+  assert.equal(seLePreguntaAlDueno({ categoria: "clienta", pregunta: "¿De qué color es el botón?" }), false);
+  assert.equal(seLePreguntaAlDueno({ categoria: "caso_raro", pregunta: "¿Qué precio si no paga?" }), false);
+  assert.equal(seLePreguntaAlDueno({ categoria: "plata", pregunta: "x" }), true);
+  assert.equal(seLePreguntaAlDueno({ categoria: "politica", pregunta: "x" }), true);
+});
+
+prueba("menos preguntas: con una de caso raro más importante y una de plata, se pregunta la de plata", () => {
+  const r = decidir("FALTA: caso_raro | 3 | ¿Y si no paga?\nFALTA: plata | 1 | ¿Cuánto es el abono?");
+  assert.equal(r.accion, "preguntar");
+  assert.equal(r.categoria, "plata");
+  assert.equal(r.pregunta, "¿Cuánto es el abono?");
 });
 
 prueba("el prompt trae las categorías, la tarjeta, los manuales y los tres formatos", () => {

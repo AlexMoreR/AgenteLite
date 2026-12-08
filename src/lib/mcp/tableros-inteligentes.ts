@@ -1325,6 +1325,20 @@ export async function ejecutarHerramientaMcpTableros(
         // 31-oct-2026: el motivo, como en bloqueadas (null si no espera nada).
         fila: vista.fila.siguientes.map((item) => ({ tarjeta_id: item.tarjetaId, titulo: item.titulo, motivo: item.motivo, link: item.link })),
         bloqueadas: vista.fila.bloqueadas.map((item) => ({ tarjeta_id: item.tarjetaId, titulo: item.titulo, motivo: item.motivo, link: item.link })),
+        // 8-dic-2026: las que no se planean hasta que el dueño responda (no están en `fila`), con la pregunta completa.
+        esperan_tu_respuesta: {
+          cantidad: vista.esperanTuRespuesta.cantidad,
+          tarjetas: vista.esperanTuRespuesta.tarjetas.map((item) => ({
+            tarjeta_id: item.tarjetaId,
+            titulo: item.titulo,
+            motivo: item.motivo,
+            pregunta: item.pregunta?.texto ?? null,
+            categoria: item.pregunta?.categoria ?? null,
+            ronda: item.pregunta?.ronda ?? null,
+            preguntada: item.pregunta?.cuando ? hora(new Date(item.pregunta.cuando)) : null,
+            link: item.link,
+          })),
+        },
         en_error: {
           cantidad: vista.errores.cantidad,
           tarjetas: vista.errores.tarjetas.map((item) => ({ tarjeta_id: item.tarjetaId, titulo: item.titulo, linea_para_el_dueno: item.motivo, link: item.link })),

@@ -60,6 +60,7 @@ import {
   esDecisionYaAnotada,
   esReintentoDeLaTarjeta,
   promptDeRevisionPrevia,
+  seLePreguntaAlDueno,
   supuestosDelPlan,
   TOPE_DE_RONDAS,
 } from "./decisiones-del-dueno.mjs";
@@ -885,12 +886,18 @@ function instruccionDeOtroRepo(repo) {
   return `Si lo pedido vive en el OTRO repo (los archivos, pantallas o tablas que hay que cambiar están en "${otro}" y no en "${repo.clave}"), no planees aquí: escribe en una línea sola, al principio de la línea, "OTRO_REPO: ${otro} — <motivo en una frase>". El Coordinador le cambia el repo a la tarjeta y la vuelve a planear allá. No lo pidas con NECESITO ni como pregunta abierta.`;
 }
 
-/** Las decisiones del dueño que faltaban y el plan debe dejar escritas como supuesto (3.ª ronda de preguntas previas); vacío sin ellas. */
-function bloqueDeLoQueAsumi(asumido) {
+/**
+ * Las decisiones del dueño que faltaban y el plan debe dejar escritas como supuesto (3.ª ronda de preguntas previas, o desde el
+ * 8-dic-2026 las de caso raro y clienta, que no se preguntan: `sinPreguntar`); vacío sin ellas.
+ */
+export function bloqueDeLoQueAsumi(asumido) {
   const lista = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
   if (!lista.length) return "";
+  const encabezado = lista.every((decision) => decision.sinPreguntar)
+    ? "Estas decisiones del dueño no están escritas y no se le preguntan (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:"
+    : "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:";
   return [
-    "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:",
+    encabezado,
     ...lista.map((decision) =>
       decision.anterior
         ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
@@ -1838,6 +1845,11 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     // Decisión pendiente sin respuesta posterior: se pregunta aunque Sonnet haya fallado o dicho que no falta nada.
     const pendiente = decisionFaltantePendiente(conAnotada);
     if (pendiente) {
+      // Menos preguntas (8-dic-2026): caso raro y clienta (salvo precios, envíos, garantía o promesas) no frenan: se asumen.
+      if (!seLePreguntaAlDueno({ categoria: pendiente.categoria, pregunta: pendiente.falto })) {
+        registro?.info?.(`"${tarjeta.titulo}": faltó una decisión (${pendiente.categoria}) que no se pregunta; se planea y se deja escrito lo que se asume`);
+        return { asumido: [{ ...asumidoPorElPendiente(pendiente), sinPreguntar: true }] };
+      }
       if (rondasHechas >= TOPE_DE_RONDAS) {
         registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito que el intento anterior asumió «${pendiente.asumio}» y falló`);
         return { asumido: [asumidoPorElPendiente(pendiente)] };
@@ -1856,7 +1868,10 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
 
     const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
     if (decision.accion !== "preguntar") {
-      if (decision.asumido.length) registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
+      if (decision.asumido.length) {
+        const porque = decision.asumido.every((una) => una.sinPreguntar) ? "son decisiones que no se le preguntan al dueño" : `ya hizo ${rondasHechas} ronda(s) de preguntas`;
+        registro?.info?.(`"${tarjeta.titulo}": ${porque}; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
+      }
       return { asumido: decision.asumido };
     }
     try {
