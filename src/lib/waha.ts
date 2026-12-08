@@ -2026,6 +2026,24 @@ export async function perfilDeLaLineaWaha(
 /* ------------------------------------------------------------------ historial */
 
 /**
+ * Una marca de tiempo de WAHA en milisegundos: llega en segundos (GOWS), en ms o como texto ISO.
+ * Un numero por debajo de 1e12 se toma como segundos. Devuelve null si no se puede leer.
+ */
+export function marcaDeTiempoEnMs(valor: unknown): number | null {
+  if (typeof valor === "string") {
+    const texto = valor.trim();
+    if (!texto) return null;
+    if (/^\d+(\.\d+)?$/.test(texto)) return marcaDeTiempoEnMs(Number(texto));
+    const fecha = new Date(texto).getTime();
+    return Number.isFinite(fecha) ? fecha : null;
+  }
+  if (typeof valor !== "number" || !Number.isFinite(valor) || valor <= 0) {
+    return null;
+  }
+  return valor < 1_000_000_000_000 ? valor * 1000 : valor;
+}
+
+/**
  * Los chats de una linea, del mas reciente al mas viejo.
  *
  * Esto es lo que evogo NO puede hacer: no tiene forma de listar chats ni mensajes, y por eso el
@@ -2035,11 +2053,19 @@ export async function listarChatsWaha(input: {
   connection: WahaConnection;
   sesion: string;
   limite?: number;
-}): Promise<Array<{ id: string; nombre: string | null; foto: string | null }>> {
+  /**
+   * Pide `/chats` ordenado por `conversationTimestamp` desc en vez de `/chats/overview`. Lo usa el
+   * relleno de huecos: necesita saber cuando se movio cada chat, y GOWS no trae `updatedAt`.
+   */
+  porActividad?: boolean;
+}): Promise<Array<{ id: string; nombre: string | null; foto: string | null; actividadMs: number | null }>> {
   const limite = Math.min(Math.max(input.limite ?? 100, 1), 500);
+  const sesion = encodeURIComponent(input.sesion);
   const datos = await wahaRequest<Array<Record<string, unknown>>>(
     input.connection,
-    `/api/${encodeURIComponent(input.sesion)}/chats/overview?limit=${limite}`,
+    input.porActividad
+      ? `/api/${sesion}/chats?sortBy=conversationTimestamp&sortOrder=desc&limit=${limite}`
+      : `/api/${sesion}/chats/overview?limit=${limite}`,
   );
 
   if (!Array.isArray(datos)) {
@@ -2047,11 +2073,21 @@ export async function listarChatsWaha(input: {
   }
 
   return datos
-    .map((chat) => ({
-      id: typeof chat.id === "string" ? chat.id : "",
-      nombre: typeof chat.name === "string" ? chat.name : null,
-      foto: typeof chat.picture === "string" ? chat.picture : null,
-    }))
+    .map((chat) => {
+      const interno = chat._chat && typeof chat._chat === "object" ? (chat._chat as Record<string, unknown>) : null;
+      const ultimo =
+        chat.lastMessage && typeof chat.lastMessage === "object" ? (chat.lastMessage as Record<string, unknown>) : null;
+      return {
+        id: typeof chat.id === "string" ? chat.id : "",
+        nombre: typeof chat.name === "string" ? chat.name : null,
+        foto: typeof chat.picture === "string" ? chat.picture : null,
+        actividadMs:
+          marcaDeTiempoEnMs(chat.conversationTimestamp) ??
+          marcaDeTiempoEnMs(interno?.conversationTimestamp) ??
+          marcaDeTiempoEnMs(ultimo?.timestamp) ??
+          marcaDeTiempoEnMs(chat.timestamp),
+      };
+    })
     /*
       Los grupos se descartan.
 

@@ -4,6 +4,7 @@ import {
   WAHA_GATEWAY_KIND,
   comoMensajeDeEvolution,
   listarChatsWaha,
+  marcaDeTiempoEnMs,
   mensajesDeChatWaha,
 } from "@/lib/waha";
 import { desdeCuandoTraerHistorial } from "@/lib/historial-ventana";
@@ -1230,19 +1231,27 @@ function supportsRemoteChatSync(connection: EvolutionConnection | null) {
   return connection?.kind === "EVOLUTION_API" || connection?.kind === WAHA_GATEWAY_KIND;
 }
 
-async function fetchEvolutionChats(instanceName: string, connection?: EvolutionConnection | null) {
+async function fetchEvolutionChats(
+  instanceName: string,
+  connection?: EvolutionConnection | null,
+  waha?: { limite?: number; porActividad?: boolean },
+) {
   if (connection?.kind === WAHA_GATEWAY_KIND) {
     const chats = await listarChatsWaha({
       connection: { baseUrl: connection.baseUrl, apiToken: connection.apiToken },
       sesion: instanceName,
+      limite: waha?.limite,
+      porActividad: waha?.porActividad,
     });
     // Se devuelven con los nombres de campo que ya sabe leer el resto: `id` trae el JID y de ahi
     // sale el telefono, que es lo unico que hace falta para cruzarlo con los contactos locales.
+    // `conversationTimestamp` va en ms: lo usa el relleno de huecos.
     return chats.map((chat) => ({
       id: chat.id,
       remoteJid: chat.id,
       pushName: chat.nombre,
       profilePicUrl: chat.foto,
+      conversationTimestamp: chat.actividadMs,
     })) as UnknownRecord[];
   }
 
@@ -2119,7 +2128,8 @@ const GAP_SYNC_MAX_CHATS = 40;
  * ante cualquier evento de contacto, sin saber si faltaba algo. Revivia chats borrados, mataba
  * la bienvenida y llenaba el CRM de contactos que nunca escribieron (26 en un solo dia).
  *
- * Este es el mismo objetivo, pero mirando: `findChats` devuelve `updatedAt` por chat, asi que se
+ * Este es el mismo objetivo, pero mirando: `findChats` devuelve `updatedAt` por chat (WAHA,
+ * `conversationTimestamp`), asi que se
  * traen SOLO los chats con movimiento dentro del hueco. Un chat viejo y quieto no se toca.
  */
 export async function syncEvolutionMessagesSince(input: {
@@ -2153,18 +2163,25 @@ export async function syncEvolutionMessagesSince(input: {
     return { ok: false, reason: "el gateway del canal (Evolution GO) no expone findChats" };
   }
 
-  const remoteChats = await fetchEvolutionChats(channel.evolutionInstanceName, connection);
+  // En WAHA, los 500 mas recientes por conversationTimestamp: el overview no trae cuando se movio.
+  const remoteChats = await fetchEvolutionChats(channel.evolutionInstanceName, connection, {
+    limite: 500,
+    porActividad: true,
+  });
 
-  // Solo los chats que se movieron durante el hueco. `updatedAt` lo trae findChats.
+  // Solo los chats que se movieron durante el hueco. Evolution API trae `updatedAt` (ISO); WAHA GOWS,
+  // `conversationTimestamp` en segundos. Se acepta cualquiera, en segundos, ms o texto.
   const sinceMs = input.since.getTime();
   const touched: Array<{ phone: string; at: number }> = [];
   for (const item of remoteChats) {
     const record = asRecord(item);
     if (!record) continue;
 
-    const rawUpdatedAt = record.updatedAt ?? record.updated_at;
-    const updatedAtMs = typeof rawUpdatedAt === "string" ? new Date(rawUpdatedAt).getTime() : NaN;
-    if (!Number.isFinite(updatedAtMs) || updatedAtMs < sinceMs) {
+    const updatedAtMs =
+      marcaDeTiempoEnMs(record.updatedAt ?? record.updated_at) ??
+      marcaDeTiempoEnMs(record.conversationTimestamp) ??
+      marcaDeTiempoEnMs(record.timestamp);
+    if (updatedAtMs === null || updatedAtMs < sinceMs) {
       continue;
     }
 
