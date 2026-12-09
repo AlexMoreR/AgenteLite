@@ -31,7 +31,7 @@ const ETIQUETA_DEL_AVISO: Record<string, { texto: string; variante: "secondary" 
 
 const BOTON = "h-11 md:h-8"; // 44 px en el celular
 const CAMPO = "h-11 md:h-8";
-const SELECTOR = "[&_select]:h-11"; // el alto va en el <select> de dentro
+const SELECTOR = "[&_select]:h-11 md:[&_select]:h-8"; // el alto va en el <select> de dentro
 
 function etiquetaDe(recordatorio: RecordatorioDeMiDia) {
   return recordatorio.hecho ? { texto: "Hecho", variante: "outline" as const } : (ETIQUETA_DEL_AVISO[recordatorio.aviso] ?? ETIQUETA_DEL_AVISO.PENDIENTE);
