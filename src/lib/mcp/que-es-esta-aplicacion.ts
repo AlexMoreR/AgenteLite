@@ -27,6 +27,7 @@ import { horaDeBogotaTexto } from "@/features/tableros-inteligentes/services/reg
 import { recogidaDelResultado } from "@/features/tableros-inteligentes/services/reglas-trabajador";
 import { dondeTableroVivo } from "@/features/tableros-inteligentes/services/tableros-archivados";
 import { avisosDeAprobacionPrendidos, avisosPrendidos, leerAvisosDeLaFila, leerEstadoDeAvisos, sistemasPrendido, telefonoDeSistemasGuardado, telefonoGuardado } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { leerEstadoDelVigilante } from "@/features/tableros-inteligentes/services/vigilante-de-la-fila";
 import { resumenDeAvisoAlQuePidio } from "@/features/tableros-inteligentes/services/aviso-al-que-pidio";
 import { resumenDeAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { MOTIVO_TERMINADA, terminadasPrendidas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
@@ -611,14 +612,27 @@ async function estadoDeAvisosAlDueno(workspaceId: string) {
   return `PRENDIDA: el reloj revisa cada minuto y avisa por la línea Admin solo si el Coordinador se cae, se queda sin trabajo, una tarjeta se traba o algo necesita al dueño (o Claude se agota)${cola}`;
 }
 
-/** Tablero IA (8-dic-2026): la pregunta antes de planear, su recordatorio y la fila quieta: interruptor, número, cuántas lleva y el último envío. */
+/** Tablero IA (9-dic-2026): el vigilante de la fila: interruptor general de avisos, número, desde cuándo cuenta, si dejó la señal y el último aviso. */
+async function estadoDelVigilanteDeLaFila(workspaceId: string) {
+  const [prendido, telefono, estado] = await Promise.all([avisosPrendidos(workspaceId), telefonoGuardado(workspaceId), leerEstadoDelVigilante(workspaceId)]);
+  const cola = estado.sinArrancarDesde
+    ? `; ahora cuenta desde ${estado.sinArrancarDesde.slice(0, 16).replace("T", " ")} UTC (hay tomables, puesto libre y nada arranca)${estado.recuperadoEn ? `, ya dejó la señal «recupérate» a las ${estado.recuperadoEn.slice(11, 16)} UTC` : ""}`
+    : "; ahora no se da la situación (nada que vigilar)";
+  const ultimo = estado.avisadoEn ? `; último WhatsApp ${estado.avisadoEn.slice(0, 16).replace("T", " ")} UTC` : "; todavía no ha mandado ningún WhatsApp";
+  const regla = "activa (corre siempre cada minuto): con tareas tomables (sin contar las que esperan respuesta), un puesto libre y sin límite de uso, si a los 15 min nada arrancó suelta los candados sin latido y deja la señal «recupérate» para el Coordinador; si a los 30 min sigue igual, WhatsApp al dueño con el motivo exacto (máx. 1 cada 2 h; de 9 p. m. a 7 a. m. espera hasta las 7). No reinicia el PC: solo avisa";
+  if (!prendido) return `${regla}; el WhatsApp NO sale: interruptor general de avisos apagado${cola}${ultimo}`;
+  if (!telefono) return `${regla}; el WhatsApp NO sale: falta el número del dueño${cola}${ultimo}`;
+  return `${regla}${cola}${ultimo}`;
+}
+
+/** Tablero IA (8-dic-2026): la pregunta antes de planear y su recordatorio: interruptor, número, cuántas lleva y el último envío. */
 async function estadoDeAvisosDeLaFila(workspaceId: string) {
   const [prendido, telefono, guardado] = await Promise.all([avisosPrendidos(workspaceId), telefonoGuardado(workspaceId), leerAvisosDeLaFila(workspaceId)]);
   const ultimo = guardado.ultimo;
   const cola = `; ${Object.keys(guardado.tarjetas).length} tarjeta(s) avisada(s) que siguen esperando${ultimo ? `; último: ${ultimo.cuando.slice(0, 16).replace("T", " ")} UTC, ${ultimo.salio ? "salió" : `no salió (${ultimo.motivo ?? "?"})`}` : "; todavía no ha salido ninguno"}`;
   if (!prendido) return `APAGADA: interruptor general de avisos apagado en Mi empresa → Claude, no sale nada${cola}`;
   if (!telefono) return `PRENDIDA pero SIN NÚMERO: falta el número del dueño en Mi empresa → Claude, así que nada sale${cola}`;
-  return `PRENDIDA: al llegar una pregunta antes de planear le manda al dueño por la línea Admin el T-n, el título, la pregunta completa y cómo responder (también de noche); la recuerda cada 2 h mientras no responda, y avisa cada 2 h de las tarjetas APROBADO o PLAN_APROBADO con más de 1 h en la fila sin que se tomen, con el motivo (de 9 p. m. a 7 a. m. solo la pregunta nueva)${cola}`;
+  return `PRENDIDA: al llegar una pregunta antes de planear le manda al dueño por la línea Admin el T-n, el título, la pregunta completa y cómo responder (también de noche); la recuerda cada 2 h mientras no responda (de 9 p. m. a 7 a. m. solo la pregunta nueva). Una de caso raro o de la clienta con más de 12 h sin respuesta deja de esperar; las de plata y política siguen esperando sin límite. Desde el 9-dic-2026 la fila quieta ya no avisa a la hora: la vigila el vigilante de la fila${cola}`;
 }
 
 /** Avisos por WhatsApp al equipo por las tarjetas del Tablero IA: interruptor general, último aviso enviado y último que no salió. */
@@ -1000,6 +1014,8 @@ async function automatizaciones(
     avisos_al_dueno_tablero: await estadoDeAvisosAlDueno(workspaceId).catch(() => "no se pudo leer"),
     // 8-dic-2026: la pregunta antes de planear por WhatsApp, su recordatorio cada 2 h y las tarjetas con más de 1 h en la fila.
     avisos_de_la_fila_tablero: await estadoDeAvisosDeLaFila(workspaceId).catch(() => "no se pudo leer"),
+    // 9-dic-2026: el vigilante de la fila (reemplaza el aviso de 1 hora): a los 15 min libera candados y deja «recupérate»; a los 30 avisa.
+    vigilante_de_la_fila_tablero: await estadoDelVigilanteDeLaFila(workspaceId).catch(() => "no se pudo leer"),
     avisos_al_equipo_tablero: await estadoDeAvisosAlEquipo(workspaceId).catch(() => "no se pudo leer"),
     aviso_al_que_pidio: await estadoDeAvisoAlQuePidio(workspaceId).catch(() => "no se pudo leer"),
     avisos_de_terminadas_tablero: await estadoDeAvisosDeTerminadas(workspaceId).catch(() => "no se pudo leer"),

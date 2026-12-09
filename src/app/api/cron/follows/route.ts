@@ -33,6 +33,7 @@ import { revisarAvisoAlQuePidio } from "@/features/tableros-inteligentes/service
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { archivarLasHechas, archivarLasTerminadas } from "@/features/tableros-inteligentes/services/archivadas";
 import { liberarCandadosSinLatido } from "@/features/tableros-inteligentes/services/trabajador";
+import { vigilarLaFilaDeTodos } from "@/features/tableros-inteligentes/services/vigilante-de-la-fila";
 import { moverTareasAFeatures } from "@/features/tableros-inteligentes/services/tareas-a-features";
 import { barrerEtapasDeTodos } from "@/features/crm/services/barrido-de-etapas";
 import { revisarMensajesIndescifrables } from "@/features/mensajes-indescifrables/servicios/revision";
@@ -343,6 +344,14 @@ async function handleCron(request: Request) {
       });
     } catch (error) {
       console.error("[cron/follows] candados sin latido del tablero error", error);
+    }
+    try {
+      // Vigilante de la fila (9-dic-2026): con tomables, puesto libre y sin límite de uso, si a los 15 min nada arrancó suelta
+      // candados y deja la señal «recupérate» (va en la respuesta del latido del Coordinador); a los 30 min avisa al dueño con el
+      // motivo (máx. 1 cada 2 h, sin noche). No reinicia el PC. Reemplaza el aviso de «1 hora en la fila».
+      await conCandado("tablero-vigilante-de-la-fila", vigilarLaFilaDeTodos);
+    } catch (error) {
+      console.error("[cron/follows] vigilante de la fila del tablero error", error);
     }
     try {
       // Features solas (24-nov-2026): prepara lo que cuelga de Features (Idea -> Tarea, repo por el texto, partir en dos o

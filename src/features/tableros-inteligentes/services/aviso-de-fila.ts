@@ -1,6 +1,7 @@
 // AVISO DE LA FILA (8-dic-2026, aprobado por el dueño): reglas puras (sin base de datos y sin envíos) del WhatsApp que se le
-// manda al dueño cuando el Coordinador le hace una pregunta antes de planear, del recordatorio cada 2 horas mientras no la
-// responda y del aviso de una tarjeta APROBADO / PLAN_APROBADO que lleva más de 1 hora en la fila sin que se tome.
+// manda al dueño cuando el Coordinador le hace una pregunta antes de planear y del recordatorio cada 2 horas mientras no la
+// responda. El aviso de «una tarjeta lleva 1 hora en la fila» se quitó el 9-dic-2026: lo reemplaza el VIGILANTE DE LA FILA (abajo:
+// decidirVigilante), que a los 15 min libera candados y deja la señal «recupérate» y a los 30 min avisa con el motivo exacto.
 //
 // Antes de esto la pregunta solo quedaba en la tarjeta (APROBADO «esperando respuesta», que /candidatas y /tomar saltan): el
 // panel la mostraba en la fila sin motivo y 8 tarjetas quedaron paradas días sin que el dueño supiera. La parte con la base y el
@@ -13,8 +14,6 @@ import { linkDeLaTarjeta } from "./tableros";
 const MS_HORA = 3_600_000;
 /** Un recordatorio por tarjeta como mucho cada 2 horas (pregunta sin responder o tarjeta quieta en la fila). */
 export const HORAS_ENTRE_RECORDATORIOS = 2;
-/** Una tarjeta en la fila avisa cuando lleva más de 1 hora sin que se tome. */
-export const HORAS_PARA_AVISAR_EN_FILA = 1;
 
 /** Las categorías de la pregunta previa, como se le dicen al dueño. */
 export const NOMBRE_DE_LA_CATEGORIA: Record<string, string> = {
@@ -69,19 +68,15 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
 
 /** Una tarjeta APROBADO que espera la respuesta del dueño a una pregunta previa. `cuando`: ISO de la pregunta. */
 export type PreguntaEsperando = { id: string; numero: number | null; titulo: string; pregunta: string; categoria: string; ronda: number; cuando: string };
-/** Una tarjeta APROBADO / PLAN_APROBADO en la fila con el motivo por el que no se toma. `desde`: ISO de su entrada a la fila. */
-export type TarjetaEnFila = { id: string; numero: number | null; titulo: string; estado: string; desde: string; motivo: string };
 
-/** Por tarjeta: la marca de lo último avisado ("pregunta|ronda 2" o "fila") y cuándo salió. */
+/** Por tarjeta: la marca de lo último avisado ("pregunta|ronda 2") y cuándo salió. */
 export type EstadoDeRecordatorios = Record<string, { marca: string; avisadoEn: string }>;
 
 export type PorAvisar = {
   preguntas: (PreguntaEsperando & { nueva: boolean })[];
-  quietas: (TarjetaEnFila & { horas: number })[];
 };
 
 export const marcaDeLaPregunta = (pregunta: Pick<PreguntaEsperando, "ronda">) => `pregunta|ronda ${pregunta.ronda}`;
-const MARCA_DE_LA_FILA = "fila";
 
 function horasDesde(iso: string | null | undefined, ahora: Date): number {
   const antes = Date.parse(iso ?? "");
@@ -90,12 +85,10 @@ function horasDesde(iso: string | null | undefined, ahora: Date): number {
 
 /**
  * Qué se avisa ahora. Una pregunta nueva (o una ronda nueva) sale enseguida, también de noche. Una pregunta ya avisada se
- * recuerda cada 2 horas; una tarjeta de la fila avisa cuando lleva más de 1 hora y después cada 2 horas. Recordatorios y
- * quietas respetan el silencio de la noche (`enSilencio`). Una tarjeta que espera respuesta nunca sale también como quieta.
+ * recuerda cada 2 horas, salvo en el silencio de la noche (`enSilencio`).
  */
 export function decidirAvisosDeLaFila(entrada: {
   preguntas: readonly PreguntaEsperando[];
-  quietas: readonly TarjetaEnFila[];
   estado: EstadoDeRecordatorios;
   ahora: Date;
   enSilencio: boolean;
@@ -108,41 +101,23 @@ export function decidirAvisosDeLaFila(entrada: {
     if (nueva) preguntas.push({ ...pregunta, nueva: true });
     else if (!enSilencio && horasDesde(anterior.avisadoEn, ahora) >= HORAS_ENTRE_RECORDATORIOS) preguntas.push({ ...pregunta, nueva: false });
   }
-  const conPregunta = new Set(entrada.preguntas.map((pregunta) => pregunta.id));
-  const quietas: PorAvisar["quietas"] = [];
-  if (!enSilencio) {
-    for (const tarjeta of entrada.quietas) {
-      if (conPregunta.has(tarjeta.id)) continue;
-      const horas = horasDesde(tarjeta.desde, ahora);
-      if (!Number.isFinite(horas) || horas < HORAS_PARA_AVISAR_EN_FILA) continue;
-      if (horasDesde(estado[tarjeta.id]?.avisadoEn, ahora) < HORAS_ENTRE_RECORDATORIOS) continue;
-      quietas.push({ ...tarjeta, horas });
-    }
-  }
-  return { preguntas, quietas };
+  return { preguntas };
 }
 
-/**
- * El estado después de avisar: anota lo que salió y olvida las tarjetas que ya no esperan (si vuelven, avisan de nuevo).
- * `completo`: se miró también la fila (sin ella, solo se olvidan las preguntas que ya no esperan).
- */
+/** El estado después de avisar: anota lo que salió y olvida las preguntas que ya no esperan (si vuelven, avisan de nuevo). */
 export function estadoTrasAvisar(entrada: {
   estado: EstadoDeRecordatorios;
   salieron: PorAvisar | null;
   preguntas: readonly PreguntaEsperando[];
-  quietas: readonly TarjetaEnFila[] | null;
   ahora: Date;
 }): EstadoDeRecordatorios {
   const nuevo: EstadoDeRecordatorios = {};
   const preguntas = new Set(entrada.preguntas.map((pregunta) => pregunta.id));
-  const enFila = entrada.quietas ? new Set(entrada.quietas.map((tarjeta) => tarjeta.id)) : null;
   for (const [id, anotado] of Object.entries(entrada.estado)) {
-    const sigue = preguntas.has(id) || (enFila ? enFila.has(id) : anotado.marca === MARCA_DE_LA_FILA);
-    if (sigue) nuevo[id] = anotado;
+    if (preguntas.has(id)) nuevo[id] = anotado;
   }
   const cuando = entrada.ahora.toISOString();
   for (const pregunta of entrada.salieron?.preguntas ?? []) nuevo[pregunta.id] = { marca: marcaDeLaPregunta(pregunta), avisadoEn: cuando };
-  for (const tarjeta of entrada.salieron?.quietas ?? []) nuevo[tarjeta.id] = { marca: MARCA_DE_LA_FILA, avisadoEn: cuando };
   return nuevo;
 }
 
@@ -163,7 +138,7 @@ function duracion(horas: number): string {
  * cómo responder (por voz con Claude o en el link de la tarjeta). Sin nada que avisar, "".
  */
 export function textoDelAvisoDeLaFila(porAvisar: PorAvisar, ahora: Date): string {
-  if (!porAvisar.preguntas.length && !porAvisar.quietas.length) return "";
+  if (!porAvisar.preguntas.length) return "";
   const lineas = ["👩‍💻 *COORDINADOR*"];
   for (const pregunta of porAvisar.preguntas) {
     const categoria = NOMBRE_DE_LA_CATEGORIA[pregunta.categoria] ?? pregunta.categoria;
@@ -175,15 +150,12 @@ export function textoDelAvisoDeLaFila(porAvisar: PorAvisar, ahora: Date): string
       `Para responder: dile a Claude por voz «responde la pregunta de ${codigo || "esta tarjeta"}: …» o escríbela en la tarjeta: ${linkDeLaTarjeta(pregunta.id)}`,
     );
   }
-  for (const tarjeta of porAvisar.quietas) {
-    lineas.push(`⏳ *${nombreDe(tarjeta)}* lleva ${duracion(tarjeta.horas)} en la fila sin que se tome: ${tarjeta.motivo}`, linkDeLaTarjeta(tarjeta.id));
-  }
   return lineas.join("\n");
 }
 
-/** Cuántas líneas tiene como mucho el aviso (para que `aTresLineas` no lo corte): 3 por pregunta, 2 por quieta y el encabezado. */
+/** Cuántas líneas tiene como mucho el aviso (para que `aTresLineas` no lo corte): 3 por pregunta y el encabezado. */
 export function lineasDelAvisoDeLaFila(porAvisar: PorAvisar): number {
-  return 1 + porAvisar.preguntas.length * 3 + porAvisar.quietas.length * 2;
+  return 1 + porAvisar.preguntas.length * 3;
 }
 
 /* ─────────────── dudas que siguen (sigueCon): la duda con tono de persona, una sola vez y sin recordatorio ── */
@@ -225,3 +197,79 @@ export function textoDeLaDudaQueSigue(duda: DudaPorAvisar, nombreDelDueno: strin
   if (link.length <= MAXIMO_LINK_DE_LA_DUDA) lineas.push(link);
   return lineas.join("\n");
 }
+
+/* ─────────────── VIGILANTE DE LA FILA (9-dic-2026, parte 3 de 4): que la fila nunca se quede parada en silencio ── */
+
+/** Si hay tareas tomables, puesto libre y nada arrancó en 15 min: se sueltan los candados sin latido y queda la señal «recupérate». */
+export const MINUTOS_PARA_RECUPERAR = 15;
+/** Si a los 30 min sigue igual: WhatsApp al dueño con el motivo exacto. No reinicia el PC: solo avisa. */
+export const MINUTOS_PARA_AVISAR_LA_FILA = 30;
+/** Como mucho un WhatsApp del vigilante cada 2 horas. */
+export const HORAS_ENTRE_AVISOS_DEL_VIGILANTE = 2;
+
+/**
+ * Lo que el vigilante recuerda entre vueltas. `sinArrancarDesde`: desde cuándo hay tomables, puesto libre y sin límite y no arrancó
+ * nada (null si no se da la situación). `enCurso`: las tarjetas que estaban en marcha la vuelta anterior (una nueva = algo arrancó).
+ * `recuperadoEn`: cuándo dejó la señal en este episodio. `avisadoEn`: el último WhatsApp (se conserva entre episodios: el tope de
+ * 2 h vale siempre).
+ */
+export type EstadoDelVigilante = { sinArrancarDesde: string | null; enCurso: string[]; recuperadoEn: string | null; avisadoEn: string | null };
+export const ESTADO_DEL_VIGILANTE_VACIO: EstadoDelVigilante = { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null };
+
+export type DecisionDelVigilante = {
+  estado: EstadoDelVigilante;
+  /** Soltar los candados sin latido y dejar la señal «recupérate» (una vez por episodio). */
+  recuperar: boolean;
+  /** Mandar el WhatsApp (el que llama guarda `avisadoEn` solo si salió). */
+  avisar: boolean;
+  /** Minutos que lleva sin arrancar (0 si la situación no se da). */
+  minutos: number;
+};
+
+/**
+ * La regla del vigilante, pura. Se activa solo con tareas tomables (sin contar las que esperan respuesta), un puesto libre y sin
+ * límite de uso. Algo que arranca (una tarjeta nueva en curso) o la situación que se deshace reinicia la cuenta.
+ * A los 15 min: recuperar. A los 30 min: avisar, como mucho 1 cada 2 h, y no de 9 p. m. a 7 a. m. (si sigue igual, sale a las 7 a. m.).
+ */
+export function decidirVigilante(entrada: {
+  estado: EstadoDelVigilante;
+  tomables: number;
+  puestoLibre: boolean;
+  limiteDeUso: boolean;
+  enCurso: readonly string[];
+  ahora: Date;
+  enSilencio: boolean;
+}): DecisionDelVigilante {
+  const { ahora, enSilencio } = entrada;
+  const activo = entrada.tomables > 0 && entrada.puestoLibre && !entrada.limiteDeUso;
+  const previos = new Set(entrada.estado.enCurso);
+  const arranco = entrada.enCurso.some((id) => !previos.has(id));
+  const enCurso = [...entrada.enCurso];
+  const base = { enCurso, avisadoEn: entrada.estado.avisadoEn };
+  if (!activo) return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0 };
+  const desdeGuardado = Date.parse(entrada.estado.sinArrancarDesde ?? "");
+  const reinicia = arranco || !Number.isFinite(desdeGuardado);
+  const desde = reinicia ? ahora.getTime() : desdeGuardado;
+  const recuperadoEn = reinicia ? null : entrada.estado.recuperadoEn;
+  const minutos = Math.max(0, (ahora.getTime() - desde) / 60_000);
+  const recuperar = minutos >= MINUTOS_PARA_RECUPERAR && !recuperadoEn;
+  const ultimoAviso = Date.parse(entrada.estado.avisadoEn ?? "");
+  const hayTope = Number.isFinite(ultimoAviso) && (ahora.getTime() - ultimoAviso) / MS_HORA < HORAS_ENTRE_AVISOS_DEL_VIGILANTE;
+  const avisar = minutos >= MINUTOS_PARA_AVISAR_LA_FILA && !enSilencio && !hayTope;
+  return {
+    estado: { ...base, sinArrancarDesde: new Date(desde).toISOString(), recuperadoEn: recuperar ? ahora.toISOString() : recuperadoEn },
+    recuperar,
+    avisar,
+    minutos,
+  };
+}
+
+/** El WhatsApp del vigilante: encabezado, cuánto lleva y el motivo exacto (el de la parte 2: el de la tarjeta primera de la fila) y el panel. */
+export function textoDelAvisoDelVigilante(entrada: { tomables: number; minutos: number; motivo: string }, linkDelPanel: string): string {
+  const minutos = Math.floor(entrada.minutos);
+  const tareas = entrada.tomables === 1 ? "1 tarea lista para tomar" : `${entrada.tomables} tareas listas para tomar`;
+  return ["👩‍💻 *COORDINADOR*", `⏳ Hay ${tareas} y nada arranca hace ${minutos} min: ${unaLinea(entrada.motivo)}`, linkDelPanel].join("\n");
+}
+
+/** Las líneas del aviso del vigilante (para que `aTresLineas` no lo corte). */
+export const LINEAS_DEL_AVISO_DEL_VIGILANTE = 3;

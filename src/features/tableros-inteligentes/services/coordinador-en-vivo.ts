@@ -115,6 +115,30 @@ export const claveDelLatido = (workspaceId: string, claveId: string) => `${PREFI
 /* ───────────────────────────────────────────────────────────── los máximos del día ── */
 
 /** No empieza por `trabajador:latido:`: ultimoLatido no lo confunde con un latido. */
+/** La señal «recupérate» del vigilante de la fila (9-dic-2026): se entrega al Coordinador en la respuesta de su latido y se borra. */
+export const claveDeLaSenalRecuperate = (workspaceId: string) => `tablero:vigilante-recuperate:${workspaceId}`;
+
+/** El vigilante deja la señal «recupérate» con su hora (si ya había una, se queda la primera). */
+export async function dejarSenalRecuperate(workspaceId: string, ahora: Date): Promise<void> {
+  const key = claveDeLaSenalRecuperate(workspaceId);
+  const value = JSON.stringify({ cuando: ahora.toISOString() });
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: {} });
+}
+
+/** Entrega la señal «recupérate» una sola vez: true si había y la borra; false si no había o no se pudo leer (el latido sigue). */
+export async function tomarSenalRecuperate(workspaceId: string): Promise<boolean> {
+  try {
+    const key = claveDeLaSenalRecuperate(workspaceId);
+    const hay = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
+    if (!hay) return false;
+    await prisma.appSetting.deleteMany({ where: { key } });
+    return true;
+  } catch (error) {
+    console.warn("[coordinador-en-vivo] no se pudo entregar la señal recupérate", error instanceof Error ? error.message : String(error));
+    return false;
+  }
+}
+
 export const claveDeCuposDelDia = (workspaceId: string) => `trabajador:cupos-del-dia:${workspaceId}`;
 
 export type CuposDelDia = { dia: string; corriendoMax: number; enFilaMax: number; cupos: number | null };
@@ -311,7 +335,9 @@ export async function guardarLatido(contexto: ContextoTrabajador, cuerpo: unknow
   // El interruptor y el umbral de la pausa por uso viajan en la respuesta: así el Coordinador los recibe cada 15 s. Si no se
   // pueden leer, se omiten (el Coordinador sigue con lo suyo).
   const pausaUso = await leerPausaPorUso(contexto.workspaceId).catch(() => null);
-  return { recibidoEn: latido.recibidoEn, ...(pausaUso ? { pausaUso } : {}) };
+  // La señal «recupérate» del vigilante (9-dic-2026): se entrega una vez y se borra. Si el Coordinador la ignora, no pasa nada.
+  const recuperate = await tomarSenalRecuperate(contexto.workspaceId);
+  return { recibidoEn: latido.recibidoEn, ...(pausaUso ? { pausaUso } : {}), ...(recuperate ? { recuperate: true } : {}) };
 }
 
 /** El latido más reciente del negocio (de cualquiera de sus claves), o null. */
@@ -688,7 +714,7 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     // El número, el estado y desde cuándo está en la fila viajan con cada item (el aviso de 1 hora los usa).
     const tarjeta = { ...enLaFila, numero: enLaFila.numero ?? null, enFilaDesde: desdeCuando.get(enLaFila.id) ?? null };
     // Espera tu respuesta (8-dic-2026): /candidatas y /tomar la saltan; va aparte, con la pregunta completa.
-    const previa = preguntaPreviaQueEspera({ estado: enLaFila.estado, resultado: enLaFila.resultado });
+    const previa = preguntaPreviaQueEspera({ estado: enLaFila.estado, resultado: enLaFila.resultado }, ahora);
     if (previa) {
       esperanTuRespuesta.push({
         ...item({ ...tarjeta, enFilaDesde: previa.cuando ?? tarjeta.enFilaDesde }, motivoDeEsperaRespuesta(previa)),
