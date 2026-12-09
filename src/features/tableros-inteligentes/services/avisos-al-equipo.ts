@@ -62,6 +62,9 @@ const claveBase = (workspaceId: string) => `tablero:avisos-equipo:base:${workspa
 export const TIPOS_DE_AVISO_AL_EQUIPO = ["asignada", "urgente", "necesita", "recordatorio"] as const;
 export type TipoDeAvisoAlEquipo = (typeof TIPOS_DE_AVISO_AL_EQUIPO)[number];
 
+/** Las filas de AvisoTarjetaEquipo que NO son avisos al equipo: "terminada" (al dueño) y las de aviso-al-que-pidio.ts. */
+const MOTIVOS_AJENOS = ["terminada", "listo", "problema", "recordatorio24", "recordatorio72", "confirmada"];
+
 const MS_HORA = 3_600_000;
 const HORAS_SIN_MOVERSE = 24;
 const MAXIMO_INTENTOS = 3;
@@ -214,7 +217,7 @@ export async function ponerAvisosAlEquipo(workspaceId: string, activo: boolean) 
   if (activo) {
     await prisma.appSetting.deleteMany({ where: { key: claveBase(workspaceId) } });
     await prisma.avisoTarjetaEquipo.updateMany({
-      where: { workspaceId, estado: "PENDIENTE", motivo: { not: "terminada" } },
+      where: { workspaceId, estado: "PENDIENTE", motivo: { notIn: MOTIVOS_AJENOS } },
       data: { estado: "YA_VISTO", detalle: "quedó pendiente con los avisos apagados" },
     });
   }
@@ -578,8 +581,8 @@ export async function marcarUrgente(contexto: ContextoUrgente, tarjetaId: unknow
 export async function resumenDeAvisosAlEquipo(workspaceId: string) {
   const [activo, ultimo, fallidos] = await Promise.all([
     avisosAlEquipoPrendidos(workspaceId),
-    prisma.avisoTarjetaEquipo.findFirst({ where: { workspaceId, motivo: { not: "terminada" }, estado: "ENVIADO" }, orderBy: { enviadoEn: "desc" }, select: { motivo: true, enviadoEn: true } }),
-    prisma.avisoTarjetaEquipo.findFirst({ where: { workspaceId, motivo: { not: "terminada" }, estado: "FALLIDO" }, orderBy: { creadoEn: "desc" }, select: { motivo: true, detalle: true } }),
+    prisma.avisoTarjetaEquipo.findFirst({ where: { workspaceId, motivo: { notIn: MOTIVOS_AJENOS }, estado: "ENVIADO" }, orderBy: { enviadoEn: "desc" }, select: { motivo: true, enviadoEn: true } }),
+    prisma.avisoTarjetaEquipo.findFirst({ where: { workspaceId, motivo: { notIn: MOTIVOS_AJENOS }, estado: "FALLIDO" }, orderBy: { creadoEn: "desc" }, select: { motivo: true, detalle: true } }),
   ]);
   return { activo, ultimo, ultimoFallido: fallidos };
 }

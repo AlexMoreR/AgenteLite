@@ -137,6 +137,7 @@
     "test:tablero-aviso-de-parada": "node scripts/check-tablero-aviso-de-parada.mjs",
     "test:tablero-aviso-de-bloqueo": "node scripts/check-tablero-aviso-de-bloqueo.mjs",
     "test:tablero-caja-responder": "node scripts/check-tablero-caja-responder.mjs",
+    "test:tablero-aviso-al-que-pidio": "npx tsx --test src/features/tableros-inteligentes/services/aviso-al-que-pidio.test.ts",
     "test:tablero-avisos-al-equipo": "node scripts/check-tablero-avisos-al-equipo.mjs",
     "test:tablero-avisos-de-terminadas": "node scripts/check-tablero-avisos-de-terminadas.mjs",
     "test:tablero-archivadas": "node scripts/check-tablero-archivadas.mjs",

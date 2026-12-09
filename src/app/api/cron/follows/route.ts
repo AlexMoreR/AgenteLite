@@ -29,6 +29,7 @@ import { revisarAlertaDeConexion } from "@/features/cerebro/services/alerta-de-c
 import { revisarAvisosAlDueno } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
 import { anotarVersionQueCorre, enviarResumenDiarioAlDueno } from "@/features/tableros-inteligentes/services/resumen-diario";
 import { revisarAvisosDeTerminadas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
+import { revisarAvisoAlQuePidio } from "@/features/tableros-inteligentes/services/aviso-al-que-pidio";
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { archivarLasHechas, archivarLasTerminadas } from "@/features/tableros-inteligentes/services/archivadas";
 import { moverTareasAFeatures } from "@/features/tableros-inteligentes/services/tareas-a-features";
@@ -373,6 +374,13 @@ async function handleCron(request: Request) {
       await conCandado("tablero-avisos-al-equipo", revisarAvisosAlEquipo);
     } catch (error) {
       console.error("[cron/follows] avisos al equipo del tablero error", error);
+    }
+    try {
+      // Aviso de listo o de problema a quien pidió el arreglo, por la línea Admin (con sus recordatorios de 24 h y 72 h).
+      // Apagado hasta prender su interruptor; al prenderlo no sale una ola de mensajes.
+      await conCandado("tablero-aviso-al-que-pidio", revisarAvisoAlQuePidio);
+    } catch (error) {
+      console.error("[cron/follows] aviso al que pidió del tablero error", error);
     }
     try {
       // Cada vuelta (8-nov-2026): las HECHO que no se archivaron al terminar (las de antes, las madres que se cierran
