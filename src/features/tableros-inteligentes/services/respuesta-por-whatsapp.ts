@@ -320,7 +320,7 @@ export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): P
       await sendEvolutionTextMessageWithReconnect({
         instanceName: mensaje.instancia,
         phoneNumber: guardado,
-        text: `Listo, lo anoté en la T-${tarjeta.numero} y ajusto lo que haga falta.`,
+        text: conFirma(`Listo, lo anoté en la T-${tarjeta.numero} y ajusto lo que haga falta.`),
       });
     } catch (error) {
       console.warn("[respuesta-por-whatsapp] la respuesta se guardó pero no salió la confirmación", {
