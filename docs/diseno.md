@@ -31,4 +31,8 @@ npx playwright screenshot --viewport-size=1280,800 --full-page <url> docs/captur
 - Si la pantalla pide sesión o base de datos, se arma una página temporal fuera de `/cliente` con datos inventados y el
   mismo componente real; se borra antes del commit.
 - El commit «resultado:» lleva por pantalla `CAPTURA: celular <ruta>` y `CAPTURA: computador <ruta>`.
-- Si no se puede tomar la foto, la tarea se frena (`revision=FALLO`): no se sube con un aviso.
+- Solo frenan la tarjeta **seguridad** y **código** (algo que no funciona, una prueba o build que falla, un riesgo de
+  seguridad). La falta de capturas, una falla de Playwright y el «pide cambios» de experiencia o diseño **no** la frenan:
+  si no se puede tomar la foto, los revisores miran el código en 375 px y en computador y lo anotan. Lo pequeño se corrige
+  en el mismo intento (2 vueltas) y lo grande queda como `DISEÑO PENDIENTE: <pantalla> — <pedido>` en el commit
+  «resultado:»; de ahí sale sola una tarjeta «Mejorar diseño de [pantalla]» en Desarrollos.

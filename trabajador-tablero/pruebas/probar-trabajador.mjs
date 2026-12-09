@@ -53,6 +53,7 @@ import {
   estadoParaElPanel,
   motivoDeRevisionQueNoPaso,
   progresoDelCommit,
+  disenoPendienteDelCommit,
   promptDeRevisor,
   revisarConCuatro,
   revisorPorClave,
@@ -2130,9 +2131,21 @@ await prueba("29-oct revisión: veredictos, pantallas, 'resultado:' con y sin re
   assert.match(texto, /NO lances experiencia ni diseno/);
   assert.match(texto, /Máximo 2 correcciones/);
   assert.match(texto, /resultado: build=OK tests=OK segundos=<N> modelo=<tu id de modelo> revision=OK/);
-  assert.match(texto, /revision=FALLO revisor=<seguridad\|experiencia\|diseno\|codigo> motivo=/);
+  assert.match(texto, /revision=FALLO revisor=<seguridad\|codigo> motivo=/);
   assert.match(texto, /Los ÚNICOS subagentes permitidos son los 4 de la REVISIÓN/);
-  assert.ok(textoParaLaNube().length < 4200, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  assert.ok(textoParaLaNube().length < 4500, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  // T-1199: FALLO es solo para seguridad o código; lo de diseño va en el cuerpo; sin "faltan capturas" ni FALLO por foto.
+  const bloque = textoParaLaNube();
+  assert.match(bloque, /revision=FALLO solo vale con revisor=seguridad o revisor=codigo/);
+  assert.match(bloque, /DISEÑO PENDIENTE: <pantalla> — <pedido>/);
+  assert.ok(!/faltan capturas/i.test(bloque) && !/Si no puedes tomar la foto, revision=FALLO/.test(bloque), "la nube no frena por falta de fotos");
+  const delRevisor = promptDeRevisor(REVISORES[2], { tarjeta: { titulo: "t", plan: "p" }, repo: { clave: "r" }, rama: "x", diff: "d" });
+  assert.ok(!/faltan capturas/i.test(delRevisor) && !/revision=FALLO/.test(delRevisor), "el revisor no pide CAMBIOS por capturas");
+  assert.match(delRevisor, /celular \(375 px\) y en computador/);
+  assert.deepEqual(REVISORES.map((r) => [r.clave, r.bloqueante]), [["seguridad", true], ["experiencia", false], ["diseno", false], ["codigo", true]]);
+  const leidas = disenoPendienteDelCommit("seguridad: APROBADO\nDISEÑO PENDIENTE: Chats — reordenar la tabla\nDISEÑO PENDIENTE: Ajustes - botón chico\nCAPTURA: celular docs/capturas/a/chats-celular.png\nCAPTURA: computador docs/capturas/a/chats-computador.png");
+  assert.deepEqual(leidas.map((p) => [p.pantalla, p.pedido, p.capturas.length]), [["Chats", "reordenar la tabla", 2], ["Ajustes", "botón chico", 0]]);
+  assert.deepEqual(disenoPendienteDelCommit("sin nada"), []);
   // Capturas obligatorias con pantallas (celular y computador) y las líneas CAPTURA: del commit.
   assert.match(textoParaLaNube(), /npx playwright screenshot/);
   assert.match(textoParaLaNube(), /CAPTURA:/);
@@ -2193,7 +2206,7 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
   });
   assert.equal(caido.paso, true);
   assert.equal(caido.informes.codigo.estado, "sin respuesta");
-  // Con pantallas, experiencia o diseño que no responden quedan en CAMBIOS (no aprueban); sin pantallas siguen "no aplica".
+  // T-1199: con pantallas, experiencia que no responde queda "sin respuesta" (ya no cuenta como CAMBIOS) y la revisión pasa.
   const sinRespuestaConPantallas = await revisarConCuatro({
     archivos: ["src/app/cliente/x/page.tsx"],
     revisar: async (revisor) => {
@@ -2203,9 +2216,31 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
     corregir: async () => {},
     vueltas: 0,
   });
-  assert.equal(sinRespuestaConPantallas.paso, false);
-  assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "CAMBIOS");
-  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, ["no respondió: vuelve a revisar en celular (375 px) y computador con las capturas"]);
+  assert.equal(sinRespuestaConPantallas.paso, true);
+  assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "sin respuesta");
+  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, []);
+  assert.deepEqual(sinRespuestaConPantallas.disenoPendiente, []);
+  // T-1199: diseño en CAMBIOS tras las 2 vueltas -> paso: true con disenoPendiente (no frena); las 2 vueltas se corren igual.
+  const correccionesDeDiseno = [];
+  const disenoSigue = await revisarConCuatro({
+    archivos: ["src/app/cliente/x/page.tsx"],
+    revisar: async (revisor) => (revisor.clave === "diseno" ? "CAMBIOS\n- src/x.tsx: reordenar la tabla" : "APROBADO"),
+    corregir: async (pendientes, vuelta) => correccionesDeDiseno.push(`${vuelta}:${pendientes.map((p) => p.revisor.clave).join(",")}`),
+  });
+  assert.equal(disenoSigue.paso, true);
+  assert.deepEqual(correccionesDeDiseno, ["1:diseno", "2:diseno"], "las 2 vueltas de corrección siguen igual");
+  assert.deepEqual(disenoSigue.pendientes, []);
+  assert.deepEqual(disenoSigue.disenoPendiente, [{ revisor: "diseno", cambios: ["src/x.tsx: reordenar la tabla"] }]);
+  // Código o seguridad en CAMBIOS siguen frenando aunque diseño también pida.
+  for (const frena of ["codigo", "seguridad"]) {
+    const frenada = await revisarConCuatro({
+      archivos: ["src/app/cliente/x/page.tsx"],
+      revisar: async (revisor) => (revisor.clave === frena || revisor.clave === "diseno" ? "CAMBIOS\n- src/x.tsx: arreglar" : "APROBADO"),
+      corregir: async () => {},
+    });
+    assert.equal(frenada.paso, false, frena);
+    assert.deepEqual(frenada.pendientes.map((p) => p.revisor.clave), [frena], "solo el bloqueante queda como pendiente que frena");
+  }
   const sinPantallasCaido = await revisarConCuatro({
     archivos: ["src/x.ts"],
     revisar: async (revisor) => {
@@ -5841,6 +5876,39 @@ process.exit(real.status ?? 1);
     assert.match(lanzada.prompt, /^- seguridad \(model "sonnet"\)/m);
     assert.match(lanzada.prompt, /^- codigo \(model "sonnet"\)/m);
     assert.match(lanzada.prompt, /git commit --allow-empty -m "revision: R<N> seguridad=/);
+    sinRestos();
+  });
+
+  await prueba("T-1199 nube: revision=FALLO revisor=diseno NO va a ERROR (queda como diseño pendiente); con revisor=seguridad sigue en ERROR revision_no_paso; revision=OK con 'DISEÑO PENDIENTE:' lo trae", async () => {
+    despejar();
+    const diseno = nueva("Diseño viejo en FALLO [nube-rev-diseno]", "PLAN_APROBADO", { plan: planDe("revdiseno", 9) });
+    const pendiente = nueva("Diseño pendiente en el cuerpo [nube-rev-pendiente]", "PLAN_APROBADO", { plan: planDe("revpendiente", 9) });
+    const planificador = planificar(nubeConfig());
+    await planificador.llenar();
+    await planificador.esperarTodas();
+    planificador.parar();
+    const d = tarjetas.get(diseno);
+    assert.notEqual(d.estado, "ERROR", d.resultado?.error?.motivo);
+    assert.equal(d.resultado.paso, true);
+    const enviadoD = llamadas.findLast((l) => l.accion === "resultado" && l.id === diseno).cuerpo;
+    assert.deepEqual(enviadoD.disenoPendiente.map((p) => [p.revisor, p.pedido]), [["diseno", "falta la captura en celular"]]);
+    assert.match(d.resultado.resumen, /APROBADA con diseño pendiente \(diseno: falta la captura en celular\)/);
+    const p = tarjetas.get(pendiente);
+    assert.notEqual(p.estado, "ERROR", p.resultado?.error?.motivo);
+    const enviadoP = llamadas.findLast((l) => l.accion === "resultado" && l.id === pendiente).cuerpo;
+    assert.deepEqual(enviadoP.disenoPendiente.map((x) => [x.pantalla, x.pedido, x.capturas]), [["Chats", "reordenar la tabla en celular", ["docs/capturas/abc/chats-celular.png"]]]);
+    // Con revisor=seguridad sigue como siempre (maxParalelo 2: va en otra vuelta del planificador).
+    despejar();
+    const seguridad = nueva("Seguridad frena [nube-rev-seguridad]", "PLAN_APROBADO", { plan: planDe("revseg", 9) });
+    const segundo = planificar(nubeConfig());
+    await segundo.llenar();
+    await segundo.esperarTodas();
+    segundo.parar();
+    const s = tarjetas.get(seguridad);
+    assert.equal(s.estado, "ERROR");
+    assert.match(s.resultado.error.motivo, /^La revisión no pasó tras 2 vueltas de corrección: seguridad pidió: validar quién llama/);
+    assert.equal(s.reparaciones ?? 0, 0, "no se repara sola");
+    assert.ok(!llamadas.some((l) => l.accion === "resultado" && l.id === seguridad), "con seguridad no se manda un resultado: va a ERROR");
     sinRestos();
   });
 

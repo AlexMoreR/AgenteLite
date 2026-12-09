@@ -68,6 +68,7 @@ import { dependenciasDeLaRespuesta, esSoloLoDeMain, firmasDeFalla, yaEstaHechoDe
 import { evidenciaDeCriterios, instruccionDeEvidencia } from "./criterios.mjs";
 import {
   dosLineasDeLaSesion,
+  disenoPendienteDelCommit,
   dosLineasDelCoordinador,
   motivoDeRevisionQueNoPaso,
   promptDeCorregir,
@@ -1254,6 +1255,8 @@ const vueltasDeRevision = (config) => config?.revision?.vueltas ?? 2;
 export function revisionDeLaNube(resultado, { conRevision = true } = {}) {
   if (!conRevision) return "";
   if (resultado?.revision === "OK") return "Revisión (4 revisores, en la nube): APROBADA.";
+  // Experiencia y diseño NO frenan (T-1199): un FALLO suyo (sesión vieja) cuenta como diseño pendiente.
+  if (resultado?.revision === "FALLO" && revisorPorClave(resultado.revisor)?.bloqueante === false) return `Revisión (4 revisores, en la nube): APROBADA con diseño pendiente (${resultado.revisor}: ${resultado.motivoRevision ?? "?"}).`;
   if (resultado?.revision === "FALLO") return `Revisión (4 revisores, en la nube): NO PASÓ (${resultado.revisor ?? "?"}: ${resultado.motivoRevision ?? "?"}).`;
   return "Revisión (4 revisores): la sesión de la nube no dejó revision= en su commit (sesión vieja o se le pasó): no consta.";
 }
@@ -1262,7 +1265,8 @@ export function revisionDeLaNube(resultado, { conRevision = true } = {}) {
  * La revisión de los 4 en aizen1 (29-oct-2026, revisores.mjs): sobre lo que dejó el que construyó (sin commit), antes de
  * la verificación completa del Coordinador (así tsc, build, pruebas y lint cubren también las correcciones). Cada revisor
  * es `claude -p --model <modelos.revisar> --permission-mode plan` (solo lee; Codex en solo lectura si Claude está en pausa)
- * y el que corrige es el MISMO motor y modelo que construyó. -> { texto } o ErrorDeEtapa "revision_no_paso".
+ * y el que corrige es el MISMO motor y modelo que construyó. -> { texto, disenoPendiente } o ErrorDeEtapa "revision_no_paso"
+ * (solo si frenan seguridad o código; lo de experiencia y diseño que sobra va en `disenoPendiente`, sin frenar).
  */
 async function revisarEnAizen1(contexto, { tarjeta, repo, rama, carpeta, baseSha, reloj, motor, modelo, evidencia = [] }) {
   const { config, registro } = contexto;
@@ -1445,10 +1449,18 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
         `La sesión de la nube dejó el resultado FALLO (build=${resultado.build} tests=${resultado.tests}). No se subió nada.\nÚltimas líneas del error que dejó en la rama ${rama}:\n${ultimasLineas(resultado.detalle, 30) || "(no dejó líneas)"}\nSesión de la nube: ${lanzado.link}`,
       );
     }
-    // La revisión de los 4 (29-oct-2026, revisores.mjs): con FALLO no se sube nada y va al dueño (revision_no_paso, sin
-    // reparar). Un commit sin `revision=` (sesión vieja, o la sesión no lo puso) sigue como antes: se anota en el resumen.
+    // La revisión de los 4 (29-oct-2026, revisores.mjs): con FALLO de seguridad o código no se sube nada y va al dueño
+    // (revision_no_paso, sin reparar). Experiencia y diseño NUNCA frenan (T-1199): su FALLO (sesiones viejas) y las líneas
+    // "DISEÑO PENDIENTE:" del cuerpo salen como `disenoPendiente`. Un commit sin `revision=` sigue como antes: se anota.
     const textoRevision = revisionDeLaNube(resultado, { conRevision });
-    if (resultado.revision === "FALLO" && conRevision) {
+    const disenoPendiente = disenoPendienteDelCommit(resultado.detalle);
+    const falloNoBloqueante = resultado.revision === "FALLO" && revisorPorClave(resultado.revisor)?.bloqueante === false;
+    if (falloNoBloqueante && conRevision) {
+      disenoPendiente.push({ revisor: revisorPorClave(resultado.revisor).clave, pantalla: "(sin pantalla)", pedido: resultado.motivoRevision || "(no dijo qué)", cambios: [resultado.motivoRevision || "(no dijo qué)"], capturas: [] });
+      registro.aviso(`la nube dejó revision=FALLO revisor=${resultado.revisor}: diseño y experiencia no frenan, queda como diseño pendiente`);
+    }
+    const conDisenoPendiente = disenoPendiente.length ? { disenoPendiente: disenoPendiente.slice(0, 20) } : {};
+    if (resultado.revision === "FALLO" && conRevision && !falloNoBloqueante) {
       const revisor = revisorPorClave(resultado.revisor) ?? { nombre: resultado.revisor || "un revisor" };
       const informes = ultimasLineas(resultado.detalle, 12);
       throw new ErrorDeEtapa(
@@ -1472,7 +1484,7 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
           );
         }
         registro.info(`la sesión de ${nombreDelProyecto(repo)} subió la tarjeta a main (${resultado.main.slice(0, 10)}): comprobado con git`);
-        return { link: lanzado.link, segundos: resultado.segundos, modelo: resultado.modelo ?? modelo, modeloDicho: Boolean(resultado.modelo), modeloPedido: !resultado.modelo && !lanzado.modeloForzado, subidaPorLaSesion: { commit: resultado.main } };
+        return { link: lanzado.link, segundos: resultado.segundos, modelo: resultado.modelo ?? modelo, modeloDicho: Boolean(resultado.modelo), modeloPedido: !resultado.modelo && !lanzado.modeloForzado, subidaPorLaSesion: { commit: resultado.main }, ...conDisenoPendiente };
       }
       registro.aviso(`la sesión dejó main=${resultado.main}, pero esta tarjeta no la sube ella (zona protegida o espera tu sí): sigue por el Coordinador`);
     }
@@ -1488,6 +1500,7 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
       modeloPedido: !resultado.modelo && !lanzado.modeloForzado,
       // El commit "resultado: build=OK tests=OK": lo que se empuje tiene que tener su mismo código (confiarEnResultado).
       commitVerificado: resultado.sha,
+      ...conDisenoPendiente,
       resumen: [
         resultado.modelo ? `Modelo que dijo la sesión: ${resultado.modelo}.` : lanzado.modeloForzado ? "" : "La nube no deja elegir modelo; se pidió en el prompt.",
         `Construido por Claude en la nube (${resultado.segundos === null ? "sin tiempo" : `${resultado.segundos} s`}): build=${resultado.build} tests=${resultado.tests}. Sesión: ${lanzado.link}`,
@@ -2079,6 +2092,7 @@ export async function construir(contexto, tarjeta) {
           pruebas: "",
           paso: false,
           subeSolo: false,
+          ...(nube.disenoPendiente?.length ? { disenoPendiente: nube.disenoPendiente.slice(0, 20) } : {}),
         };
       }
     }
@@ -2399,6 +2413,9 @@ export async function construir(contexto, tarjeta) {
       ...(esperaPor ? { esperaPor } : {}),
       base: baseSha,
       ...(erroresViejos.length ? { erroresViejos: [...new Set(erroresViejos)].slice(0, 60) } : {}),
+      // Lo que experiencia y diseño dejaron pendiente (T-1199): no frena. En aizen1 sale de revisarConCuatro; en la nube, del
+      // commit "resultado:". En esta parte nadie lo consume todavía (la parte 3 crea la tarjeta "Mejorar diseño de …").
+      ...((nube?.disenoPendiente ?? revisionDeLos4?.disenoPendiente)?.length ? { disenoPendiente: (nube?.disenoPendiente ?? revisionDeLos4.disenoPendiente).slice(0, 20) } : {}),
       // Para la última revisión de riesgo del CRM: los archivos que de verdad cambió y lo destructivo de la migración.
       archivos: archivos.slice(0, 300),
       migracionDestructiva: destructivo,
