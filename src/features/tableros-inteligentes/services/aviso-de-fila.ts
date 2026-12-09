@@ -189,10 +189,21 @@ export function cortarA15Palabras(texto: string): string {
   return `${palabras.slice(0, PALABRAS_DE_LA_PREGUNTA_CORTA).join(" ").replace(/[.,;:\s]+$/, "")}…`;
 }
 
-/** Primer paso: el saludo, 2 líneas. Sin nombre se usa «Alexander», como el aviso al dueño de hoy. */
+/** Nombres de la empresa o de la cuenta: nunca se usan como nombre de persona en el saludo. */
+const NOMBRES_DE_EMPRESA = ["magilus"];
+
+/** El nombre con que se saluda: Alexander es «Alex»; el nombre de la empresa cuenta como «sin nombre» (""). */
+export function nombreParaSaludarLaDuda(nombre: string | null | undefined): string {
+  const primero = primerNombreDelDueno(nombre);
+  const clave = primero.toLowerCase();
+  if (NOMBRES_DE_EMPRESA.includes(clave)) return "";
+  return clave === "alexander" ? "Alex" : primero;
+}
+
+/** Primer paso: el saludo, 2 líneas. Sin nombre (o solo el de la empresa) va «Hola, ¿me ayudas con una duda?». */
 export function textoDelSaludoDeLaDuda(nombre: string | null | undefined): string {
-  const primero = primerNombreDelDueno(nombre) || "Alexander";
-  return ["👩‍💻 *COORDINADOR*", `Hola ${primero}, ¿me ayudas con una duda?`].join("\n");
+  const primero = nombreParaSaludarLaDuda(nombre);
+  return ["👩‍💻 *COORDINADOR*", `Hola${primero ? ` ${primero}` : ""}, ¿me ayudas con una duda?`].join("\n");
 }
 
 /** Segundo paso (si la persona contesta): la pregunta corta y «Mientras tanto sigo con …». 2 líneas, sin encabezado, T-n, categoría ni link. */

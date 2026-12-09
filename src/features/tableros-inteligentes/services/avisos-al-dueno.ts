@@ -40,7 +40,6 @@ import {
   decidirAvisosDeLaFila,
   estadoTrasAvisar,
   LINEAS_DE_LA_DUDA,
-  primerNombreDelDueno,
   lineasDelAvisoDeLaFila,
   textoDelSaludoDeLaDuda,
   textoDelAvisoDeLaFila,
@@ -1237,16 +1236,6 @@ const ESTADOS_CON_DUDA = ["PLANEANDO", "APROBADO", "PLAN_APROBADO", "EN_CURSO", 
 /** ¿La tarjeta está en un estado donde una duda nueva se saluda (con repo y en curso de planear o construir)? */
 const elegibleParaDuda = (fila: { repo: string | null; estado: string }) => fila.repo !== null && (ESTADOS_CON_DUDA as readonly string[]).includes(fila.estado);
 
-/** El primer nombre del dueño de la cuenta (workspace.owner.name); sin nombre o si la lectura falla, "" (el saludo va sin nombre). */
-async function nombreDelDueno(workspaceId: string): Promise<string> {
-  try {
-    const cuenta = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { owner: { select: { name: true } } } });
-    return primerNombreDelDueno(cuenta?.owner?.name);
-  } catch {
-    return "";
-  }
-}
-
 /**
  * Anota un cambio en una duda sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto): solo escribe si
  * nadie cambió la tarjeta entre leerla y escribirla (`actualizadoEn`), con un reintento. Si la duda ya trae esa marca, no escribe.
@@ -1303,11 +1292,10 @@ export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Pr
   } catch {
     destinos = null; // sin la lista del Equipo, todas van al dueño
   }
-  const nombreDueno = await nombreDelDueno(workspaceId);
   const duenoClave = destinos?.numeroDeAlexander ?? "dueno";
   const aQuien = (duda: DudaQueSigue): { persona: string; numero: string | null; nombre: string } => {
     const destino = duda.para && destinos ? destinoDelAviso(duda.para, destinos) : null;
-    return destino ? { persona: destino.numero, numero: destino.numero, nombre: destino.nombre } : { persona: duenoClave, numero: null, nombre: nombreDueno };
+    return destino ? { persona: destino.numero, numero: destino.numero, nombre: destino.nombre } : { persona: duenoClave, numero: null, nombre: "Alex" } // la línea del dueño: nunca se lee el nombre de la cuenta;
   };
   const mandar = async (duda: DudaQueSigue): Promise<boolean> => {
     const { numero, nombre } = aQuien(duda);

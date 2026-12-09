@@ -13,9 +13,16 @@ const co = (dia: string, hora: string) => new Date(`${dia}T${hora}:00-05:00`);
 const duda = (extra: Record<string, unknown> = {}) => ({ pregunta: "¿A o B?", sigueCon: "A", cuando: "2026-12-09T10:00:00.000Z", respondida: false, ...extra });
 
 test("saludo exacto para Alexander, Ingrid y sin nombre", () => {
-  assert.equal(aviso.textoDelSaludoDeLaDuda("Alexander"), "👩‍💻 *COORDINADOR*\nHola Alexander, ¿me ayudas con una duda?");
+  assert.equal(aviso.textoDelSaludoDeLaDuda("Alexander"), "👩‍💻 *COORDINADOR*\nHola Alex, ¿me ayudas con una duda?");
+  assert.ok(aviso.textoDelSaludoDeLaDuda("Alexander Moreno").endsWith("Hola Alex, ¿me ayudas con una duda?"));
   assert.ok(aviso.textoDelSaludoDeLaDuda("Ingrid").endsWith("Hola Ingrid, ¿me ayudas con una duda?"));
-  assert.ok(aviso.textoDelSaludoDeLaDuda(null).endsWith("Hola Alexander, ¿me ayudas con una duda?"));
+  assert.ok(aviso.textoDelSaludoDeLaDuda(null).endsWith("Hola, ¿me ayudas con una duda?"));
+  // el nombre de la empresa nunca sale como nombre de persona
+  for (const empresa of ["Magilus", "magilus", "Magilus SAS"]) {
+    const texto = aviso.textoDelSaludoDeLaDuda(empresa);
+    assert.ok(!/magilus/i.test(texto));
+    assert.ok(texto.endsWith("Hola, ¿me ayudas con una duda?"));
+  }
   assert.equal(aviso.textoDelSaludoDeLaDuda("Ingrid").split("\n").length, 2);
 });
 
