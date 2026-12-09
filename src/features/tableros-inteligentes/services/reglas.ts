@@ -537,7 +537,7 @@ export function soloCambiaResponsable(campos: readonly string[]): boolean {
  * revisar...) y su plan, no se recalcula el riesgo y se puede aunque el Coordinador la tenga en las manos.
  * Lo demás (título, detalle, tipo, repo, riesgo, zona protegida, link) sigue la regla de editar de siempre.
  */
-export const CAMPOS_DE_MOVIMIENTO = ["padreId", "area", "orden", "fecha", "responsableId"] as const;
+export const CAMPOS_DE_MOVIMIENTO = ["padreId", "area", "orden", "fecha", "responsableId", "pedidaPor", "pedidaPorNombre"] as const;
 
 /** ¿El cambio (los campos que de verdad cambian) solo mueve la tarjeta? Sin cambios no es "mover". */
 export function soloMueve(campos: readonly string[]): boolean {

@@ -245,6 +245,9 @@ export type TarjetaVista = {
   /** A quién se le asignó (un miembro activo del negocio) y su nombre; null si no tiene responsable. */
   responsableId: string | null;
   responsableNombre: string | null;
+  /** Quién pidió el arreglo: el userId de una persona del Equipo, 'AGENTE' o 'ALEXANDER'; y su nombre. null si no se sabe. */
+  pedidaPor: string | null;
+  pedidaPorNombre: string | null;
   /** Marcada urgente (botón de la ficha, el MCP o un título que empieza por URGENTE): la columna Prioridad de la tabla. */
   urgente: boolean;
   /**
@@ -366,6 +369,8 @@ const SELECT_TARJETA = {
   trabajoVenceEn: true,
   responsableId: true,
   responsable: { select: { name: true, email: true } },
+  pedidaPor: true,
+  pedidaPorNombre: true,
   urgente: true,
   prioridad: true,
 } as const;
@@ -402,6 +407,8 @@ function aVista(fila: FilaTarjeta): TarjetaVista {
     trabajoVenceEn: fila.trabajoVenceEn ? fila.trabajoVenceEn.toISOString() : null,
     responsableId: fila.responsableId,
     responsableNombre: fila.responsable ? nombreDePersona(fila.responsable) : null,
+    pedidaPor: fila.pedidaPor,
+    pedidaPorNombre: fila.pedidaPorNombre,
     urgente: fila.urgente === true,
     prioridad: prioridadEfectiva(fila),
   };
@@ -1141,6 +1148,29 @@ async function responsableDeEntrada(
   return { userId: elegido.miembro.userId, nombre: elegido.miembro.nombre };
 }
 
+/** Los dos valores fijos de 'pedida por' que no son una persona del Equipo. */
+const PEDIDA_POR_FIJOS: Record<string, string> = { AGENTE: "Agente", ALEXANDER: "Alexander" };
+
+/**
+ * Quién pidió el arreglo de una tarjeta: undefined si no vino (no cambia), null si vino vacío (se quita) o
+ * { valor, nombre }. El valor solo puede ser el userId de una persona ACTIVA del Equipo de este negocio,
+ * 'AGENTE' o 'ALEXANDER' (cualquier otro se rechaza). El nombre se completa solo; el que venga se ignora.
+ */
+async function pedidaPorDeEntrada(
+  workspaceId: string,
+  pedido: unknown,
+): Promise<{ valor: string; nombre: string } | null | undefined> {
+  if (pedido === undefined) return undefined;
+  if (pedido === null || (typeof pedido === "string" && !pedido.trim())) return null;
+  if (typeof pedido !== "string") throw new Error("'Pedida por' tiene que ser el id de una persona del Equipo, AGENTE o ALEXANDER.");
+  const texto = pedido.trim();
+  const fijo = PEDIDA_POR_FIJOS[texto];
+  if (fijo) return { valor: texto, nombre: fijo };
+  const miembro = (await miembrosDelNegocio(workspaceId)).find((m) => m.userId === texto);
+  if (!miembro) throw new Error("'Pedida por' tiene que ser una persona activa del Equipo de este negocio, AGENTE o ALEXANDER.");
+  return { valor: miembro.userId, nombre: miembro.nombre };
+}
+
 /**
  * Crea un tablero. Es de quien lo crea, salvo que el dueño del negocio (o el ADMIN, o el MCP) elija
  * otro dueño entre los miembros activos. El nombre no se repite en el negocio (aunque el otro no se vea).
@@ -1497,6 +1527,8 @@ export async function crearTarjeta(
     riesgo?: unknown;
     motivoRiesgo?: unknown;
     responsable?: unknown;
+    pedidaPor?: unknown;
+    pedidaPorNombre?: unknown;
     prioridad?: unknown;
   },
 ) {
@@ -1535,6 +1567,7 @@ export async function crearTarjeta(
   if (problemaDeRiesgo) throw new Error(problemaDeRiesgo);
   const riesgoMotivo = riesgo ? (motivoDeRiesgoDeEntrada(datos.motivoRiesgo) ?? null) : null;
   const responsable = (await responsableDeEntrada(contexto.workspaceId, datos.responsable)) ?? null;
+  const pedidaPor = (await pedidaPorDeEntrada(contexto.workspaceId, datos.pedidaPor)) ?? null;
   const conectarCon = Array.isArray(datos.conectarCon)
     ? [...new Set(datos.conectarCon.filter((id): id is string => typeof id === "string" && id.trim() !== ""))]
     : [];
@@ -1599,6 +1632,8 @@ export async function crearTarjeta(
         riesgoMotivo,
         riesgoPor: riesgo ? riesgoPor : null,
         responsableId: responsable?.userId ?? null,
+        pedidaPor: pedidaPor?.valor ?? null,
+        pedidaPorNombre: pedidaPor?.nombre ?? null,
         prioridad,
         creadoPor: contexto.userId,
       },
@@ -1622,6 +1657,8 @@ export async function crearTarjeta(
       riesgoPor: tarjeta.riesgoPor,
       // Sin responsable no se anota nada: el historial de antes de este campo queda igual.
       ...(responsable ? { responsableId: responsable.userId, responsableNombre: responsable.nombre } : {}),
+      // Quién la pidió, solo si se sabe: el historial de antes de este campo queda igual.
+      ...(pedidaPor ? { pedidaPor: pedidaPor.valor, pedidaPorNombre: pedidaPor.nombre } : {}),
       // La prioridad, solo si no es la de siempre (MEDIA): igual que el responsable.
       ...(tarjeta.prioridad !== PRIORIDAD_POR_DEFECTO ? { prioridad: tarjeta.prioridad } : {}),
       // Solo si la regla la puso en Features: el historial de las demás queda igual.
@@ -1718,7 +1755,7 @@ function revisarRepoParaTipo(tipo: { nombre: string; requiereAprobacion: boolean
 const CAMBIO_EN_EL_MEDIO = "La tarjeta cambió mientras tanto (quizás el dueño la aprobó). Vuelve a leerla e intenta de nuevo.";
 
 /** Lo que se pide en editarTarjeta que solo mueve la tarjeta (soloMueve en reglas.ts, con el nombre de la entrada). */
-const CAMPOS_PEDIDOS_DE_MOVIMIENTO = new Set(["padreId", "area", "orden", "fecha", "responsable", "prioridad"]);
+const CAMPOS_PEDIDOS_DE_MOVIMIENTO = new Set(["padreId", "area", "orden", "fecha", "responsable", "prioridad", "pedidaPor", "pedidaPorNombre"]);
 
 /**
  * Cambiar la prioridad (21-nov-2026) también cuenta como mover: no cambia lo que hay que hacer, así que la tarjeta conserva su
@@ -1742,6 +1779,8 @@ type CamposEditables = {
   riesgoMotivo?: string | null;
   riesgoPor?: string | null;
   responsableId?: string | null;
+  pedidaPor?: string | null;
+  pedidaPorNombre?: string | null;
   prioridad?: Prioridad;
   urgente?: boolean;
 };
@@ -1764,6 +1803,8 @@ export async function editarTarjeta(
     riesgo?: unknown;
     motivoRiesgo?: unknown;
     responsable?: unknown;
+    pedidaPor?: unknown;
+    pedidaPorNombre?: unknown;
     prioridad?: unknown;
   },
 ) {
@@ -1779,6 +1820,12 @@ export async function editarTarjeta(
   const responsable = await responsableDeEntrada(contexto.workspaceId, cambios.responsable);
   if (responsable !== undefined && (responsable?.userId ?? null) !== actual.responsableId) {
     nuevo.responsableId = responsable?.userId ?? null;
+  }
+  // 'Pedida por': el nombre se completa solo según el valor (el que venga en pedidaPorNombre se ignora).
+  const pedidaPor = await pedidaPorDeEntrada(contexto.workspaceId, cambios.pedidaPor);
+  if (pedidaPor !== undefined && (pedidaPor?.valor ?? null) !== actual.pedidaPor) {
+    nuevo.pedidaPor = pedidaPor?.valor ?? null;
+    nuevo.pedidaPorNombre = pedidaPor?.nombre ?? null;
   }
   // La prioridad (21-nov-2026). Pedir otra que no sea URGENTE le quita la marca urgente del campo (queda en el historial); si
   // sigue urgente por el título o el detalle, se avisa en avisoDePrioridad (más abajo, con el texto como quedaría).
