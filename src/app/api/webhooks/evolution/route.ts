@@ -59,6 +59,7 @@ import { aplicarReglaDeAnuncio } from "@/lib/reparto-por-anuncio";
 import { etapaAlAsignar } from "@/lib/etapa-automatica-crm";
 import { prisma } from "@/lib/prisma";
 import { avisarAsesorPorWhatsApp, esNumeroDelEquipo } from "@/features/agente-v3/servicios/avisos";
+import { atenderRespuestaAlAviso } from "@/features/tableros-inteligentes/services/respuesta-al-aviso";
 import { responderConElRedactor } from "@/features/agente-v3/servicios/redactor";
 import {
   buscarFlujoDeLaLinea,
@@ -2805,6 +2806,27 @@ export async function POST(request: NextRequest) {
     porque el que los entendia era el V2. Abajo se transcribe el audio y se describe la foto.
   */
   const llegoAudioFotoOVideo = messageType === "AUDIO" || messageType === "IMAGE" || messageType === "VIDEO";
+  /*
+    Respuesta "funciona" / "no funciona" al aviso de un arreglo listo (Tablero IA). Llega por la linea Admin, que no tiene V3,
+    por eso este desvio NO depende de `canalTieneV3`. Solo actua si es la linea Admin, una persona del Equipo (o Alexander)
+    con un aviso pendiente y el interruptor prendido; en cualquier otro caso devuelve atendida: false y todo sigue igual.
+  */
+  if (!fromMe && messageText) {
+    try {
+      const respuestaAlAviso = await atenderRespuestaAlAviso({
+        workspaceId: channel.workspaceId,
+        channelId: channel.id,
+        telefono: phoneNumber,
+        texto: messageText,
+      });
+      if (respuestaAlAviso.atendida) {
+        return NextResponse.json({ ok: true, message: "Respuesta al aviso de un arreglo atendida" });
+      }
+    } catch (error) {
+      console.error("[EVOLUTION] respuesta_al_aviso_fallo", { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   /*
     Una persona del EQUIPO no es una clienta.
 
