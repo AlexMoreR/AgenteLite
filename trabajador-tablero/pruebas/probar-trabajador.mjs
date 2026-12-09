@@ -4379,6 +4379,50 @@ process.exit(real.status ?? 1);
     sinRestos();
   });
 
+  await prueba("10-dic: el log del arranque se lee con `docker logs --since <hora ISO de la subida>` (reemplaza la ventana fija) y sin líneas dice el comando y qué devolvió", async () => {
+    const id = nueva("Abonos con since", "SUBIENDO", { plan: "El plan" });
+    const { rama, commit, base } = ramaEnElRemoto("log-since", "log-since.txt", "uno\n");
+    Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
+    const sshAntes = leerLog(LOGS.ssh).length;
+    const antes = Date.now();
+    const conSince = crearConfig({}, { logsArranque: "docker logs --since 10m --tail 400 logs-falso-arranque" });
+    process.env.SSH_FALSO_LOGS_ARRANQUE = "1";
+    let resultado;
+    try {
+      resultado = await vueltaQueNoArranca(conSince, { base, commit });
+    } finally {
+      delete process.env.SSH_FALSO_LOGS_ARRANQUE;
+    }
+    assert.equal(resultado.ok, false);
+    const leidas = leerLog(LOGS.ssh).slice(sshAntes).map((l) => l.remoto).filter((c) => /logs-falso-arranque$/.test(c));
+    assert.ok(leidas.length >= 2, `leyó el arranque antes y después de deshacer: ${leidas.join(" | ")}`);
+    for (const comando of leidas) {
+      const calce = comando.match(/^docker logs --since (\d{4}-\d\d-\d\dT[\d:.]+Z) --tail 400 logs-falso-arranque$/);
+      assert.ok(calce, `con --since ISO y sin la ventana de 10m: ${comando}`);
+      assert.ok(Date.parse(calce[1]) >= antes - 1000, "la hora es la de la subida");
+    }
+    assert.match(tarjetas.get(id).resultado.error.motivo, /actualización de la base de datos al arrancar/);
+    sinRestos();
+  });
+
+  await prueba("10-dic: si el comando de logs no deja ninguna línea, el error escribe «Comando: … / Devolvió: …»", async () => {
+    const id = nueva("Abonos sin log", "SUBIENDO", { plan: "El plan" });
+    const { rama, commit, base } = ramaEnElRemoto("log-sin-lineas", "log-sin-lineas.txt", "uno\n");
+    Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
+    process.env.SSH_FALSO_ARRANQUE_FALLA = "1";
+    let resultado;
+    try {
+      resultado = await vueltaQueNoArranca(crearConfig({}, { logsArranque: "docker logs --since 3m --tail 400 logs-falso-arranque" }), { base, commit });
+    } finally {
+      delete process.env.SSH_FALSO_ARRANQUE_FALLA;
+    }
+    assert.equal(resultado.ok, false);
+    const error = llamadas.findLast((l) => l.accion === "error" && l.id === id).cuerpo;
+    assert.match(String(error.error ?? error.motivo ?? JSON.stringify(error)), /Comando: docker logs --since \d{4}-[^\n]* \/ Devolvió: salió con código 1, stderr: [^\n]*No such container/);
+    assert.ok(!/No quedó causa/.test(JSON.stringify(error)));
+    sinRestos();
+  });
+
   await prueba("29-nov parte 2 (b): la lectura del arranque falla: la causa dice cuál falló y por qué, y se deshace igual", async () => {
     const { deshecha, error } = await subidaSinArrancar("parte2-sin-arranque", { SSH_FALSO_ARRANQUE_FALLA: "1" });
     assert.match(deshecha.message, /No se pudo leer el arranque del contenedor \(logs-falso\): [^\n]*No such container/);

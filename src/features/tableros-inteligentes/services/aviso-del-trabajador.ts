@@ -77,7 +77,8 @@ export async function enviarAvisoDelTrabajador(contexto: ContextoTrabajador, cue
   // Sin tipo permitido ("limite", "necesita", "cupos" o "arranque") se descarta sin error: el Coordinador viejo sigue andando sin molestar al dueño.
   if (!TIPOS_DEL_COORDINADOR.includes(datos?.tipo as never)) return { descartado: true as const };
   // De 9 p. m. a 7 a. m. no se manda nada: el Coordinador lo reintenta y sale a las 7 a. m. si sigue siendo cierto.
-  if (enSilencio(ahora)) return { silenciado: true as const };
+  // "arranque" (10-dic-2026) no se pierde de noche: igual pasa por registrarAvisoDelCoordinador, que deja la alerta en la página y no manda el WhatsApp.
+  if (enSilencio(ahora) && datos?.tipo !== "arranque") return { silenciado: true as const };
   if (!puedeAvisarAhora(contexto.workspaceId, ahora.getTime())) {
     throw new ErrorDelTrabajador("Ya salió un aviso en el último minuto: se manda como mucho uno por minuto.", 429);
   }

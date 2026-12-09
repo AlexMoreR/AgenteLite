@@ -11,6 +11,8 @@ if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${J
 // 10-dic-2026 (prueba de arranque antes de subir): el servidor de la prueba. El escenario sale de SSH_FALSO_ARRANQUE:
 // `arranca` (por defecto: /api/version responde 200 con el commit) o `muere` (el contenedor cae con «Error: Missing env X») o `log-vacio` (cae y el log sale vacío).
 // Cada comando ya queda anotado arriba en SSH_FALSO_LOG, así las pruebas comprueban qué se corrió (build, run, rm…).
+// 10-dic-2026: el log del arranque se lee con `docker logs --since <ISO> --tail 400 <comando>`: el escenario sale del resto.
+const logsRemoto = remoto.replace(/^docker logs --since \S+ --tail 400 /, "");
 const escenario = process.env.SSH_FALSO_ARRANQUE === "muere" ? "muere" : process.env.SSH_FALSO_ARRANQUE === "log-vacio" ? "log-vacio" : "arranca";
 const corrida = remoto.includes("prueba-arranque-") || remoto.startsWith("docker network") || remoto.startsWith("docker inspect") || remoto.startsWith("nice");
 if (corrida && remoto.startsWith("docker network create")) {
@@ -45,20 +47,20 @@ if (corrida && remoto.startsWith("docker network create")) {
 } else if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_LOG) {
   // 29-nov-2026: el log de actualizar.sh que imprime el servidor (el texto de la variable).
   console.log(process.env.SSH_FALSO_ACTUALIZAR_LOG);
-} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_ARRANQUE_FALLA === "1") {
+} else if (logsRemoto.startsWith("logs-falso") && process.env.SSH_FALSO_ARRANQUE_FALLA === "1") {
   // 29-nov-2026: no se puede leer el arranque del contenedor (el comando de logs falla desde la 1.ª lectura).
   console.error("Error response from daemon: No such container: crm-app");
   process.exit(1);
-} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "typeerror") {
+} else if (logsRemoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "typeerror") {
   // 24-nov-2026 (parte 3): un error del programa al arrancar la versión nueva.
   console.log("2026-11-24T10:00:00Z TypeError: Cannot read properties of undefined (reading 'compra')\n2026-11-24T10:00:01Z    at editarCompra (src/compras.ts:12:3)");
-} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "503") {
+} else if (logsRemoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "503") {
   // 24-nov-2026 (parte 3): una falla pasajera (el servidor ocupado), sin error del programa.
   console.log("2026-11-24T10:00:00Z GET /api/version HTTP 503 Service Unavailable\n2026-11-24T10:00:05Z upstream ocupado, se reintenta");
-} else if (remoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "1") {
+} else if (logsRemoto.startsWith("logs-falso") && process.env.SSH_FALSO_LOGS_ARRANQUE === "1") {
   // 23-nov-2026: los logs de un arranque que falló por la migración (P3009) y el entrypoint que sale con error.
   console.log("2026-11-23T10:00:00Z Error: P3009 migrate found failed migrations in the target database\n2026-11-23T10:00:01Z docker/entrypoint.sh: npx prisma migrate deploy exited with code 1");
-} else if (remoto.startsWith("logs-falso")) {
+} else if (logsRemoto.startsWith("logs-falso")) {
   // La vigilancia de 30 min: la 1ª lectura (antes de subir) trae un error viejo conocido; las siguientes, lo mismo y,
   // con SSH_FALSO_ERRORES=1, tres errores NUEVOS. SSH_FALSO_LOGS_FALLA=1: no se puede leer.
   const archivoConteo = `${process.env.SSH_FALSO_LOG ?? "ssh-falso"}.conteo-logs`;
