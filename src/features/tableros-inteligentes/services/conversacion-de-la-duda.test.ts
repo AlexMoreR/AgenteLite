@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { cargar } from "../../../../scripts/supervisor-cargar.mjs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const modulo: any = cargar("src/features/tableros-inteligentes/services/conversacion-de-la-duda.ts");
+const modulo: any = cargar("src/features/tableros-inteligentes/services/conversacion-de-la-duda.ts", { "@/lib/ia-clave": { leerClaveClaudeDelNegocio: async (w: string) => (w === "w1" ? "sk-ant-prueba" : null) } });
 const cuando = "2026-12-09T10:00:00.000Z";
 const entrada = (conversacion: any[]) => ({ titulo: "Precios", pregunta: "¿Usamos el precio A o el B?", sigueCon: "el precio A", conversacion });
 const persona = (texto: string) => ({ quien: "persona", texto, cuando });
@@ -69,4 +69,62 @@ test("el prompt lleva la pregunta, lo que sigue y la conversación", async () =>
     return JSON.stringify({ tipo: "preguntar", texto: "¿Cuál?" });
   });
   for (const parte of ["¿Usamos el precio A o el B?", "el precio A", "Persona: explícame", "explícame", "Listo"]) assert.ok(visto.includes(parte), parte);
+});
+
+test("IA caída y la persona escribe una duda: se explica sin IA y NO se guarda como respuesta", async () => {
+  const lanza = async () => { throw new Error("OpenAI 429 insufficient_quota"); };
+  for (const duda of ["como así firmar no entiendo?", "Cómo así", "¿qué significa?", "explicame", "No sé qué es eso", "que es eso"]) {
+    for (const llamar of [lanza, async () => null, ia("no es json")]) {
+      const paso = await modulo.siguientePasoDeLaConversacion(entrada([persona(duda)]), llamar);
+      assert.equal(paso.tipo, "explicar", duda);
+      assert.equal(paso.respuesta, undefined, duda);
+      assert.ok(paso.texto.includes("¿Usamos el precio A o el B?"), duda);
+      assert.ok(paso.texto.includes("Ejemplo:") && paso.texto.includes("Respóndeme con una palabra o una frase corta."), duda);
+    }
+  }
+});
+
+test("IA caída y la persona responde (no es duda): se guarda lo literal", async () => {
+  const lanza = async () => { throw new Error("OpenAI 429"); };
+  const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("sí, firmarla")]), lanza);
+  assert.deepEqual(r, { tipo: "respuesta", respuesta: "sí, firmarla", texto: "Listo, lo anoté." });
+  const r2 = await modulo.siguientePasoDeLaConversacion(entrada([persona("el B porque es más barato")]), async () => null);
+  assert.equal(r2.tipo, "respuesta");
+});
+
+test("la explicación sin IA acorta la pregunta original a 15 palabras", () => {
+  const larga = Array.from({ length: 30 }, (_, i) => `p${i}`).join(" ");
+  const texto = modulo.explicacionSinIA(larga);
+  assert.ok(texto.startsWith("Te lo explico más fácil: p0 p1"));
+  assert.ok(!texto.includes("p15"));
+});
+
+test("la llamada real usa Claude Haiku con la clave del negocio y pide JSON (sin Gemini)", async () => {
+  const original = globalThis.fetch;
+  const vistas: any[] = [];
+  globalThis.fetch = (async (url: any, init: any) => {
+    vistas.push({ url: String(url), cuerpo: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ content: [{ type: "text", text: '{"tipo":"explicar","texto":"Te explico: A es más barato."}' }] }), { status: 200 });
+  }) as any;
+  try {
+    const paso = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entiendo")]), modulo.llamarALaIAde("w1"));
+    assert.equal(paso.tipo, "explicar");
+    assert.equal(vistas.length, 1);
+    assert.equal(vistas[0].url, "https://api.anthropic.com/v1/messages");
+    assert.equal(vistas[0].cuerpo.model, "claude-haiku-5-5");
+    assert.ok(vistas[0].cuerpo.system.includes("JSON"));
+    assert.ok(!vistas.some((v) => v.url.includes("googleapis")));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("sin clave de Claude ni de OpenAI y una duda: se explica sin IA (no se guarda)", async () => {
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  const paso = await modulo.siguientePasoDeLaConversacion(entrada([persona("como así firmar no entiendo?")]), modulo.llamarALaIAde("sin-clave"));
+  assert.equal(paso.tipo, "explicar");
+  assert.equal(paso.respuesta, undefined);
+  const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("sí, firmarla")]), modulo.llamarALaIAde("sin-clave"));
+  assert.deepEqual(r, { tipo: "respuesta", respuesta: "sí, firmarla", texto: "Listo, lo anoté." });
 });

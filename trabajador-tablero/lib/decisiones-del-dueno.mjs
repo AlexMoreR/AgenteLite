@@ -30,9 +30,29 @@ const TOPE_DE_LETRAS_DE_DONDE = 200;
 export const CATEGORIAS_QUE_PREGUNTAN = ["plata", "politica"];
 const TOCA_PLATA_O_PROMESAS = /\b(precio|precios|cobr\w*|cuesta|valor(es)?|descuento\w*|env[ií]o\w*|despach\w*|flete\w*|garant[ií]a\w*|devoluci[oó]n\w*|reembols\w*|promet\w*|promesa\w*|compromis\w*)\b/i;
 
+/**
+ * LO TÉCNICO NUNCA SE PREGUNTA (9-dic-2026, T-1243): al dueño solo se le pregunta lo que cambia algo que él o una clienta ven, o lo que toca plata
+ * (plata, política, precios, envíos, garantía, promesas). Código, rutas, campos, migraciones, «firmar la confirmación»… se decide solo con la opción
+ * recomendada. Esta lista corta una pregunta aunque venga marcada como plata o política (salvo que además hable de precios, envíos, garantía o promesas).
+ */
+export const TERMINOS_TECNICOS = [
+  "ruta", "endpoint", "api", "campo", "columna", "migracion", "codigo", "firmar", "firma", "confirmacion interna",
+  "nombre de la funcion", "nombre de funcion", "nombre del archivo", "nombre de archivo", "funcion", "archivo", "refactor", "test", "prueba",
+  "base de datos", "esquema", "token", "webhook", "variable de entorno", "deploy", "rama", "commit", "script",
+];
+const ES_TECNICA = new RegExp(String.raw`\b(${TERMINOS_TECNICOS.map((termino) => termino.replace(/ /g, String.raw`\s+`)).join("|")})(s|es)?\b`);
+const sinTildes = (texto) => String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** ¿La pregunta habla de algo técnico (código, rutas, campos, migraciones, firmar la confirmación…)? */
+export function esPreguntaTecnica(texto) {
+  return ES_TECNICA.test(sinTildes(texto));
+}
+
 /** ¿Esta decisión frena la tarjeta y se le pregunta al dueño? Si no, se planea y se deja escrita como supuesto. */
 export function seLePreguntaAlDueno(decision) {
   const categoria = decision?.categoria;
+  const texto = String(decision?.pregunta ?? decision?.falto ?? "");
+  if (esPreguntaTecnica(texto) && !TOCA_PLATA_O_PROMESAS.test(texto)) return false;
   if (CATEGORIAS_QUE_PREGUNTAN.includes(categoria)) return true;
   if (categoria === "clienta") return TOCA_PLATA_O_PROMESAS.test(String(decision?.pregunta ?? decision?.falto ?? ""));
   return false;
@@ -66,6 +86,7 @@ export function promptDeRevisionPrevia({ tarjeta, manuales, reintento } = {}) {
     "Solo cuentan estas 4 categorías (usa la clave tal cual):",
     ...CLAVES.map((clave) => `- ${clave}: ${CATEGORIAS_DE_DECISION[clave]}`),
     "Si algo no es de estas 4 categorías, no lo menciones.",
+    "NUNCA pongas como FALTA algo técnico: código, rutas, endpoints, nombres de campos, columnas, migraciones, nombres de funciones o archivos, refactors, pruebas, \"ruta vieja\", \"firmar la confirmación\" o confirmaciones internas. Eso lo decide el agente solo con la opción recomendada. Solo cuenta lo que cambia algo que el dueño o una clienta ven, o lo que toca plata (precios, envíos, garantía, promesas, políticas).",
     "",
     `Título: ${String(tarjeta?.titulo ?? "").trim()}`,
     `Detalle: ${String(tarjeta?.detalle ?? "").trim()}`,

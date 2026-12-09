@@ -4,7 +4,7 @@ import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
 import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
 import { conFirma, textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
-import { resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
+import { llamarALaIAde, resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
 import {
   conMensajeDeConversacion,
   debeCerrarse,
@@ -253,7 +253,7 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
       if (cerrada) await enviarPorLaLinea(instancia, numero, conFirma(TEXTO_DEL_NO, de));
       return;
     }
-    const corta = hallada.duda.preguntaCorta || (await resumirPregunta(hallada.duda.pregunta));
+    const corta = hallada.duda.preguntaCorta || (await resumirPregunta(hallada.duda.pregunta, llamarALaIAde(mensaje.workspaceId)));
     const abierta = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ contestoEn: f.contestoEn ?? iso, preguntaCorta: corta, conversacion: conversacionCon(f, "persona", texto, ahora) }));
     if (!abierta) return;
     const pregunta = textoDeLaPreguntaDeLaDuda(corta, abierta.sigueCon, de);
@@ -272,7 +272,7 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
   const paso =
     mensajes.length >= TOPE_DE_MENSAJES_DE_LA_DUDA
       ? ({ tipo: "respuesta", respuesta: texto.slice(0, 4000), texto: TEXTO_DE_RESPALDO } as const)
-      : await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes });
+      : await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes }, llamarALaIAde(mensaje.workspaceId));
   if (paso.tipo !== "respuesta") return enviarYAnotar(conMensaje, paso.texto);
 
   // Respuesta clara: se guarda por la ruta de la T-1200, se cierra la duda y se confirma en una línea.

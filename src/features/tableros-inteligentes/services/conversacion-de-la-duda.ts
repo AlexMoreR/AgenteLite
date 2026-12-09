@@ -1,14 +1,15 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { cortarA15Palabras } from "./aviso-de-fila";
 import type { MensajeDeLaDuda } from "./reglas-trabajador";
 
 /*
   Duda en dos pasos, parte 2: la conversación con el agente.
 
-  Dos pasos pequeños que llaman a OpenAI (misma clave y misma forma que contact-summary.ts) y piden JSON:
+  Dos pasos pequeños que llaman a la IA del CRM (src/lib/ia-claude.ts: Claude Haiku; OpenAI de respaldo) y piden JSON:
    - resumirPregunta: la pregunta en 15 palabras o menos.
    - siguientePasoDeLaConversacion: explicar, preguntar o dar por buena la respuesta de la persona.
-  Si no hay clave o la IA falla (o contesta algo que no sirve), nunca se rompe el flujo: hay un camino de respaldo que guarda
-  lo que escribió la persona tal cual. La llamada a la IA se puede reemplazar (segundo parámetro) para probar sin red.
+  Si no hay clave o la IA falla (o contesta algo que no sirve), nunca se rompe el flujo: si lo que escribió la persona parece una duda
+  se le explica SIN IA (nunca se guarda como respuesta); si no parece duda, se guarda tal cual. La llamada a la IA se puede reemplazar (segundo parámetro) para probar sin red.
 */
 
 /** Llama al modelo con un mensaje de sistema y uno de usuario; devuelve el JSON como texto, o null si no hay clave. Lanza si falla. */
@@ -20,29 +21,28 @@ const MAXIMO_RESPUESTA = 4000;
 /** La confirmación cuando se guarda lo que escribió la persona sin pasar por la IA. */
 export const TEXTO_DE_RESPALDO = "Listo, lo anoté.";
 
-export const llamarALaIA: LlamadaIA = async (sistema, usuario) => {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0.2,
-      max_tokens: 500,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: usuario },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) throw new Error(`OpenAI ${response.status}`);
-  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
-  return data.choices?.[0]?.message?.content?.trim() || null;
-};
+/**
+ * Llama a la IA del negocio (Claude Haiku con la clave del negocio o ANTHROPIC_API_KEY; OpenAI de respaldo; nunca Gemini) y pide JSON.
+ * Devuelve null si no hay ninguna clave; si falla (429, 5xx, tiempo) ya quedó en console.warn y lanza el error.
+ */
+export function llamarALaIAde(workspaceId?: string | null): LlamadaIA {
+  return async (sistema, usuario) => {
+    const respuesta = await llamarIA({
+      workspaceId,
+      origen: "conversacion-de-la-duda",
+      sistema,
+      usuario,
+      json: true,
+      temperatura: 0.2,
+      maxTokens: 500,
+      modeloOpenAI: MODELO,
+      timeoutMs: 20_000,
+    });
+    return respuesta?.texto || null;
+  };
+}
+
+export const llamarALaIA: LlamadaIA = llamarALaIAde();
 
 function comoObjeto(texto: string | null): Record<string, unknown> | null {
   if (!texto) return null;
@@ -114,7 +114,25 @@ function pasoValido(salida: Record<string, unknown> | null): PasoDeLaConversacio
   return { tipo: "respuesta", texto, respuesta };
 }
 
-/** Lo que sigue en la conversación. Sin clave o con una falla de la IA, se guarda lo último que escribió la persona tal cual. */
+const sinTildes = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const FRASES_DE_DUDA = /no entiendo|como asi|\bque es\b|explicame|no se que|que significa/;
+
+/** ¿Lo que escribió la persona parece una duda y no una decisión? («?», «¿» o frases como «no entiendo», «cómo así», «explícame»). */
+export function pareceUnaDuda(texto: string): boolean {
+  if (/[?¿]/.test(texto)) return true;
+  return FRASES_DE_DUDA.test(sinTildes(texto));
+}
+
+/** Reexplicación armada SIN IA: la pregunta original corta, un ejemplo genérico y cómo responder. */
+export function explicacionSinIA(pregunta: string): string {
+  const corta = cortarA15Palabras(pregunta);
+  return `Te lo explico más fácil: ${corta} Ejemplo: si la tarea es cambiar un precio, te pregunto "¿lo cambio hoy o mañana?" y tú respondes "hoy". Respóndeme con una palabra o una frase corta.`;
+}
+
+/**
+ * Lo que sigue en la conversación. Si la IA no sirve (sin clave, error o JSON inválido): una duda se explica sin IA (nunca se guarda como respuesta);
+ * lo que no parece duda se guarda tal cual.
+ */
 export async function siguientePasoDeLaConversacion(entrada: EntradaDeLaConversacion, llamar: LlamadaIA = llamarALaIA): Promise<PasoDeLaConversacion> {
   try {
     const conversacion = entrada.conversacion.map((m) => `${m.quien === "persona" ? "Persona" : "Coordinador"}: ${m.texto.slice(0, 1000)}`).join("\n");
@@ -124,10 +142,14 @@ export async function siguientePasoDeLaConversacion(entrada: EntradaDeLaConversa
       `Mientras tanto el Coordinador sigue con: ${entrada.sigueCon.slice(0, 500)}`,
       `Conversación:\n${conversacion}`,
     ].join("\n");
-    const paso = pasoValido(comoObjeto(await llamar(SISTEMA_CONVERSACION, usuario)));
+    const salida = await llamar(SISTEMA_CONVERSACION, usuario);
+    const paso = pasoValido(comoObjeto(salida));
     if (paso) return paso;
+    console.warn("[conversacion-de-la-duda] la IA no devolvió un JSON que sirva:", salida === null ? "(sin respuesta)" : salida.slice(0, 200));
   } catch (error) {
-    console.warn("[conversacion-de-la-duda] la IA no contestó bien; se guarda lo que escribió la persona", error instanceof Error ? error.message : String(error));
+    console.warn("[conversacion-de-la-duda] la IA no contestó:", error instanceof Error ? error.message : String(error));
   }
-  return { tipo: "respuesta", respuesta: ultimoDeLaPersona(entrada.conversacion).slice(0, MAXIMO_RESPUESTA), texto: TEXTO_DE_RESPALDO };
+  const ultimo = ultimoDeLaPersona(entrada.conversacion);
+  if (pareceUnaDuda(ultimo)) return { tipo: "explicar", texto: explicacionSinIA(entrada.pregunta) };
+  return { tipo: "respuesta", respuesta: ultimo.slice(0, MAXIMO_RESPUESTA), texto: TEXTO_DE_RESPALDO };
 }

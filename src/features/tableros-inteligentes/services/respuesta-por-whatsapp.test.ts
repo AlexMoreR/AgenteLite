@@ -45,6 +45,7 @@ const mocks = {
     },
   },
   "./conversacion-de-la-duda": {
+    llamarALaIAde: () => async () => null,
     resumirPregunta: async (p: string) => `corta: ${p}`,
     siguientePasoDeLaConversacion: async (e: any) => {
       mundo.ia.push(e);

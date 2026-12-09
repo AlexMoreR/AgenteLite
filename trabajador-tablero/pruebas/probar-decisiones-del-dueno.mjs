@@ -2,7 +2,7 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno, esPreguntaTecnica } from "../lib/decisiones-del-dueno.mjs";
 import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
@@ -143,4 +143,24 @@ prueba('el modelo de la revisión previa es "sonnet" y nadie lo cambia', () => {
   assert.equal(MODELO_DE_LA_REVISION_PREVIA, "sonnet");
   // La config real tampoco acepta ese paso en `modelos.desde`.
   assert.throws(() => completarConfig(config), /modelos\.desde\[0\]\.paso/);
+});
+
+prueba("9-dic (T-1243): lo técnico nunca se le pregunta al dueño, ni marcado como plata o política", () => {
+  for (const pregunta of [
+    "¿Firmamos la confirmación interna o dejamos la ruta vieja?",
+    "¿Qué nombre le pongo al campo nuevo de la columna?",
+    "¿Hago el refactor de la función antes de los tests?",
+    "¿La migración va en el mismo archivo?",
+  ]) {
+    for (const categoria of ["plata", "politica", "clienta", "caso_raro"]) assert.equal(seLePreguntaAlDueno({ categoria, pregunta }), false, `${categoria}: ${pregunta}`);
+  }
+  assert.equal(esPreguntaTecnica("¿Qué endpoint uso?"), true);
+  assert.equal(esPreguntaTecnica("¿Cuánto cuesta el envío?"), false);
+  // Lo que toca plata o promesas sigue preguntándose aunque mencione algo técnico.
+  assert.equal(seLePreguntaAlDueno({ categoria: "plata", pregunta: "¿Cuánto cobramos por el campo de abono?" }), true);
+  assert.equal(seLePreguntaAlDueno({ categoria: "politica", pregunta: "¿Se devuelve el abono?" }), true);
+  const r = decidir("FALTA: politica | 3 | ¿Firmamos la confirmación interna? | sí\nFALTA: plata | 1 | ¿Cuánto es el abono? | 50 %");
+  assert.equal(r.accion, "avisar_y_seguir");
+  assert.equal(r.categoria, "plata");
+  assert.ok(promptDeRevisionPrevia({ tarjeta: { titulo: "x", detalle: "y" }, manuales: [] }).includes("NUNCA pongas como FALTA algo técnico"));
 });
