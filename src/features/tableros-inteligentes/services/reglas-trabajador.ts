@@ -2988,7 +2988,7 @@ export function cuandoInsistir(saludoEn: Date): Date {
 
 /** ¿Toca la única insistencia? Con saludo, sin insistencia, sin respuesta y sin cierre, y ya pasó la hora. */
 export function tocaInsistir(duda: DudaQueSigue, ahora: Date): boolean {
-  if (!duda.saludoEn || duda.insistidoEn || duda.contestoEn || duda.cerradaEn) return false;
+  if (!duda.saludoEn || duda.insistidoEn || duda.contestoEn || duda.cerradaEn || duda.respondida === true) return false;
   const saludo = new Date(duda.saludoEn);
   if (Number.isNaN(saludo.getTime())) return false;
   return ahora.getTime() >= cuandoInsistir(saludo).getTime();
