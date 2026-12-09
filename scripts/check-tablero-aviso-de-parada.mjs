@@ -158,7 +158,8 @@ const mocks = {
   "./aprobacion-automatica": { tareaAprobadaPorElDueno: async () => false },
   "./aviso-al-que-pidio": {
     destinosReales: async () => ({ personas: [], numeroDeAlexander: null }),
-    destinoDelAviso: () => null,
+    // Como el real: ALEXANDER sin número propio → null (va al dueño); una persona del Equipo → su número y su primer nombre.
+    destinoDelAviso: (para) => (para === "u_ingrid" ? { numero: "573009998877", nombre: "Ingrid" } : null),
   },
   "./coordinador-en-vivo": {
     ultimoLatido: async () => ({ recibidoEn: estado.latido }),
@@ -605,7 +606,7 @@ await pruebaAsync("duda que sigue: sale solo el saludo (2 líneas, sin pregunta 
   const { text, phoneNumber, instanceName } = estado.enviados[0];
   assert.equal(phoneNumber, NUMERO_DUENO);
   assert.equal(instanceName, "admin-inst");
-  assert.equal(text, "👩‍💻 *COORDINADOR*\nHola Alexander, ¿me ayudas con una duda?");
+  assert.equal(text, "👩‍💻 *COORDINADOR*\nHola Alex, ¿me ayudas con una duda?");
   assert.ok(!text.includes("abono") && !text.includes("http"));
   const duda = estado.dudas[0].resultado.dudasQueSiguen[0];
   assert.equal(duda.saludoEn, DIA.toISOString(), "queda marcado el saludo");
@@ -654,7 +655,29 @@ await pruebaAsync("duda que sigue: respondida o con avisadaEn (T-1200) no recibe
   assert.equal(estado.dudas[1].resultado.dudasQueSiguen[0].saludoEn, undefined);
 });
 
-await pruebaAsync("duda que sigue: con el interruptor apagado no sale; sin nombre el saludo va sin nombre propio; /preguntar la manda sin esperar la vuelta", async () => {
+await pruebaAsync("duda que sigue: con la cuenta llamada «Magilus» el saludo es «Hola Alex» (sin para y con para ALEXANDER); a una persona del Equipo, su primer nombre", async () => {
+  guardarNumero();
+  estado.dueno = "Magilus";
+  for (const extra of [{}, { para: "ALEXANDER" }]) {
+    estado.enviados.length = 0;
+    estado.dudas = [conDuda(extra)];
+    await vuelta(DIA);
+    assert.equal(estado.enviados.length, 1);
+    assert.equal(estado.enviados[0].phoneNumber, NUMERO_DUENO);
+    assert.equal(estado.enviados[0].instanceName, "admin-inst");
+    assert.equal(estado.enviados[0].text.split("\n")[1], "Hola Alex, ¿me ayudas con una duda?");
+    assert.ok(!estado.enviados[0].text.includes("Magilus"));
+  }
+  estado.enviados.length = 0;
+  estado.dudas = [conDuda({ para: "u_ingrid" })];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 1);
+  assert.equal(estado.enviados[0].phoneNumber, "573009998877");
+  assert.equal(estado.enviados[0].text.split("\n")[1], "Hola Ingrid, ¿me ayudas con una duda?");
+  estado.dueno = "Alexander Moreno";
+});
+
+await pruebaAsync("duda que sigue: con el interruptor apagado no sale; sin nombre de cuenta el saludo al dueño es «Hola Alex»; /preguntar la manda sin esperar la vuelta", async () => {
   guardarNumero();
   estado.ajustes.set("tablero:avisos-dueno:activo:ws1", "false");
   estado.dudas = [conDuda()];
@@ -663,7 +686,7 @@ await pruebaAsync("duda que sigue: con el interruptor apagado no sale; sin nombr
   estado.ajustes.delete("tablero:avisos-dueno:activo:ws1");
   estado.dueno = null;
   assert.equal(await avisos.revisarPreguntasYFila("ws1", DIA), 1);
-  assert.equal(estado.enviados[0].text.split("\n")[1], "Hola Alexander, ¿me ayudas con una duda?");
+  assert.equal(estado.enviados[0].text.split("\n")[1], "Hola Alex, ¿me ayudas con una duda?");
 });
 
 await pruebaAsync("si falla la revisión de paradas, los demás avisos siguen", async () => {

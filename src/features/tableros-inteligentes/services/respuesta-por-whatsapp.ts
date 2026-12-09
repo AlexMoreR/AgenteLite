@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
 import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
-import { textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
+import { nombreParaSaludar, textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
 import { resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
 import {
   conMensajeDeConversacion,
@@ -175,7 +175,7 @@ async function dudaDeEsteNumero(workspaceId: string, telefono: string, numeroDeT
           destinos ??= await destinosReales(workspaceId);
           const destino = destinoDelAviso(duda.para, destinos);
           numero = destino?.numero ?? null;
-          nombre = destino?.nombre || nombre;
+          nombre = nombreParaSaludar(destino?.nombre) || nombre; // nunca el nombre de la empresa como nombre de persona
           esDueno = Boolean(destino) && (duda.para === "ALEXANDER" || duda.para === "AGENTE");
         } else {
           if (numeroDelDueno === undefined) numeroDelDueno = normalizarTelefono(await telefonoGuardado(workspaceId));

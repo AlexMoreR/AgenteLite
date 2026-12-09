@@ -189,10 +189,22 @@ export function cortarA15Palabras(texto: string): string {
   return `${palabras.slice(0, PALABRAS_DE_LA_PREGUNTA_CORTA).join(" ").replace(/[.,;:\s]+$/, "")}…`;
 }
 
-/** Primer paso: el saludo, 2 líneas. Sin nombre se usa «Alexander», como el aviso al dueño de hoy. */
+/** Nombre de la empresa: nunca se usa como nombre de persona. */
+const NOMBRE_DE_LA_EMPRESA = "magilus";
+
+const sinTildes = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** El primer nombre de la persona para saludar; si es el de la empresa (o no hay nombre), "". «Alexander» se saluda «Alex» (apodo fijo, 9-dic-2026). */
+export function nombreParaSaludar(nombre: string | null | undefined): string {
+  const primero = primerNombreDelDueno(nombre);
+  if (!primero || sinTildes(primero) === NOMBRE_DE_LA_EMPRESA) return "";
+  return sinTildes(primero) === "alexander" ? "Alex" : primero;
+}
+
+/** Primer paso: el saludo, 2 líneas. A Alexander: «Hola Alex»; a otra persona, su primer nombre; sin nombre (o con el de la empresa): «Hola, …». */
 export function textoDelSaludoDeLaDuda(nombre: string | null | undefined): string {
-  const primero = primerNombreDelDueno(nombre) || "Alexander";
-  return ["👩‍💻 *COORDINADOR*", `Hola ${primero}, ¿me ayudas con una duda?`].join("\n");
+  const primero = nombreParaSaludar(nombre);
+  return ["👩‍💻 *COORDINADOR*", `Hola${primero ? ` ${primero}` : ""}, ¿me ayudas con una duda?`].join("\n");
 }
 
 /** Segundo paso (si la persona contesta): la pregunta corta y «Mientras tanto sigo con …». 2 líneas, sin encabezado, T-n, categoría ni link. */
