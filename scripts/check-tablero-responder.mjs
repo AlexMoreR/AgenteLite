@@ -140,6 +140,8 @@ let filaActual = null;
 const historial = [];
 const aprobaciones = [];
 const alertasCerradas = [];
+const tarjetasNuevas = [];
+const conexionesNuevas = [];
 let escrituras = 0;
 let perderCarrera = false;
 let areaDeLaTarjeta = "CRM Ventas";
@@ -148,6 +150,11 @@ const falso = {
   tarjetaTablero: {
     findFirst: async () => filaActual,
     findMany: async () => [],
+    create: async ({ data }) => {
+      const nueva = { id: `nueva${tarjetasNuevas.length + 1}`, ...data };
+      tarjetasNuevas.push(nueva);
+      return nueva;
+    },
     update: async ({ data }) => Object.assign(filaActual, data),
     updateMany: async ({ data }) => {
       if (perderCarrera) return { count: 0 };
@@ -158,7 +165,7 @@ const falso = {
   },
   historialTarjeta: { create: async ({ data }) => void historial.push(data), findFirst: async () => null, findMany: async () => [] },
   intentoTarjeta: { findMany: async () => [], count: async () => 0, create: async () => undefined },
-  conexionTarjeta: { findMany: async () => [], create: async () => undefined },
+  conexionTarjeta: { findMany: async () => [], create: async ({ data }) => void conexionesNuevas.push(data) },
   tableroInteligente: { update: async () => undefined, updateMany: async () => ({ count: 1 }) },
   aprobacionTarjeta: { create: async (a) => void aprobaciones.push(a) },
   appSetting: { findUnique: async () => null },
@@ -447,6 +454,73 @@ await prueba("por voz: historial con origen MCP y nota «respondida por voz desd
 
 await prueba("por voz: respuesta vacía da 400 sin guardar", async () => {
   await fallaPorVoz("ERROR", { error: { motivo: "x", en: "EN_CURSO" } }, "   ", "Falta la respuesta");
+});
+
+/* ---- responder una duda que sigue (sigueCon): se puede en cualquier estado y, si ya se construyó, crea la tarjeta de ajuste */
+
+const DUDA = { pregunta: "¿El descuento aplica a mayoristas?", categoria: "politica", sigueCon: "Sigo sin descuento", cuando: AHORA.toISOString(), respondida: false };
+async function respondeDuda(estado, texto) {
+  tarjetasNuevas.length = 0;
+  conexionesNuevas.length = 0;
+  return responder(estado, { dudasQueSiguen: [{ ...DUDA }] }, { texto, quien: "Alex" });
+}
+
+await prueba("duda que sigue en PLAN_APROBADO: guarda respuestaDelDueno sin cambiar el estado ni crear tarjeta", async () => {
+  const salida = await respondeDuda("PLAN_APROBADO", "Sí aplica a mayoristas, 10 %");
+  assert.equal(salida.estado, "PLAN_APROBADO");
+  assert.equal(filaActual.estado, "PLAN_APROBADO");
+  assert.equal(filaActual.reparaciones, 0);
+  const r = json(filaActual.resultado);
+  assert.equal(r.respuestaDelDueno.texto, "Sí aplica a mayoristas, 10 %");
+  assert.equal(r.dudasQueSiguen[0].respondida, true);
+  assert.equal(tarjetasNuevas.length, 0);
+});
+
+await prueba("duda que sigue en HECHO: crea «Ajustar T-n a tu respuesta» en APROBADO, unida a la original y con la respuesta", async () => {
+  filaActual = null;
+  const salida = await (async () => {
+    tarjetasNuevas.length = 0;
+    conexionesNuevas.length = 0;
+    tarjeta("HECHO", { dudasQueSiguen: [{ ...DUDA }] });
+    filaActual.numero = 7;
+    historial.length = 0;
+    return servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "Sí aplica a mayoristas, 10 %", quien: "Alex" }, AHORA);
+  })();
+  assert.equal(salida.estado, "HECHO");
+  assert.equal(filaActual.estado, "HECHO");
+  assert.equal(tarjetasNuevas.length, 1);
+  const nueva = tarjetasNuevas[0];
+  assert.ok(nueva.titulo.startsWith("Ajustar T-"), nueva.titulo);
+  assert.equal(nueva.titulo, "Ajustar T-7 a tu respuesta");
+  assert.equal(nueva.estado, "APROBADO");
+  assert.equal(nueva.repo, "aizencrm");
+  assert.ok(nueva.detalle.includes("Sí aplica a mayoristas, 10 %"));
+  assert.equal(conexionesNuevas.length, 1);
+  assert.equal(conexionesNuevas[0].origenId, "t1");
+  assert.equal(conexionesNuevas[0].destinoId, nueva.id);
+  assert.equal(conexionesNuevas[0].esDependencia, false);
+});
+
+await prueba("duda que sigue en EN_CURSO, SUBIENDO y POR_REVISAR: también crea la tarjeta de ajuste y no toca el estado", async () => {
+  for (const estado of ["EN_CURSO", "SUBIENDO", "POR_REVISAR"]) {
+    const salida = await respondeDuda(estado, "Hazlo con 10 %");
+    assert.equal(salida.estado, estado);
+    assert.equal(filaActual.estado, estado);
+    assert.equal(tarjetasNuevas.length, 1, estado);
+  }
+});
+
+await prueba("duda que sigue con una respuesta solo «sí» / «ok» / «dale» / «de acuerdo»: la anota y no crea tarjeta", async () => {
+  for (const texto of ["sí", "Ok", "dale", "De acuerdo", "Sí."]) {
+    await respondeDuda("HECHO", texto);
+    assert.equal(tarjetasNuevas.length, 0, texto);
+    assert.equal(json(filaActual.resultado).respuestaDelDueno.texto, texto);
+    assert.equal(filaActual.estado, "HECHO");
+  }
+});
+
+await prueba("duda que sigue ya respondida: responder otra vez da 409 y no crea nada", async () => {
+  await falla("HECHO", { dudasQueSiguen: [{ ...DUDA, respondida: true }] }, { texto: "Hazlo con 10 %" }, 409);
 });
 
 console.log(`\n${pruebas} pruebas ok`);

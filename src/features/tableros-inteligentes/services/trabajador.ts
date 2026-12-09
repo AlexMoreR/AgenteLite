@@ -108,6 +108,13 @@ import {
   type EtapaDelTrabajador,
   type PedidoDeTomar,
   esperaRespuestaDelDueno,
+  conservarLoQueLlegoTarde,
+  esRespuestaSoloAfirmativa,
+  resultadoConDudaQueSigue,
+  dudasQueSiguen,
+  resultadoConDudasRespondidas,
+  tarjetaYaConstruida,
+  tieneDudaQueSigue,
   estadoTrasResponder,
   preguntaDeLaTarjeta,
   reparacionesAlResponder,
@@ -1078,7 +1085,8 @@ export async function accionDelTrabajador(
   if (!(accion in TRANSICIONES_DEL_TRABAJADOR)) throw new ErrorDelTrabajador("Esa acción no existe.", 404);
   const actual = await tarjetaDelTrabajador(contexto, tarjetaId);
   const estado = actual.estado as EstadoTarjetaTablero;
-  const veredicto = puedeElTrabajador(accion, estado);
+  // Una duda que sigue (sigueCon) se puede responder con la tarjeta en cualquier estado.
+  const veredicto = accion === "responder" && tieneDudaQueSigue(actual.resultado) ? null : puedeElTrabajador(accion, estado);
   if (veredicto) throw new ErrorDelTrabajador(veredicto, 409);
 
   if (accion === "latido") {
@@ -1631,6 +1639,12 @@ export async function accionDelTrabajador(
   }
 
   const respuesta = await prisma.$transaction(async (tx) => {
+    // Una respuesta del dueño (o una duda que sigue) que llegó mientras se armaba este resultado no se pierde.
+    const nuevoResultado = datos.resultado as unknown;
+    if (nuevoResultado && typeof nuevoResultado === "object" && !Array.isArray(nuevoResultado)) {
+      const fresca = await tx.tarjetaTablero.findFirst({ where: { id: actual.id }, select: { resultado: true } });
+      if (fresca) datos.resultado = conservarLoQueLlegoTarde(nuevoResultado as Record<string, unknown>, fresca.resultado) as Prisma.InputJsonValue;
+    }
     const hecho = await tx.tarjetaTablero.updateMany({
       // Condicionado también al riesgo que se leyó: si el dueño lo cambió un instante antes, no se pisa.
       where: {
@@ -2297,6 +2311,7 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
     actual,
     cuerpo,
     ahora,
+    quien: quienEs(contexto),
     anotar: (tx, estadoAntes, vuelve, corto) =>
       anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: vuelve, nota: `respuesta del dueño: ${corto}` }),
   });
@@ -2311,9 +2326,23 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
 async function preguntarAntesDePlanear(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
   const entrada = preguntaPreviaDeEntrada(cuerpo);
   if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  const estadoAntes = actual.estado;
+  // Con `sigueCon` la duda no frena la tarjeta: no cambia el estado ni `intentos`, no cuenta para el tope de rondas y se guarda aparte.
+  if (entrada.sigueCon) {
+    const conDuda = resultadoConDudaQueSigue(actual.resultado, { ...entrada, sigueCon: entrada.sigueCon }, ahora);
+    return prisma.$transaction(async (tx) => {
+      const hecho = await tx.tarjetaTablero.updateMany({
+        where: { id: actual.id, estado: estadoAntes, borradoEn: null },
+        data: { resultado: conDuda as Prisma.InputJsonValue },
+      });
+      if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+      await anotarTrabajador(tx, contexto, actual.id, { estado: estadoAntes }, { estado: estadoAntes, nota: `Duda que sigue: ${entrada.pregunta} (sigue con: ${entrada.sigueCon})`, categoria: entrada.categoria });
+      await tocarTableros(tx, [actual.tableroId], ahora);
+      return { ok: true, estado: estadoAntes, sigueCon: true, link: linkDeLaTarjeta(actual.id) };
+    });
+  }
   const tope = puedePreguntarAntes(actual.resultado);
   if (tope) throw new ErrorDelTrabajador(tope, 409);
-  const estadoAntes = actual.estado;
   const resultado = resultadoConPreguntaPrevia(actual.resultado, entrada, ahora);
   return prisma.$transaction(async (tx) => {
     const hecho = await tx.tarjetaTablero.updateMany({
@@ -2368,6 +2397,8 @@ export async function responderPreguntaDeTarjeta(pedido: {
   cuerpo: Record<string, unknown>;
   ahora: Date;
   anotar: (tx: Tx, estadoAntes: string, vuelve: string, corto: string) => Promise<void>;
+  /** Quién queda en el historial de la tarjeta de ajuste (la clave del Coordinador o la cuenta de la persona). */
+  quien?: string;
 }) {
   const { actual, ahora } = pedido;
   const estadoAntes = actual.estado;
@@ -2376,14 +2407,18 @@ export async function responderPreguntaDeTarjeta(pedido: {
   if (typeof respuesta === "string") throw new ErrorDelTrabajador(respuesta, 400);
   const previo = resultadoComoObjeto(actual.resultado);
   const base = { estado: estadoAntes, plan: actual.plan, resultado: previo };
-  if (!esperaRespuestaDelDueno(base)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
+  if (!esperaRespuestaDelDueno(base)) {
+    // Sin pregunta que frene a la tarjeta: solo vale si hay una duda que sigue (sigueCon) sin responder.
+    if (!tieneDudaQueSigue(previo)) throw new ErrorDelTrabajador("Esta tarjeta no está esperando una respuesta del dueño.", 409);
+    return responderDudaQueSigue(pedido, respuesta, previo);
+  }
   const vuelve = estadoTrasResponder(base);
   const reparaciones = reparacionesAlResponder(base, actual.reparaciones);
   // Una pregunta previa se marca respondida (respondidaEn) y no suma reparación: no fue una falla.
   const sinError = esperaPreguntaPrevia(base) ? { ...resultadoConPreguntaRespondida(previo, ahora, respuesta.texto) } : { ...previo };
   delete sinError.error;
   const resultado = {
-    ...sinError,
+    ...resultadoConDudasRespondidas(sinError, ahora, respuesta.texto),
     respuestaDelDueno: {
       texto: respuesta.texto,
       quien: respuesta.quien,
@@ -2401,9 +2436,87 @@ export async function responderPreguntaDeTarjeta(pedido: {
     if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
     await pedido.anotar(tx, estadoAntes, vuelve, corto);
     await tocarTableros(tx, [actual.tableroId], ahora);
-    return { ok: true, estado: vuelve, reparaciones, link: linkDeLaTarjeta(actual.id) };
+    return { ok: true, estado: vuelve, reparaciones, ajusteId: null as string | null, link: linkDeLaTarjeta(actual.id) };
   });
   // Ya hay respuesta: las alertas de esta tarjeta se cierran, igual que al editar el detalle en tableros.ts.
+  await cerrarAlertasDeTarjeta(pedido.workspaceId, actual.id, "RESPUESTA");
+  return salida;
+}
+
+/**
+ * Responde una duda que sigue (sigueCon): la tarjeta no estaba parada, así que NO cambia de estado ni toca el candado.
+ *  - Siempre guarda la respuesta en resultado.respuestaDelDueno y marca las dudas como respondidas.
+ *  - Si la tarjeta aún no se construyó (por ejemplo PLAN_APROBADO), solo eso: el Coordinador la lee al construir.
+ *  - Si ya se construyó o se está construyendo / subiendo (EN_CURSO, SUBIENDO, POR_REVISAR, HECHO), crea una tarjeta nueva en
+ *    APROBADO «Ajustar T-n a tu respuesta», unida a la original (flecha sin dependencia, como conectar_tarjetas) y con la respuesta.
+ *  - Si la respuesta es solo «sí» / «ok» / «dale» / «de acuerdo», solo la anota: no crea tarjeta.
+ */
+async function responderDudaQueSigue(
+  pedido: Parameters<typeof responderPreguntaDeTarjeta>[0],
+  respuesta: { texto: string; quien: string },
+  previo: Record<string, unknown>,
+) {
+  const { actual, ahora } = pedido;
+  const estadoAntes = actual.estado;
+  const dudas = dudasQueSiguen(previo).filter((d) => d.respondida !== true);
+  const pregunta = dudas.map((d) => d.pregunta).join(" / ").slice(0, 500) || null;
+  const resultado = {
+    ...resultadoConDudasRespondidas(previo, ahora, respuesta.texto),
+    respuestaDelDueno: { texto: respuesta.texto, quien: respuesta.quien, cuando: ahora.toISOString(), pregunta, estadoAntes },
+  };
+  const corto = respuesta.texto.replace(/\s+/g, " ").slice(0, 200);
+  const soloSi = esRespuestaSoloAfirmativa(respuesta.texto);
+  const creaAjuste = !soloSi && tarjetaYaConstruida(estadoAntes);
+  const salida = await prisma.$transaction(async (tx) => {
+    // Solo el resultado: ni estado, ni candado, ni reparaciones (la tarjeta puede estar trabajándose).
+    const hecho = await tx.tarjetaTablero.updateMany({
+      where: { id: actual.id, estado: estadoAntes, actualizadoEn: actual.actualizadoEn, borradoEn: null },
+      data: { resultado: resultado as Prisma.InputJsonValue },
+    });
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    let ajuste: { id: string; titulo: string } | null = null;
+    if (creaAjuste) {
+      const origen = await tx.tarjetaTablero.findFirst({ where: { id: actual.id }, select: { tipoId: true, area: true, creadoPor: true, orden: true, padreId: true } });
+      if (!origen) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+      const titulo = `Ajustar T-${actual.numero} a tu respuesta`;
+      const detalle = [
+        `El dueño respondió una duda de «${actual.titulo}» (T-${actual.numero}) cuando la tarjeta ya estaba ${estadoAntes}. El Coordinador siguió con otra opción mientras tanto${dudas.length ? `: ${dudas.map((d) => d.sigueCon).join(" / ")}` : ""}.`,
+        pregunta ? `Pregunta: ${pregunta}` : "",
+        `Respuesta del dueño: ${respuesta.texto}`,
+        "Ajusta lo que ya se hizo para que quede como pidió el dueño (solo lo que cambia con su respuesta).",
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 20_000);
+      const padreId = padreDeTarjetaDelCoordinador({ caso: "limpieza", tableroId: actual.tableroId, idDeLaOriginal: actual.id, padreDeLaOriginal: origen.padreId, ancestrosDeLaOriginal: [] });
+      const nueva = await tx.tarjetaTablero.create({
+        data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor },
+        select: { id: true, titulo: true },
+      });
+      ajuste = nueva;
+      await tx.historialTarjeta.create({
+        data: { tarjetaId: nueva.id, quien: pedido.quien ?? `${QUIEN_TRABAJADOR}responder`, origen: "TRABAJADOR", accion: "crear", despues: { titulo, estado: "APROBADO", nota: `ajuste a la respuesta del dueño en T-${actual.numero}` } as Prisma.InputJsonValue },
+      });
+      await tx.historialTarjeta.create({
+        data: {
+          tarjetaId: nueva.id,
+          quien: pedido.quien ?? `${QUIEN_TRABAJADOR}responder`,
+          origen: "TRABAJADOR",
+          accion: "aprobar",
+          antes: { estado: "APROBADO" } as Prisma.InputJsonValue,
+          despues: { estado: "APROBADO", momento: "tarea", como: "heredada", heredadaDe: actual.id, ...(await viaHeredadaDe(tx, actual.id)) } as Prisma.InputJsonValue,
+        },
+      });
+      // Unida a la original: la misma flecha que crea conectar_tarjetas, sin dependencia (el ajuste no espera a nadie).
+      await tx.conexionTarjeta.create({ data: { tableroId: actual.tableroId, origenId: actual.id, destinoId: nueva.id, esDependencia: false } });
+    }
+    const nota = ajuste
+      ? `respuesta del dueño a una duda que sigue: ${corto} (creó «${ajuste.titulo}»)`
+      : `respuesta del dueño a una duda que sigue: ${corto}${soloSi ? " (solo confirmó: no hay nada que ajustar)" : ""}`;
+    await pedido.anotar(tx, estadoAntes, estadoAntes, nota.slice(0, 400));
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, estado: estadoAntes, reparaciones: actual.reparaciones, ajusteId: ajuste?.id ?? null, link: linkDeLaTarjeta(actual.id) };
+  });
   await cerrarAlertasDeTarjeta(pedido.workspaceId, actual.id, "RESPUESTA");
   return salida;
 }
@@ -2434,15 +2547,17 @@ export async function responderPorVoz(contexto: ContextoTablero, tarjetaId: stri
         ahora,
       )
     : null;
-  const prohibido = puedeResponderPorVoz({ estado: actual.estado, persona, vetoDeSistemas: veto });
+  const prohibido = puedeResponderPorVoz({ estado: actual.estado, persona, vetoDeSistemas: veto, conDudaQueSigue: tieneDudaQueSigue(actual.resultado) });
   if (prohibido) throw new ErrorDelTrabajador(prohibido, 403);
   const base = { estado: actual.estado, plan: actual.plan, resultado: resultadoComoObjeto(actual.resultado) };
-  const pregunta = esperaRespuestaDelDueno(base) ? preguntaDeLaTarjeta(base) : null;
+  const duda = dudasQueSiguen(base.resultado).find((d) => d.respondida !== true);
+  const pregunta = esperaRespuestaDelDueno(base) ? preguntaDeLaTarjeta(base) : (duda?.pregunta.slice(0, 500) ?? null);
   const salida = await responderPreguntaDeTarjeta({
     workspaceId: contexto.workspaceId,
     actual,
     cuerpo: { texto, quien: persona.nombre.slice(0, 100) },
     ahora,
+    quien: contexto.userId,
     anotar: async (tx, estadoAntes, vuelve, corto) => {
       await tx.historialTarjeta.create({
         data: {
