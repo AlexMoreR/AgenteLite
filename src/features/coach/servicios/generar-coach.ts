@@ -137,7 +137,7 @@ type ErrorDuroConChat = ChatMedido["erroresDuros"][number] & { chat: ChatMedido 
 
 type ResultadoIA = { contenido: string | null; entrada: number; salida: number };
 
-type Contadores = { llamadas: number; entrada: number; salida: number; claude?: boolean };
+type Contadores = { llamadas: number; entrada: number; salida: number; claude?: number };
 
 export type ResultadoDelCoach = {
   decision: DecisionDeCorrida | "error";
@@ -157,6 +157,8 @@ async function llamarIA(sistema: string, usuario: string, maxTokens: number, con
   // Claude Haiku si hay clave del negocio (o del servidor); si no, OpenAI con el modelo del coach. Sin ninguna clave: sin contenido.
   // El negocio lo pone conNegocioDeIA en la corrida. Si Claude falla, la puerta ya cae a OpenAI sola y deja el error en el registro.
   contadores.llamadas += 1;
+  let entrada = 0;
+  let salida = 0;
   const respuesta = await llamarIADelCrm({
     sistema,
     usuario,
@@ -166,11 +168,17 @@ async function llamarIA(sistema: string, usuario: string, maxTokens: number, con
     timeoutMs: 120_000,
     modeloOpenAI: modeloDelCoach(),
     origen: "coach",
+    alMedirUso: (uso) => {
+      entrada = uso.entrada;
+      salida = uso.salida;
+    },
   });
   if (!respuesta) return { contenido: null, entrada: 0, salida: 0 };
-  // La puerta devuelve solo el texto, sin los tokens: con Claude el costo queda en 0 USD.
-  if (respuesta.proveedor === "claude") contadores.claude = true;
-  return { contenido: respuesta.texto, entrada: 0, salida: 0 };
+  // Con OpenAI se guardan los tokens como siempre. Claude no los reporta: sus llamadas cuestan 0 USD en el informe.
+  if (respuesta.proveedor === "claude") contadores.claude = (contadores.claude ?? 0) + 1;
+  contadores.entrada += entrada;
+  contadores.salida += salida;
+  return { contenido: respuesta.texto, entrada, salida };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -1042,7 +1050,8 @@ async function corridaDelCoach(
       where: { id: informeId },
       data: {
         estado: "LISTO",
-        modelo: contadores.llamadas ? (contadores.claude ? MODELO_CLAUDE : modelo) : null,
+        // Solo es "claude-haiku-5-5" si todas las llamadas las contestó Claude; si alguna cayó a OpenAI queda el modelo de OpenAI.
+        modelo: contadores.llamadas ? (contadores.claude === contadores.llamadas ? MODELO_CLAUDE : modelo) : null,
         versionPolitica: POLITICA_COACH.version,
         resumenEquipo: resumenEquipo as unknown as Prisma.InputJsonValue,
         chatsLeidos: chats.length,

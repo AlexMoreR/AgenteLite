@@ -47,6 +47,8 @@ export type PedidoIA = {
   origen?: string;
   /** No escribe líneas de registro propias: el que llama ya registra el error que esta puerta le devuelve (etapa por lectura). */
   silencioso?: boolean;
+  /** Si contesta OpenAI, avisa cuántos tokens gastó (el coach los guarda en su informe). Claude no los reporta por acá. */
+  alMedirUso?: (uso: { entrada: number; salida: number }) => void;
 };
 
 export class ErrorDeIA extends Error {
@@ -276,7 +278,11 @@ export async function llamarOpenAIConClave(clave: string, pedido: PedidoIA): Pro
         signal: AbortSignal.timeout(pedido.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
       }),
     async (respuesta) => {
-      const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
+      const datos = (await respuesta.json()) as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      pedido.alMedirUso?.({ entrada: datos.usage?.prompt_tokens ?? 0, salida: datos.usage?.completion_tokens ?? 0 });
       return datos.choices?.[0]?.message?.content?.trim() ?? "";
     },
     pedido.silencioso,
