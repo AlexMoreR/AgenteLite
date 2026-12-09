@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import { generateAgentReply } from "@/lib/agent-ai";
 import { HELP_ASSISTANT_SYSTEM_PROMPT_HEADER } from "@/lib/help-assistant/instructions";
 import { HELP_KNOWLEDGE_BASE } from "@/lib/help-assistant/knowledge";
@@ -47,7 +48,9 @@ export async function runHelpCopilotAction(input: {
   const systemPrompt = `${HELP_ASSISTANT_SYSTEM_PROMPT_HEADER}\n\n${HELP_KNOWLEDGE_BASE}`;
 
   try {
+    const membership = await prisma.workspaceMember.findFirst({ where: { userId: session.user.id, isActive: true }, select: { workspaceId: true } }).catch(() => null);
     const reply = await generateAgentReply({
+      workspaceId: membership?.workspaceId,
       systemPrompt,
       rawSystemPrompt: true,
       temperature: 0.3,

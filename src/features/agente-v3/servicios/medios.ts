@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { leerArchivoDelChat, transcribirAudioAhora } from "@/lib/transcripcion-de-audios";
 
 /**
@@ -28,9 +29,8 @@ export type FotoLeida = {
 const MODELO = "gpt-4.1-mini";
 
 /** Mira la foto y dice si es mobiliario de salon. null = no se pudo ver. */
-export async function leerFotoParaElV3(mediaUrl: string | null): Promise<FotoLeida | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey || !mediaUrl) return null;
+export async function leerFotoParaElV3(mediaUrl: string | null, workspaceId?: string | null): Promise<FotoLeida | null> {
+  if (!mediaUrl) return null;
 
   const archivo = await leerArchivoDelChat(mediaUrl);
   if (!archivo) return null;
@@ -39,33 +39,26 @@ export async function leerFotoParaElV3(mediaUrl: string | null): Promise<FotoLei
   const imagen = `data:${tipo};base64,${archivo.bytes.toString("base64")}`;
 
   try {
-    const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(25_000),
-      body: JSON.stringify({
-        model: MODELO,
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
+    const respuesta = await llamarIA({
+      workspaceId,
+      origen: "agente-v3-foto",
+      modeloOpenAI: MODELO,
+      temperatura: 0,
+      json: true,
+      maxTokens: 200,
+      timeoutMs: 25_000,
+      sistema:
               "Miras una foto que una clienta le mandó por WhatsApp a Magilus, fabricante de mobiliario para peluquerías, barberías, spa, estética y salones de belleza. " +
               'Responde SOLO un JSON: {"es_mobiliario": true|false, "descripcion": "<qué se ve, en una frase corta en español>"}. ' +
               "es_mobiliario es true si lo principal de la foto es un mueble o equipo de salón: camillas, sillas de peluquería o barbería, lavacabezas, tocadores, poltronas, mesas de manicura, butacos, carritos auxiliares, escaleras, biombos, tarimas, o una captura de un producto así. " +
               "Es false si es un comprobante o pantallazo de pago, un documento, un texto, una foto de su local o de un espacio vacío, una persona, o algo que no se entiende.",
-          },
-          { role: "user", content: [{ type: "image_url", image_url: { url: imagen } }] },
-        ],
-      }),
+      imagenes: [imagen],
     });
-    if (!respuesta.ok) {
-      console.warn("[agente-v3] foto: el modelo respondio", respuesta.status);
+    if (!respuesta) {
+      console.warn("[agente-v3] foto: no hay clave de IA");
       return null;
     }
-    const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const crudo = JSON.parse(datos.choices?.[0]?.message?.content ?? "{}") as { es_mobiliario?: unknown; descripcion?: unknown };
+    const crudo = JSON.parse(respuesta.texto) as { es_mobiliario?: unknown; descripcion?: unknown };
     return {
       esMobiliario: crudo.es_mobiliario === true,
       descripcion: typeof crudo.descripcion === "string" ? crudo.descripcion.trim().slice(0, 300) : "",

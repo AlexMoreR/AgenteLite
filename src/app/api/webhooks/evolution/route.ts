@@ -3100,7 +3100,7 @@ export async function POST(request: NextRequest) {
       para el redactor; lo que ella escribio junto a la foto si va a las reglas.
     */
     if (messageType === "IMAGE") {
-      const foto = await leerFotoParaElV3(archivoGuardado);
+      const foto = await leerFotoParaElV3(archivoGuardado, channel.workspaceId);
       console.log("[EVOLUTION] v3_foto", {
         conversationId: conversation.id,
         vista: Boolean(foto),
@@ -3591,6 +3591,7 @@ export async function POST(request: NextRequest) {
     let latestIncomingImageAnalysis: string | null = null;
     latestIncomingImageAnalysis = shouldAnalyzeImage && resolvedCurrentMediaUrl
       ? await analyzeImageForAgent({
+          workspaceId: channel.workspaceId,
           imageUrl: resolvedCurrentMediaUrl,
           model: agent.model,
         })
@@ -4488,6 +4489,7 @@ export async function POST(request: NextRequest) {
           ...(aiDrivenFlows && !hardFlowReply ? [ENVIAR_FLUJO_TOOL] : []),
         ];
         replyText = await generateAgentReply({
+          workspaceId: channel.workspaceId,
           model: agent.model,
           systemPrompt: effectiveSystemPrompt,
           fallbackMessage: agent.fallbackMessage,

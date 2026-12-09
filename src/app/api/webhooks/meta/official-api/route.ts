@@ -1617,6 +1617,7 @@ export async function POST(request: Request) {
         ];
 
         let iaText = await generateAgentReply({
+          workspaceId: config.workspaceId,
           model: iaAgent.model,
           systemPrompt: effectiveSystemPrompt,
           fallbackMessage: iaAgent.fallbackMessage,

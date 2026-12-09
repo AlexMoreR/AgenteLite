@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { leerClaveClaudeDelNegocio } from "@/lib/ia-clave";
 
 /*
@@ -65,11 +67,19 @@ function claveDeOpenAI() {
   return process.env.OPENAI_API_KEY?.trim() || null;
 }
 
+const negocioActual = new AsyncLocalStorage<string>();
+
+/** Todo lo que corra dentro de `fn` usa la clave de este negocio aunque la llamada no pase workspaceId (cadenas largas como los flujos por producto). */
+export function conNegocioDeIA<T>(workspaceId: string, fn: () => T): T {
+  return negocioActual.run(workspaceId, fn);
+}
+
 /** La clave de Claude que vale para este negocio: la que pegó el negocio y, si no, ANTHROPIC_API_KEY. */
 export async function claveDeClaude(workspaceId?: string | null): Promise<{ clave: string; origen: "negocio" | "servidor" } | null> {
-  if (workspaceId) {
+  const negocio = workspaceId || negocioActual.getStore();
+  if (negocio) {
     try {
-      const guardada = await leerClaveClaudeDelNegocio(workspaceId);
+      const guardada = await leerClaveClaudeDelNegocio(negocio);
       if (guardada) return { clave: guardada, origen: "negocio" };
     } catch (error) {
       console.warn("[ia] no se pudo leer la clave de Claude del negocio:", error instanceof Error ? error.message : String(error));
@@ -152,19 +162,20 @@ async function causaDeLaRespuesta(respuesta: Response): Promise<string> {
   return crudo.slice(0, 120);
 }
 
-async function pedirConReintento(
+async function pedirConReintento<T>(
   proveedor: Proveedor,
   origen: string,
   hacer: () => Promise<Response>,
-  leer: (respuesta: Response) => Promise<string>,
-): Promise<string> {
+  leer: (respuesta: Response) => Promise<T>,
+): Promise<T> {
   let ultimo: ErrorDeIA | null = null;
   for (let intento = 0; intento < 2; intento += 1) {
     try {
       const respuesta = await hacer();
       if (respuesta.ok) return await leer(respuesta);
       const causa = await causaDeLaRespuesta(respuesta);
-      const reintentable = respuesta.status === 429 || respuesta.status >= 500;
+      // Sin saldo (insufficient_quota) no mejora esperando: no se reintenta.
+      const reintentable = (respuesta.status === 429 && !/insufficient_quota|credit balance/i.test(causa)) || respuesta.status >= 500;
       ultimo = new ErrorDeIA(`${proveedor} ${respuesta.status} ${causa}`.trim(), proveedor, respuesta.status, reintentable);
     } catch (error) {
       if (error instanceof ErrorDeIA) {
@@ -181,30 +192,42 @@ async function pedirConReintento(
   throw ultimo ?? new ErrorDeIA(`${proveedor} falló`, proveedor, null, false);
 }
 
+/** Una llamada cruda a /v1/messages (con 1 reintento ante 429, 5xx o tiempo agotado). Devuelve el JSON de la respuesta. Lanza ErrorDeIA si falla. */
+export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown>, opciones: { origen?: string; timeoutMs?: number } = {}): Promise<ClaudeRespuesta> {
+  return pedirConReintento(
+    "claude",
+    opciones.origen ?? "ia",
+    () =>
+      fetch(URL_CLAUDE, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": clave, "anthropic-version": VERSION_ANTHROPIC },
+        body: JSON.stringify({ model: MODELO_CLAUDE, ...cuerpo }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(opciones.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
+      }),
+    async (respuesta) => (await respuesta.json()) as ClaudeRespuesta,
+  );
+}
+
+export type ClaudeRespuesta = {
+  stop_reason?: string;
+  content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: unknown }>;
+};
+
+export const textoDeClaude = (datos: ClaudeRespuesta) =>
+  (datos.content ?? []).filter((bloque) => bloque.type === "text").map((bloque) => bloque.text ?? "").join("").trim();
+
 /** Llama a Claude Haiku con una clave dada. Lanza ErrorDeIA si falla (tras 1 reintento ante 429, 5xx o tiempo agotado). */
 export async function llamarClaudeConClave(clave: string, pedido: PedidoIA): Promise<string> {
   const origen = pedido.origen ?? "ia";
   const mensajes = mensajesParaClaude(mensajesDelPedido(pedido));
   if (mensajes.length === 0) throw new ErrorDeIA("claude: no hay nada que preguntar", "claude", null, false);
-  const sistema = pedido.json ? `${pedido.sistema}\n\n${INSTRUCCION_JSON}` : pedido.sistema;
-  const cuerpo: Record<string, unknown> = { model: MODELO_CLAUDE, max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
+  const sistema = pedido.json ? `${pedido.sistema}
+
+${INSTRUCCION_JSON}` : pedido.sistema;
+  const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
   if (pedido.temperatura !== undefined) cuerpo.temperature = Math.min(1, Math.max(0, pedido.temperatura));
-  const texto = await pedirConReintento(
-    "claude",
-    origen,
-    () =>
-      fetch(URL_CLAUDE, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": clave, "anthropic-version": VERSION_ANTHROPIC },
-        body: JSON.stringify(cuerpo),
-        cache: "no-store",
-        signal: AbortSignal.timeout(pedido.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
-      }),
-    async (respuesta) => {
-      const datos = (await respuesta.json()) as { content?: Array<{ type?: string; text?: string }> };
-      return (datos.content ?? []).filter((bloque) => bloque.type === "text").map((bloque) => bloque.text ?? "").join("").trim();
-    },
-  );
+  const texto = textoDeClaude(await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs }));
   if (!pedido.json) return texto;
   const json = extraerJson(texto);
   if (!json) {

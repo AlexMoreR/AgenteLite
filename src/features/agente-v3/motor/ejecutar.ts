@@ -429,6 +429,7 @@ async function evaluar(
       : null;
 
   const intencionesReconocidas = await clasificarIntenciones({
+    workspaceId: input.workspaceId,
     mensaje: input.mensaje,
     reglas: libro.reglas,
     historial: input.historial,

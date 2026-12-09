@@ -1,3 +1,5 @@
+import { claveDeClaude, llamarClaudeConClave, pedirAClaude, textoDeClaude, mensajesParaClaude, type MensajeIA } from "@/lib/ia-claude";
+
 type ConversationTurn = {
   direction: "INBOUND" | "OUTBOUND";
   content: string | null;
@@ -43,6 +45,8 @@ type OpenAIChatMessage =
 type AgentToolHandler = (args: Record<string, unknown>) => Promise<string | Record<string, unknown> | null> | string | Record<string, unknown> | null;
 
 type GenerateAgentReplyInput = {
+  /** El negocio: de ahí sale la clave de Claude (Claude Haiku contesta primero; OpenAI y Gemini quedan de respaldo). */
+  workspaceId?: string | null;
   model?: string | null;
   systemPrompt?: string | null;
   fallbackMessage?: string | null;
@@ -56,6 +60,7 @@ type GenerateAgentReplyInput = {
 };
 
 type ImageAnalysisInput = {
+  workspaceId?: string | null;
   imageUrl: string;
   model?: string | null;
   provider?: "openai" | "gemini";
@@ -322,6 +327,23 @@ async function analyzeWithOpenAI(imageUrl: string, apiKey: string, model?: strin
   return data.choices?.[0]?.message?.content?.trim() || null;
 }
 
+async function analyzeWithClaude(imageUrl: string, apiKey: string) {
+  const resolvedImageUrl = await resolveImageDataUrl(imageUrl);
+  if (!resolvedImageUrl) {
+    return null;
+  }
+
+  const text = await llamarClaudeConClave(apiKey, {
+    origen: "agent-ai-imagen",
+    sistema: "Eres un analista visual para WhatsApp. Responde de forma breve y directa, e incluye los atributos visibles del objeto o producto.",
+    usuario: "¿Qué hay en esta imagen? Describe también los atributos visibles.",
+    imagenes: [resolvedImageUrl],
+    temperatura: 0,
+    maxTokens: 120,
+  });
+  return text || null;
+}
+
 async function analyzeWithGemini(imageUrl: string, apiKey: string, model?: string | null) {
   const resolvedImageUrl = await resolveImageDataUrl(imageUrl);
   if (!resolvedImageUrl) {
@@ -475,6 +497,18 @@ export async function transcribeAudioForAgent(input: AudioTranscriptionInput) {
 }
 
 export async function analyzeImageForAgent(input: ImageAnalysisInput) {
+  const claude = await claveDeClaude(input.workspaceId);
+  if (claude) {
+    try {
+      const text = await analyzeWithClaude(input.imageUrl, claude.clave);
+      if (text) {
+        return text;
+      }
+    } catch (error) {
+      console.error("[AGENT_AI] image_analysis_failed:claude", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
 
@@ -512,6 +546,77 @@ async function buildOpenAIChatMessages(input: GenerateAgentReplyInput) {
     role: message.role,
     content: toOpenAIContent(message.parts),
   }));
+}
+
+async function buildClaudeMessages(input: GenerateAgentReplyInput) {
+  const messages = await buildMessages(input);
+  return messages.map((message): MensajeIA => ({
+    rol: message.role,
+    texto: message.parts
+      .filter((part): part is Extract<ConversationMessagePart, { kind: "text" }> => part.kind === "text")
+      .map((part) => part.text)
+      .join("\n\n")
+      .trim(),
+    imagenes: message.parts.filter((part): part is Extract<ConversationMessagePart, { kind: "image" }> => part.kind === "image").map((part) => part.url),
+  }));
+}
+
+async function generateWithClaude(input: GenerateAgentReplyInput, apiKey: string) {
+  const messages = await buildClaudeMessages(input);
+  return llamarClaudeConClave(apiKey, {
+    origen: "agent-ai",
+    sistema: buildInstructions(input),
+    mensajes: messages,
+    maxTokens: 512,
+    temperatura: input.temperature ?? (input.rawSystemPrompt ? 0.2 : 0.7),
+  });
+}
+
+/** Lo mismo que generateWithOpenAIAndTools pero con el uso de herramientas de Anthropic (tool_use / tool_result). */
+async function generateWithClaudeAndTools(input: GenerateAgentReplyInput, apiKey: string) {
+  const system = buildInstructions(input);
+  const messages: Array<{ role: "user" | "assistant"; content: unknown }> = mensajesParaClaude(await buildClaudeMessages(input));
+  const tools = (input.tools ?? []).map((tool) => ({
+    name: tool.function.name,
+    description: tool.function.description ?? "",
+    input_schema: tool.function.parameters,
+  }));
+  const maxIterations = Math.max(1, input.maxToolIterations ?? 4);
+
+  let remainingIterations = maxIterations;
+  while (remainingIterations-- > 0) {
+    const data = await pedirAClaude(
+      apiKey,
+      { max_tokens: 512, system, messages, tools, temperature: Math.min(1, input.temperature ?? (input.rawSystemPrompt ? 0.2 : 0.7)) },
+      { origen: "agent-ai-herramientas", timeoutMs: 40_000 },
+    );
+    const toolUses = (data.content ?? []).filter((block) => block.type === "tool_use");
+    if (data.stop_reason !== "tool_use" || toolUses.length === 0) {
+      return textoDeClaude(data);
+    }
+
+    messages.push({ role: "assistant", content: data.content });
+    const results: Array<Record<string, unknown>> = [];
+    for (const toolUse of toolUses) {
+      const handler = input.toolHandlers?.[toolUse.name ?? ""];
+      let toolResult: string | Record<string, unknown> | null;
+      if (!handler) {
+        toolResult = { ok: false, error: `No hay un manejador disponible para la herramienta ${toolUse.name}.` };
+      } else {
+        const rawArgs = toolUse.input;
+        const parsedArgs = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};
+        try {
+          toolResult = await handler(parsedArgs);
+        } catch (error) {
+          toolResult = { ok: false, error: error instanceof Error ? error.message : String(error) };
+        }
+      }
+      results.push({ type: "tool_result", tool_use_id: toolUse.id, content: typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult ?? {}) });
+    }
+    messages.push({ role: "user", content: results });
+  }
+
+  return "";
 }
 
 async function buildGeminiMessages(input: GenerateAgentReplyInput) {
@@ -700,18 +805,26 @@ async function generateWithGemini(input: GenerateAgentReplyInput, apiKey: string
 }
 
 export async function generateAgentReply(input: GenerateAgentReplyInput) {
+  const claude = await claveDeClaude(input.workspaceId);
   const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
   const fallback =
     input.fallbackMessage?.trim() ||
     "Gracias por escribirnos. En un momento te ayudo con tu solicitud.";
 
-  if (!openAiApiKey && !geminiApiKey) {
+  if (!claude && !openAiApiKey && !geminiApiKey) {
     console.warn("[AGENT_AI] no_provider_key");
     return fallback;
   }
 
-  const attempts: Array<{ provider: "openai" | "gemini"; run: () => Promise<string> }> = [];
+  const attempts: Array<{ provider: "claude" | "openai" | "gemini"; run: () => Promise<string> }> = [];
+
+  if (claude) {
+    attempts.push({
+      provider: "claude",
+      run: () => (input.tools?.length ? generateWithClaudeAndTools(input, claude.clave) : generateWithClaude(input, claude.clave)),
+    });
+  }
 
   if (openAiApiKey) {
     attempts.push({
@@ -737,7 +850,7 @@ export async function generateAgentReply(input: GenerateAgentReplyInput) {
         return text;
       }
     } catch (error) {
-      console.error(`[AGENT_AI] provider_failed:${attempt.provider}`, error);
+      console.error(`[AGENT_AI] provider_failed:${attempt.provider}`, error instanceof Error ? error.message : String(error));
     }
   }
 

@@ -10,6 +10,7 @@ import { getOfficialApiChatbotBuilderState } from "@/lib/official-api-chatbot";
 import { defaultAgentTrainingConfig, parseAgentTrainingConfig } from "@/lib/agent-training";
 import type { CommercialConversationContext } from "@/lib/commercial-stage";
 import { generateAgentReply } from "@/lib/agent-ai";
+import { conNegocioDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 
 type ConversationLine = {
@@ -1110,7 +1111,12 @@ export function resolveProductScopedFlowIds(input: {
   return allowed;
 }
 
-export async function resolveAgentProductFlowReply(input: {
+export async function resolveAgentProductFlowReply(input: Parameters<typeof resolverRespuestaDeFlujos>[0]) {
+  // Toda IA que se llame adentro (selector de flujos, condiciones) usa la clave de Claude de este negocio.
+  return conNegocioDeIA(input.workspaceId, () => resolverRespuestaDeFlujos(input));
+}
+
+async function resolverRespuestaDeFlujos(input: {
   agentId: string;
   workspaceId: string;
   latestUserMessage: string | null;

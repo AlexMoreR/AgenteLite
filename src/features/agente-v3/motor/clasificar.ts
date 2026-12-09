@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import type { ReglaV3 } from "../domain/reglas";
 import type { FotoDelCliente } from "./foto-y-precio";
 
@@ -9,7 +10,7 @@ import type { FotoDelCliente } from "./foto-y-precio";
  * catálogo entero. Con eso, una respuesta rara se corrige cambiando una frase del libro y no
  * peleándole a un prompt de veinte mil caracteres.
  *
- * Si no hay clave de OpenAI, si la llamada falla o si tarda, devuelve vacío: el motor sigue con
+ * Si no hay clave de IA (Claude u OpenAI), si la llamada falla o si tarda, devuelve vacío: el motor sigue con
  * las reglas por frase, que no necesitan IA. Un agente que se queda mudo porque la IA no contestó
  * es peor que uno que responde de más.
  */
@@ -18,6 +19,8 @@ const MODELO = "gpt-4.1-mini";
 const PLAZO_MS = 8000;
 
 export async function clasificarIntenciones(input: {
+  /** El negocio: de ahí sale la clave de Claude. */
+  workspaceId?: string | null;
   mensaje: string;
   reglas: ReglaV3[];
   /** Los últimos mensajes, del más viejo al más nuevo: "si" o "el negro" no se entienden solos. */
@@ -42,11 +45,6 @@ export async function clasificarIntenciones(input: {
     return [];
   }
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
-    return [];
-  }
-
   const lista = candidatas
     .map((regla) => `- ${regla.id}: ${regla.cuando.tipo === "intencion" ? regla.cuando.descripcion : ""}`)
     .join("\n");
@@ -57,26 +55,20 @@ export async function clasificarIntenciones(input: {
     .join("\n");
 
   try {
-    const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(PLAZO_MS),
-      body: JSON.stringify({
-        model: MODELO,
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
+    const respuesta = await llamarIA({
+      workspaceId: input.workspaceId,
+      origen: "agente-v3-clasificar",
+      modeloOpenAI: MODELO,
+      temperatura: 0,
+      json: true,
+      maxTokens: 300,
+      timeoutMs: PLAZO_MS,
+      sistema:
               "Eres un clasificador. Te doy intenciones posibles y el ultimo mensaje de un cliente de WhatsApp. " +
               "Devuelves SOLO un JSON {\"ids\":[...]} con los ids de las intenciones que de verdad encajan con ese " +
               "mensaje. Si ninguna encaja, devuelves {\"ids\":[]}. No inventes ids. Ante la duda, no la incluyas: " +
               "es preferible que el agente no haga nada a que haga lo que no le pidieron.",
-          },
-          {
-            role: "user",
-            content:
+      usuario:
               `Intenciones:
 ${lista}
 
@@ -103,16 +95,8 @@ ${contexto || "(no hay)"}
                 : "") +
               `Ultimo mensaje del cliente:
 ${input.mensaje}`,
-          },
-        ],
-      }),
     });
-
-    if (!respuesta.ok) {
-      return [];
-    }
-    const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const crudo = datos.choices?.[0]?.message?.content?.trim();
+    const crudo = respuesta?.texto.trim();
     if (!crudo) {
       return [];
     }

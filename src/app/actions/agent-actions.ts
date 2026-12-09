@@ -1584,6 +1584,7 @@ export async function runAgentPromptCopilotAction(input: {
   );
 
   const rawResponse = await generateAgentReply({
+    workspaceId,
     model: agent.model,
     systemPrompt: instructions,
     fallbackMessage: JSON.stringify(fallbackSuggestion),
@@ -4325,6 +4326,7 @@ export async function simulateAgentReplyAction(input: {
   }
 
   const reply = await generateAgentReply({
+    workspaceId: membership.workspace.id,
     model: agent.model,
     systemPrompt: agent.systemPrompt,
     fallbackMessage: agent.fallbackMessage,
