@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { completarConfig } from "../lib/config.mjs";
 import { ErrorDeEtapa, subir } from "../lib/etapas.mjs";
-import { pruebaDeArranque } from "../lib/prueba-de-arranque.mjs";
+import { censurar, pruebaDeArranque } from "../lib/prueba-de-arranque.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 let pruebas = 0;
@@ -177,6 +177,25 @@ try {
     const r = await pruebaDeArranque({ repo: { pruebaDeArranque: BLOQUE }, commit, carpeta: REPO, ejecutar, ssh: { comando: ["ssh"], destino: "x" } });
     assert.equal(intentos, 2, "volvió a intentar la red");
     assert.equal(r.ok, false);
+  });
+
+  await prueba("seguridad: el log no filtra valores de producción y la limpieza corre sin la señal de la tarjeta", async () => {
+    const llamadas = [];
+    const ejecutar = async (comando, opciones) => {
+      const remoto = comando.at(-1);
+      llamadas.push({ remoto, sinSenal: opciones.sinSenal === true });
+      if (remoto.startsWith("docker inspect -f '{{json")) return { codigo: 0, salida: JSON.stringify(["AUTH_SECRET=super-secreto-123", "NODE_ENV=production"]), errores: "" };
+      if (remoto.startsWith("curl ")) return { codigo: 7, salida: "\n000", errores: "" };
+      if (remoto.startsWith("docker logs")) return { codigo: 0, salida: "Error: AUTH_SECRET=super-secreto-123 no sirve\npostgresql://usuario:clave-larga@db:5432/x", errores: "" };
+      return { codigo: 0, salida: "", errores: "" };
+    };
+    const { commit } = ramaNueva("secretos");
+    const r = await pruebaDeArranque({ repo: { pruebaDeArranque: BLOQUE }, commit, carpeta: REPO, ejecutar, ssh: { comando: ["ssh"], destino: "x" } });
+    assert.equal(r.ok, false);
+    assert.ok(!JSON.stringify(r).includes("super-secreto-123") && !JSON.stringify(r).includes("clave-larga"), JSON.stringify(r));
+    assert.ok(r.lineasLog.some((l) => /AUTH_SECRET=\*\*\*/.test(l)));
+    assert.equal(censurar("https://u:p@h/x"), "https://u:***@h/x");
+    assert.equal(llamadas.find((l) => l.remoto.startsWith("docker rm -f")).sinSenal, true, "limpiar no hereda la señal de la tarjeta");
   });
 
   await prueba("config: el bloque se valida y una config sin él sigue cargando", () => {
