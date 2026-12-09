@@ -157,6 +157,26 @@ try {
     assert.ok(!r.plan[0].prompt.includes("Ya se le avisaron por WhatsApp"), "con 3 rondas no se avisa");
   });
 
+  await prueba("12 h: una pregunta de caso raro con más de 12 h sin respuesta se planea con la opción recomendada, queda en «Lo que asumí» y no se vuelve a preguntar", async () => {
+    const { preguntas, crm } = crmFalso();
+    const previa = { pregunta: "¿Cuánto es el abono mínimo?", categoria: "caso_raro", ronda: 1, cuando: new Date(Date.now() - 14 * 3_600_000).toISOString(), sigueCon: "30 % del valor" };
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]", { resultado: { preguntaPrevia: previa, preguntasPrevias: [previa] } }), crm);
+    assert.match(r.salida.plan, /PLAN para/, "se planea, no espera");
+    assert.equal(preguntas.length, 0, "la pregunta ya hecha no se repite");
+    assert.equal(r.plan.length, 1);
+    assert.ok(r.plan[0].prompt.includes("Lo que asumí"));
+    assert.ok(r.plan[0].prompt.includes("¿Cuánto es el abono mínimo? — sigue con: 30 % del valor"), "la opción recomendada entra al plan como asumida");
+  });
+
+  await prueba("12 h: la de plata sigue esperando (no se asume como las de caso raro) y la de caso raro con menos de 12 h tampoco", async () => {
+    for (const [categoria, horas] of [["plata", 30], ["politica", 30], ["caso_raro", 6]]) {
+      const { crm } = crmFalso();
+      const previa = { pregunta: "¿Cuánto es el abono mínimo?", categoria, ronda: 1, cuando: new Date(Date.now() - horas * 3_600_000).toISOString(), sigueCon: "OPCION-DE-LA-PREGUNTA-VIEJA" };
+      const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]", { resultado: { preguntaPrevia: previa, preguntasPrevias: [previa] } }), crm);
+      assert.ok(!(r.plan[0]?.prompt ?? "").includes("OPCION-DE-LA-PREGUNTA-VIEJA"), `${categoria} con ${horas} h no se asume`);
+    }
+  });
+
   await prueba("con una ronda vieja ya contestada: igual se avisa la duda nueva y se sigue", async () => {
     const { preguntas, crm } = crmFalso();
     const viejas = [{ pregunta: "otra pregunta", categoria: "politica", ronda: 1, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }];

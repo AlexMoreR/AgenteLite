@@ -38,6 +38,32 @@ export function seLePreguntaAlDueno(decision) {
   return false;
 }
 
+/** 9-dic-2026: horas sin respuesta desde las que una pregunta de caso raro o de la clienta (sin plata) se planea como supuesto. Igual que el CRM (HORAS_PARA_SOLTAR_PREGUNTA_PREVIA). */
+export const HORAS_PARA_ASUMIR = 12;
+
+/**
+ * LA REGLA DE LAS 12 h, DEL LADO DEL COORDINADOR (9-dic-2026). El CRM ya deja de frenar una pregunta previa de caso raro o de la clienta
+ * con más de 12 h sin respuesta (reglas-trabajador.ts: preguntaPreviaVencida) y la tarjeta vuelve a poder tomarse. Aquí se decide qué
+ * hace el Coordinador con ella: planear con la opción recomendada (`sigueCon`, o «lo que dice el plan») y dejarla escrita en «Lo que asumí».
+ * SEO se trata como caso raro. Plata y política NUNCA se asumen: siguen esperando al dueño; una de la clienta que toca precios, envíos,
+ * garantía o promesas tampoco (seLePreguntaAlDueno). Una ya respondida (`respondidaEn`) no entra: lo respondido no se vuelve a preguntar.
+ * Pura. `ahora`: milisegundos (Date.now()). -> { categoria, pregunta, sigueCon, horas } o null.
+ */
+export function preguntaQueSeAsume(tarjeta, ahora = Date.now()) {
+  const previa = tarjeta?.resultado?.preguntaPrevia;
+  if (!previa || typeof previa !== "object" || previa.respondidaEn) return null;
+  const pregunta = String(previa.pregunta ?? "").replace(/\s+/g, " ").trim();
+  if (!pregunta) return null;
+  const cruda = categoriaDe(previa.categoria) ?? (String(previa.categoria ?? "").trim().toLowerCase() === "seo" ? "caso_raro" : null);
+  if (!cruda || seLePreguntaAlDueno({ categoria: cruda, pregunta })) return null;
+  const desde = typeof previa.cuando === "string" ? Date.parse(previa.cuando) : Number.NaN;
+  if (!Number.isFinite(desde)) return null;
+  const horas = (ahora - desde) / 3_600_000;
+  if (horas <= HORAS_PARA_ASUMIR) return null;
+  const sigueCon = String(previa.sigueCon ?? "").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_OPCION) || OPCION_POR_DEFECTO;
+  return { categoria: cruda, pregunta, sigueCon, horas: Math.floor(horas) };
+}
+
 const CLAVES = Object.keys(CATEGORIAS_DE_DECISION);
 const TOPE_DE_LETRAS_DE_UN_MANUAL = 12000;
 

@@ -627,7 +627,7 @@ etapa falla, el Coordinador (`lib/bucle.mjs`, `lib/diagnostico.mjs`):
 
 | Categoría | Qué pasó | Qué hace el Coordinador |
 |---|---|---|
-| `nube_sin_resultado` | la sesión de la nube no dejó `inicio:` ni ningún commit en `nube.sinSenalMinutos` (20), o no dejó `resultado:` en `nube.esperaMinutos` (120) | desde el 25-nov-2026 es una de las **fallas repetidas** (abajo): se reintenta en una sesión nueva de la nube, con el link en la causa |
+| `nube_sin_resultado` | la sesión de la nube no dejó `inicio:` ni ningún commit en `nube.sinSenalMinutos` (20), o no dejó `resultado:` en `nube.esperaMinutos` (120) | desde el 9-dic-2026 es una **sesión muerta**: la tarjeta vuelve a la fila (`sesion_muerta`, «no cuenta») y se lanza en una sesión nueva de la nube, con el link en la causa; no cuenta como intento y nunca termina en ERROR por esto |
 | `nube_pregunta` | la sesión dejó el commit vacío `pregunta: <…>` (no pregunta en el chat) | ERROR enseguida con la pregunta y el link |
 | `nube_sin_acceso_repo` | `claude --cloud` no conectó el repo (log: "GitHub app is not installed" / `github_preflight_failed`) o la sesión fija no responde | ERROR enseguida ("la nube no tiene acceso al repo"); el proyecto no va a la nube en `nube.sinAccesoMinutos` (60); **no se repara sola** |
 | `revision_no_paso` | los 4 revisores (ver "La revisión de los 4") siguieron pidiendo cambios tras 2 correcciones | ERROR con el revisor, lo que pide y el link de la sesión; **no se repara sola** |
@@ -643,7 +643,7 @@ ya no escalan a la 2.ª falla igual. Usan el tope de 3 reparaciones del CRM (`pu
 
 | Falla | Categoría | Estrategias, en orden |
 |---|---|---|
-| la nube no dio señal | `nube_sin_resultado` | `sesion_nueva` (siempre una sesión nueva, nunca la de antes) → `opus` → `plan_nuevo` |
+| la nube no dio señal (o nunca lanzó) | `nube_sin_resultado` | desde el 9-dic-2026 es una **sesión muerta**: vuelve a la fila y se lanza en una `sesion_nueva` (nunca la de antes), sin contar como intento y sin llegar nunca a ERROR (ver `lib/sin-latido.mjs`) |
 | no cambió nada (y no está en main) | `no_cambio_nada` | `plan_nuevo` (se vuelve a planear con el main de hoy) → `opus` → `nube` |
 | fallaron las pruebas | `fallan_pruebas` | `arreglo` (con el log completo) → `opus` → `nube` (se construye y verifica en la nube) |
 | subió y no arrancó | `subida_revertida` | «Arreglo de subida: …» o reintento (ver "Subida deshecha"); antes de deshacer espera el piso de 15 min y lee `/var/log/crm-actualizar.log` por SSH |
@@ -978,11 +978,30 @@ agotado se suelta sin usar Claude, el respaldo de Claude) y la alerta de uso de 
 - `lib/diagnostico.mjs`: clasifica una falla, decide (reparar, partir, esperar, escalar) y escribe el resumen de 3 líneas.
 - `lib/medir.mjs`, `lib/candado-de-build.mjs`, `lib/recoger-errores.mjs`: medir el tamaño y las dependencias antes de planear, que los builds no choquen y recoger los errores viejos (ver arriba).
 - `lib/atasco.mjs`: detecta una sesión quieta (sin archivos ni procesador por 15 min).
-- `lib/sin-latido.mjs` (18-nov-2026): cada 15 min (sin Claude) mira las tarjetas que este Coordinador tomó; la que lleva más de 30 min
-  sin señal (último latido, en `<carpetaTrabajo>/sin-latido.json`) y no es de una sesión viva se suelta sola una vez a la fila (desde
-  main); la 2.ª vez, ERROR y UN WhatsApp al dueño (`crm.aviso` "necesita"); si dejó una pregunta ("pregunta:" en su rama), ERROR con la
-  pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola lo que quedó a medias, sin contar como
-  intento. Se cambia con `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 30 }` en `config.local.json` (opcional).
+- `lib/sin-latido.mjs` (18-nov-2026; reescrito el 9-dic-2026, «la fila nunca se queda parada en silencio», parte 4): cada 15 min (sin Claude)
+  mira las tarjetas que este Coordinador tomó; la que lleva más de **10 min** (antes 30) sin señal (último latido, en
+  `<carpetaTrabajo>/sin-latido.json`) y no es de una sesión viva es una **sesión muerta**: se suelta sola (`/soltar` con la categoría
+  `sesion_muerta`, «no cuenta») y vuelve a la fila, y se lanza en una **sesión nueva**. **No cuenta como intento ni como espera seguida y nunca
+  termina en ERROR por esta causa**, por muchas veces que se repita (el CRM, que también suelta a los 10 min, avisa a Alexander desde la 3.ª
+  muerte seguida). Una sesión suya que sigue viva y latiendo no se suelta nunca. Si dejó una pregunta ("pregunta:" en su rama), ERROR con la
+  pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola lo que quedó a medias. Se cambia con
+  `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 10 }` en `config.local.json` (opcional).
+- **El latido de cada tarjeta manda `tomadaEn`** (la hora en que esta sesión la tomó, la que devuelve `/tomar`). Si el CRM ya soltó la tarjeta
+  (sesión muerta, venció) o la tiene otra sesión, **rechaza el latido (409)** y el Coordinador **corta esa sesión** sin llamar `/error`
+  (`crearLatidoDeLaTarjeta`, `lib/latido.mjs`). Un fallo de red o un 502 no corta nada.
+- **Señal de recuperación** (`lib/latido.mjs` → `planificador.recuperar`, `bucle.mjs`): cuando el vigilante de la fila del CRM ve la fila parada,
+  deja `recuperate: true` en la respuesta del latido del Coordinador. Este revisa YA las sesiones sin señal (sin esperar los 15 min), suelta las
+  muertas, olvida lo que creía de la fila (se recalcula) y despierta la vuelta para volver a pedir tarea. Queda en el registro («señal de
+  recuperación del CRM: …», `lineaDeLaRecuperacion` en `lib/diagnostico.mjs`). Si el CRM no la manda, no cambia nada.
+- **Sesión muerta en la nube** (`nube_sin_resultado`, que incluye `nunca_lanzo`; `lib/diagnostico.mjs`): ya no es una reparación ni una
+  alerta: la tarjeta vuelve a la fila (`/soltar`, categoría `sesion_muerta`, causa `[causa externa] sesión muerta: … — <link>`) y el siguiente
+  lanzamiento abre una sesión NUEVA (`tuvoNubeSinSenal`). No cuenta como intento ni como espera seguida y nunca llega a ERROR por esa causa;
+  queda en la bitácora como «sesión nueva, no cuenta como intento». Una etapa que se pasa de su tiempo máximo (20 / 90 / 180 min) con la sesión
+  viva se maneja igual que antes (no cambió ni ese tiempo ni el tope de 3 reparaciones).
+- **Regla de las 12 h** (`lib/decisiones-del-dueno.mjs`: `preguntaQueSeAsume`): una pregunta previa de caso raro o de la clienta (sin plata,
+  precios, envíos, garantía ni promesas; SEO cuenta como caso raro) que lleva más de 12 h sin respuesta se planea con la opción recomendada
+  (`sigueCon`) y queda escrita en «Lo que asumí»; no se vuelve a preguntar. Plata y política siguen esperando al dueño. Es la misma regla del CRM
+  (`preguntaPreviaVencida`).
 - `lib/resolver-choque.mjs`: la sesión corta de Claude que junta solo los archivos en conflicto del rebase y sus comprobaciones.
 - `lib/git.mjs`, `lib/procesos.mjs`, `lib/zonas.mjs`, `lib/crm.mjs`, `lib/config.mjs`, `lib/registro.mjs`.
 - La API del lado del CRM: `src/app/api/trabajador/tablero/*` y `src/features/tableros-inteligentes/services/trabajador.ts`;

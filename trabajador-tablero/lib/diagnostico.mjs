@@ -52,6 +52,9 @@ export const CATEGORIAS = [
   "depende_de_sin_main",
   // 29-nov-2026 («preguntar antes de planear»): al agente le faltó una decisión del dueño y asumió algo. No cuenta como intento.
   "decision_faltante",
+  // 9-dic-2026: la sesión murió (candado sin latido a los 10 min, la nube no dio señal o nunca lanzó). La tarjeta vuelve a la fila
+  // y se lanza en una sesión NUEVA; no cuenta como intento ni como espera seguida y nunca lleva a ERROR por esta causa.
+  "sesion_muerta",
   "otra",
 ];
 
@@ -735,7 +738,7 @@ export const TOPE_DE_INTENTOS_REALES = 2;
 export const MARCA_DE_CAUSA_EXTERNA = "[causa externa]";
 
 /** Categorías que NO son falla de la tarea: no cuentan como intento real. */
-const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante"]);
+const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante", "sesion_muerta", "nube_sin_resultado"]);
 
 /** ¿Este intento guardado cuenta como intento real? (sin mirar dónde empezó la cuenta; ver intentosRealesDe) */
 function cuentaComoIntentoReal(intento) {
@@ -963,6 +966,13 @@ function decidirSinCausa({ diagnostico, tarjeta = {}, etapa, config = {}, archiv
   }
 
   if (categoria === "limite_claude") return { accion: "esperar", cuenta: false, motivo: "límite de uso de Claude: se espera su reinicio" };
+
+  // 9-dic-2026 (la fila nunca se queda parada): la sesión murió (la nube no dio señal o nunca lanzó). La tarjeta vuelve a la fila y se
+  // lanza en una sesión NUEVA (nube.mjs: tuvoNubeSinSenal), sin contar como intento ni como espera seguida y sin llegar nunca a
+  // ERROR por esta causa. Una etapa que se pasó de su tiempo con la sesión viva (tiempo_agotado) NO entra aquí: sigue como hoy.
+  if (categoria === "nube_sin_resultado" || categoria === "sesion_muerta") {
+    return { accion: "esperar", cuenta: false, sesionMuerta: true, motivo: "la sesión murió: vuelve a la fila y se lanza en una sesión nueva (no cuenta como intento)" };
+  }
 
   // 28-nov-2026 (reglas 1 y 3): antes de reparar, partir o probar otra estrategia. Las fallas que no son de la tarea (choque con
   // main, PC cargado, carpeta trabada, esperar a la dependencia) no cuentan y siguen su camino.
@@ -1405,4 +1415,17 @@ export function textoDelAvisoDeReversion(titulo, motivo, reversion) {
   const espacio = LARGO_MAXIMO_DEL_AVISO - primera.length - ultima.length - 2 - "Motivo: ".length;
   const causa = enUnaLinea(causaDeLaReversion(motivo, reversion), Math.max(40, espacio));
   return recortarAviso([primera, `Motivo: ${causa}`, ultima].join("\n"));
+}
+
+/**
+ * 9-dic-2026: la SEÑAL DE RECUPERACIÓN. Cuando el vigilante de la fila del CRM ve la fila parada, la deja en la respuesta del latido
+ * del Coordinador (`recuperate: true`). El Coordinador revisa las sesiones sin señal, las suelta, recalcula la fila y vuelve a pedir
+ * tarea. Esta es la línea para la bitácora y el diagnóstico: qué se encontró y qué se hizo. Pura.
+ */
+export function lineaDeLaRecuperacion({ sueltas = [], preguntas = [], falloLaRevision = null } = {}) {
+  if (falloLaRevision) return `señal de recuperación del CRM: no pude revisar las sesiones sin señal (${enUnaLinea(String(falloLaRevision), 120)}); igual recalculo la fila y pido tarea`;
+  const partes = [];
+  partes.push(sueltas.length ? `solté ${sueltas.length} sesión(es) muerta(s) (${sueltas.join(", ")}): vuelven a la fila en sesión nueva, sin contar como intento` : "no había sesiones muertas que soltar");
+  if (preguntas.length) partes.push(`${preguntas.length} se quedaron con una pregunta (${preguntas.join(", ")})`);
+  return `señal de recuperación del CRM: ${partes.join("; ")}; recalculé la fila y volví a pedir tarea`;
 }

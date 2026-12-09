@@ -58,6 +58,8 @@ export const INTENTOS_DE_LA_BITACORA = 3;
 
 /** La línea "- Qué se intentó: intento N de 3 (…)". `queSeIntento`: { numero, de?, detalle? } o null (no registrado). */
 function lineaDeQueSeIntento(queSeIntento) {
+  // 9-dic-2026: la sesión muerta no cuenta como intento ni como espera seguida.
+  if (queSeIntento?.sinContar === true) return `- Qué se intentó: sesión nueva, no cuenta como intento${linea(queSeIntento?.detalle, 200) ? ` (${linea(queSeIntento.detalle, 200)})` : ""}`;
   const numero = Number(queSeIntento?.numero);
   if (!Number.isFinite(numero) || numero < 1) return "- Qué se intentó: no registrado";
   const de = Number(queSeIntento?.de) > 0 ? Number(queSeIntento.de) : INTENTOS_DE_LA_BITACORA;

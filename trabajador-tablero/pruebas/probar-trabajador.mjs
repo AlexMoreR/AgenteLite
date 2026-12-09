@@ -1371,8 +1371,9 @@ await prueba("29-oct: la nube que pregunta y el plan con preguntas van directo a
     assert.deepEqual([decision.accion, decision.cuenta], ["escalar", true], categoria);
   }
   // 25-nov-2026 (parte 2 de «las 4 fallas repetidas»): la nube sin señal ya no va directo al dueño: sesión nueva.
+  // 9-dic-2026: es una sesión muerta: vuelve a la fila en una sesión nueva, sin contar como intento.
   const sinSenal = decidir({ diagnostico: { categoria: "nube_sin_resultado", causa: "x" }, tarjeta: { reparaciones: 0, ultimosIntentos: [] }, etapa: "construir" });
-  assert.deepEqual([sinSenal.accion, sinSenal.cuenta, sinSenal.estrategia], ["reparar", true, "sesion_nueva"]);
+  assert.deepEqual([sinSenal.accion, sinSenal.cuenta, sinSenal.sesionMuerta], ["esperar", false, true]);
   const resumen = resumenDeEscalada({ tarjeta: {}, intentos: [], diagnostico: sinResultado });
   assert.match(resumen, new RegExp(LINK_PRUEBA.replace(/[.]/g, "\\.")));
   assert.match(resumen.split("\n")[2], /^Qué necesita de ti: Ya revisé la sesión de la nube: .*¿La reintento con otro plan, la parto o la cierro\?$/);

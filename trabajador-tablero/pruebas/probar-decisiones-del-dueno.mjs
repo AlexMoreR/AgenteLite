@@ -2,7 +2,7 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, HORAS_PARA_ASUMIR, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, preguntaQueSeAsume, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
 import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
@@ -143,4 +143,44 @@ prueba('el modelo de la revisión previa es "sonnet" y nadie lo cambia', () => {
   assert.equal(MODELO_DE_LA_REVISION_PREVIA, "sonnet");
   // La config real tampoco acepta ese paso en `modelos.desde`.
   assert.throws(() => completarConfig(config), /modelos\.desde\[0\]\.paso/);
+});
+
+// ---- 9-dic-2026: la regla de las 12 h del lado del Coordinador ----
+const AHORA = Date.parse("2026-12-09T20:00:00Z");
+const hace = (horas) => new Date(AHORA - horas * 3_600_000).toISOString();
+const conPrevia = (previa) => ({ resultado: { preguntaPrevia: previa } });
+
+prueba("12 h: una de caso raro con más de 12 h sin respuesta se planea con la opción recomendada (queda en «Lo que asumí»)", () => {
+  assert.equal(HORAS_PARA_ASUMIR, 12);
+  const r = preguntaQueSeAsume(conPrevia({ pregunta: "¿Y si la clienta no contesta?", categoria: "caso_raro", cuando: hace(13), sigueCon: "esperar un día" }), AHORA);
+  assert.deepEqual(r, { categoria: "caso_raro", pregunta: "¿Y si la clienta no contesta?", sigueCon: "esperar un día", horas: 13 });
+  // Sin opción propia: «lo que dice el plan».
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué hago?", categoria: "caso_raro", cuando: hace(40) }), AHORA).sigueCon, OPCION_POR_DEFECTO);
+  // La opción llega al plan como lo que se asumió.
+  const bloque = bloqueDeLoQueAsumi([{ categoria: "caso_raro", pregunta: "¿Y si no contesta?", sigueCon: "esperar un día" }]);
+  assert.match(bloque, /Lo que asumí/);
+  assert.match(bloque, /sigue con: esperar un día/);
+});
+
+prueba("12 h: con 12 h o menos todavía espera; SEO se trata como caso raro; la de la clienta sin plata se asume", () => {
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Y si no contesta?", categoria: "caso_raro", cuando: hace(12) }), AHORA), null, "justo 12 h: todavía espera");
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Y si no contesta?", categoria: "caso_raro", cuando: hace(5) }), AHORA), null);
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué título lleva la página?", categoria: "seo", cuando: hace(20) }), AHORA).categoria, "caso_raro");
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué texto ve en el botón?", categoria: "clienta", cuando: hace(20) }), AHORA).categoria, "clienta");
+});
+
+prueba("12 h: plata y política SIGUEN esperando (nunca se asumen), ni la de la clienta que toca precios o promesas", () => {
+  for (const categoria of ["plata", "politica"]) {
+    assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Cuánto es el abono?", categoria, cuando: hace(100) }), AHORA), null, categoria);
+  }
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué precio ve la clienta?", categoria: "clienta", cuando: hace(30) }), AHORA), null);
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Se le promete el envío en 2 días?", categoria: "clienta", cuando: hace(30) }), AHORA), null);
+});
+
+prueba("12 h: lo ya respondido no vuelve; sin fecha válida o sin pregunta no se asume", () => {
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Y si no contesta?", categoria: "caso_raro", cuando: hace(30), respondidaEn: hace(2) }), AHORA), null);
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Y si no contesta?", categoria: "caso_raro", cuando: "ayer" }), AHORA), null);
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "  ", categoria: "caso_raro", cuando: hace(30) }), AHORA), null);
+  assert.equal(preguntaQueSeAsume({}, AHORA), null);
+  assert.equal(preguntaQueSeAsume(null, AHORA), null);
 });

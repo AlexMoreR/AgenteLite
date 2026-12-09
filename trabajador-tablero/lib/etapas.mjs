@@ -55,6 +55,8 @@ import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombr
 import {
   causaDeLaFallaPrevia,
   decidirAntesDePlanear,
+  HORAS_PARA_ASUMIR,
+  preguntaQueSeAsume,
   decisionFaltanteDelReintento,
   decisionFaltantePendiente,
   esDecisionYaAnotada,
@@ -91,7 +93,7 @@ import { migracionDestructiva } from "./riesgo.mjs";
 import { opcionDeLaPregunta, preguntasAbiertasDelPlan, repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
 import { motivoFrenaEnFeatures, repoParaLaTarjeta } from "./features-auto.mjs";
 import { MINUTOS_PARA_RESOLVER, resolverChoque } from "./resolver-choque.mjs";
-import { ORDEN_DE_DECISIONES_DEL_DUENO, bloqueDeLaRespuesta, respuestaDeLaTarjeta, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
+import { ORDEN_DE_DECISIONES_DEL_DUENO, bloqueDeLaRespuesta, esLaMismaPregunta, respuestaDeLaTarjeta, respuestasDeLaTarjeta } from "./respuesta-del-dueno.mjs";
 import {
   CONFIRMACION_BOT_VENTAS,
   CONFIRMACION_CHATS,
@@ -1839,6 +1841,17 @@ async function manualesParaLaRevisionPrevia(repo, tarjeta) {
  * (409) o falla la red, queda una línea en el registro y se planea como siempre.
  */
 export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
+  // 9-dic-2026 (regla de las 12 h): una pregunta de caso raro o de la clienta (sin plata) que lleva más de 12 h sin respuesta se planea con
+  // su opción recomendada y queda en «Lo que asumí»; plata y política siguen esperando. No se vuelve a preguntar.
+  const vencida = preguntaQueSeAsume(tarjeta, Date.now());
+  const salida = await revisarLasDecisiones(contexto, tarjeta, vencida);
+  if (!vencida) return salida;
+  contexto.registro?.info?.(`"${tarjeta.titulo}": la pregunta de ${vencida.categoria} lleva ${vencida.horas} h sin respuesta (más de ${HORAS_PARA_ASUMIR} h): se planea con «${enUnaLinea(vencida.sigueCon, 120)}» y queda en «Lo que asumí»`);
+  const asumida = { categoria: vencida.categoria, importancia: 3, pregunta: vencida.pregunta, sigueCon: vencida.sigueCon, sinPreguntar: true, vencidaA12h: true };
+  return { ...salida, asumido: [asumida, ...(salida.asumido ?? []).filter((una) => !esLaMismaPregunta(una?.pregunta, vencida.pregunta))] };
+}
+
+async function revisarLasDecisiones(contexto, tarjeta, vencida = null) {
   const { config, registro, crm } = contexto;
   try {
     if (typeof crm?.preguntar !== "function") return { asumido: [] };
@@ -1848,7 +1861,8 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     const historial = Array.isArray(tarjeta.resultado?.preguntasPrevias) ? tarjeta.resultado.preguntasPrevias : [];
     const rondasHechas = historial.length;
     // Las respuestas ya dadas: la última (respuestaDelDueno) y las de las rondas viejas, para no volver a preguntar lo mismo.
-    const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn)].filter(Boolean);
+    // La pregunta que se asume a las 12 h cuenta como ya tratada: no se vuelve a preguntar.
+    const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn), ...(vencida ? [{ pregunta: vencida.pregunta }] : [])].filter(Boolean);
     // Reintento (30-nov-2026, parte 3): a la misma lectura se le da la causa de la falla, los supuestos del plan anterior y las respuestas.
     const reintento = esReintentoDeLaTarjeta(tarjeta)
       ? { causa: causaDeLaFallaPrevia(tarjeta), supuestos: supuestosDelPlan(tarjeta.plan), respuestas: respuestasDeLaTarjeta(tarjeta) }

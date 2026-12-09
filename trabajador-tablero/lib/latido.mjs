@@ -5,6 +5,8 @@
 //     trabajando igual. Nunca lanza ni frena el bucle: el error se anota una vez por cambio.
 //   - Nunca hay dos latidos en vuelo: si el anterior no volvió, se salta el turno.
 //   - Si el CRM deja de recibirlo más de 2 minutos, el panel dice "Coordinador apagado o sin conexión".
+//   - La respuesta puede traer `recuperate: true` (la señal de recuperación del vigilante de la fila del CRM, 9-dic-2026): ver `recuperar`
+//     del planificador (bucle.mjs).
 import { areaPermitidaDeConfig } from "./area-permitida.mjs";
 import { leerCarga } from "./recursos.mjs";
 
@@ -19,6 +21,29 @@ export const CADA_SEGUNDOS_DEL_LATIDO = 15;
 export function datosDelLatidoDeConstruir({ lugar, linkSesion = null, orquestador = null }) {
   if (lugar === "nube" && orquestador) return { lugar: "orquestador", sesion: linkSesion || `https://claude.ai/code/${orquestador}` };
   return { lugar: lugar === "nube" ? "nube" : "aizen1", ...(linkSesion ? { sesion: linkSesion } : {}) };
+}
+
+/**
+ * El latido de UNA tarjeta (POST /api/trabajador/tablero/<id>/latido), cada `latidoSegundos` mientras una sesión la trabaja. Manda
+ * `tomadaEn` (la hora en que esta sesión la tomó): si el CRM ya la soltó (sesión muerta, venció) o la tiene otra sesión, RECHAZA el latido
+ * (409; 404 si ya no existe) y esta sesión se corta (`alRechazar`). Un fallo de red o un 5xx solo se anota: el siguiente latido lo reintenta.
+ * Devuelve la función que late una vez; nunca lanza.
+ */
+export function crearLatidoDeLaTarjeta({ crm, tarjeta, datos = () => undefined, registro, alLatir = null, alRechazar = () => undefined }) {
+  return async function latir() {
+    try {
+      await crm.latido(tarjeta.id, { ...(datos() ?? {}), ...(tarjeta.tomadaEn ? { tomadaEn: tarjeta.tomadaEn } : {}) });
+      // La hora del último latido que el CRM aceptó (sin-latido.mjs: el reloj de los 10 min corre desde acá).
+      alLatir?.();
+    } catch (error) {
+      registro.aviso(`latido de ${tarjeta.id}: ${error.message}`);
+      if (error.status === 409 || error.status === 404) {
+        // 9-dic-2026: el CRM rechazó el latido (ya soltó la tarjeta, venció o la tiene otra sesión): esta sesión se corta.
+        registro.aviso(`el CRM rechazó el latido de ${tarjeta.id}: corto esta sesión (la tarjeta ya no es suya)`);
+        alRechazar();
+      }
+    }
+  };
 }
 
 /** Los cupos de la vuelta como { cupos, enFila, corriendo } si los tres son enteros; si no, null. */
@@ -98,6 +123,12 @@ export function crearLatido({ crm, config, registro, planificador, medidor, cada
       const respuesta = await crm.latidoDelCoordinador(cuerpo);
       // El CRM devuelve el interruptor y el umbral de la pausa por uso (los que se cambian en el panel).
       if (respuesta?.pausaUso) planificador.ajustarPausaUso?.(respuesta.pausaUso);
+      // 9-dic-2026: la señal de recuperación (el vigilante de la fila del CRM vio la fila parada): revisar las sesiones sin señal,
+      // soltarlas, recalcular la fila y volver a pedir tarea. En segundo plano del latido: nunca lo frena ni lanza.
+      if (respuesta?.recuperate === true) {
+        registro.aviso("el CRM mandó la señal de recuperación: reviso las sesiones sin señal y vuelvo a pedir tarea");
+        void Promise.resolve(planificador.recuperar?.()).catch((error) => registro.aviso(`recuperación: ${String(error?.message ?? error).split("\n")[0]}`));
+      }
       if (ultimoFallo) registro.info("el latido al CRM volvió a funcionar");
       ultimoFallo = "";
       return true;

@@ -48,6 +48,7 @@ import {
   decidir,
   diagnosticar,
   enUnaLinea,
+  lineaDeLaRecuperacion,
   estrategiaDeLaCausa,
   intentosDeSubida,
   porQueDeLaDecision,
@@ -88,7 +89,7 @@ import { revisarRepetidas } from "./repetidas.mjs";
 import { modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
 import { crearEstadoDeMotores, crearVigilanteDeUso, motorDeLaEtapa, nombreDelMotor, textoDelAvisoDeLimite } from "./motores.mjs";
 import { commitsDeLaRama, esOrquestador, esTareaGrande, nombreDelProyecto, preguntaDelCommit, resultadoDelCommit, sesionFijaDe, sinAccesoALaNube, sinAccesoASesionesNuevas } from "./nube.mjs";
-import { datosDelLatidoDeConstruir } from "./latido.mjs";
+import { crearLatidoDeLaTarjeta, datosDelLatidoDeConstruir } from "./latido.mjs";
 import { crearPausaPorUso } from "./pausa-uso.mjs";
 import { ultimasLineas } from "./procesos.mjs";
 import { crearMedidor, faltanRecursos, leerCarga } from "./recursos.mjs";
@@ -181,19 +182,17 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
   // 1-nov-2026: en el modo orquestador dice lugar "orquestador" y el link de la sesión fija (el CRM le da 24 h).
   const datosDelLatido = () =>
     hacer === "construir" ? datosDelLatidoDeConstruir({ lugar, linkSesion: vivo.linkSesion, orquestador: vivo.orquestador === true ? sesionFijaDe(config.repos[tarjeta.repo]) : null }) : undefined;
-  const latir = async () => {
-    try {
-      await crm.latido(tarjeta.id, datosDelLatido());
-      // La hora del último latido que el CRM aceptó (sin-latido.mjs: el reloj de las 2 h corre desde acá).
-      alLatir?.();
-    } catch (error) {
-      registro.aviso(`latido de ${tarjeta.id}: ${error.message}`);
-      if (error.status === 409 || error.status === 404) {
-        vencida = true;
-        control.abort();
-      }
-    }
-  };
+  const latir = crearLatidoDeLaTarjeta({
+    crm,
+    tarjeta,
+    datos: datosDelLatido,
+    registro,
+    alLatir,
+    alRechazar: () => {
+      vencida = true;
+      control.abort();
+    },
+  });
   const reloj = setInterval(() => {
     latidoEnVuelo = latir();
   }, Math.max(1, config.tiempos.latidoSegundos) * 1000);
@@ -938,6 +937,8 @@ const CLASE_DE_LA_FALLA = { nube_sin_senal: "nube", no_cambio_nada: "sin_cambios
 
 /** Cómo se resolvió, para la bitácora: una clave de COMO_SE_RESOLVIO o la frase de la decisión. */
 function comoSeResolvioLaFalla(salida) {
+  // 9-dic-2026: la sesión murió: vuelve a la fila y se lanza en una sesión nueva, sin contar.
+  if (salida?.sesionMuerta) return "sesion_nueva";
   if (salida?.accion === "ya_en_main") return "ya_en_main";
   // 27-nov-2026: la misma causa de dependencia (se espera a la otra tarjeta) y el corte por misma causa.
   if (salida?.accion === "esperar_dependencia") return salida.enError || salida.categoria === "depende_de_sin_main" ? "pasó a ERROR (depende_de_sin_main): no hay a quién esperar o su código no está en main" : "esperar_dependencia";
@@ -985,7 +986,8 @@ function anotarLaFallaRepetida({ config, registro }, tarjeta, error, diagnostico
       comoSeResolvio: comoSeResolvioLaFalla(salida),
       clase: CLASE_DE_LA_FALLA[queFallo] ?? (queFallo === "misma_causa" ? "misma_causa" : CATEGORIAS_DE_CODIGO.includes(diagnostico.categoria) ? "codigo" : "desconocida"),
       porQue: salida?.porQue ?? null,
-      queSeIntento: { numero: hechas + 1, de: tope, detalle: `${diagnostico.categoria}${antes ? `, con la estrategia ${antes}` : ""}; ${salida?.decidido ?? `decisión: ${salida?.accion ?? "?"}`}` },
+      // Una sesión muerta no cuenta como intento: no se dice «intento N de 3».
+      queSeIntento: salida?.sesionMuerta ? { sinContar: true, detalle: `${diagnostico.categoria}; ${salida?.decidido ?? "sesión muerta"}` } : { numero: hechas + 1, de: tope, detalle: `${diagnostico.categoria}${antes ? `, con la estrategia ${antes}` : ""}; ${salida?.decidido ?? `decisión: ${salida?.accion ?? "?"}`}` },
     });
   } catch (otro) {
     registro.aviso(`bitácora: no se pudo anotar la falla (${String(otro?.message ?? otro).split("\n")[0]})`);
@@ -1165,6 +1167,19 @@ async function repararSinAnotar({ crm, config, registro, contexto, bitacora, pau
     }
   }
   if (decision.accion === "esperar") {
+    // 9-dic-2026: la sesión murió (la nube no dio señal o nunca lanzó): vuelve a la fila y se lanza en una sesión NUEVA. Queda en el
+    // historial como `sesion_muerta` («no cuenta»): ni intento ni espera seguida, y nunca ERROR por esta causa.
+    if (decision.sesionMuerta) {
+      // causaConMarca conserva el link de la sesión que murió: con él se sabe qué sesión no se vuelve a usar.
+      const causaMuerta = causaConMarca(`${MARCA_DE_CAUSA_EXTERNA} sesión muerta: ${diagnostico.causa ?? ""}`, "sesion_nueva");
+      await soltar(crm, registro, tarjeta, `${causaParaLaTarjeta} La sesión murió: vuelve a la fila en una sesión nueva (no cuenta como intento).`, {
+        ...intento,
+        categoria: "sesion_muerta",
+        causa: causaMuerta,
+        porQue: resultado.porQue,
+      });
+      return { ...resultado, sesionMuerta: true };
+    }
     if (decision.arreglo === "sin_claude") await arreglarSinClaude(contexto, tarjeta, diagnostico.categoria, registro);
     await soltar(crm, registro, tarjeta, `${causaParaLaTarjeta} Se reintenta después.`, { ...intento, porQue: resultado.porQue });
     return resultado;
@@ -2299,8 +2314,8 @@ export function crearPlanificador({
   }
 
   /**
-   * Las tarjetas que este Coordinador tomó y nadie trabaja hace más de 30 min (se mira cada 15): se sueltan (1.ª vez), pasan a
-   * ERROR con aviso (2.ª) o a ERROR con su pregunta. `forzar` salta la espera de 15 min. Nunca lanza.
+   * Las tarjetas que este Coordinador tomó y nadie trabaja hace más de 10 min (se mira cada 15): son sesiones muertas y se
+   * sueltan (sin contar, nunca ERROR), salvo la que dejó una pregunta (ERROR con la pregunta). `forzar` salta la espera de 15 min. Nunca lanza.
    */
   async function revisarSinLatido(opciones = {}) {
     try {
@@ -2338,6 +2353,24 @@ export function crearPlanificador({
       return sueltas;
     },
     revisarSinLatido,
+    /**
+     * 9-dic-2026: la señal de recuperación que el CRM deja en la respuesta del latido (parte 3). Revisa YA las sesiones sin señal
+     * (sin esperar los 15 min), suelta las muertas, olvida lo que se creía de la fila (se recalcula) y despierta la vuelta para
+     * volver a pedir tarea. Lo anota en el registro (bitácora). Nunca lanza.
+     */
+    async recuperar() {
+      let hechas = { sueltas: [], errores: [], preguntas: [] };
+      let falloLaRevision = null;
+      try {
+        hechas = await sinLatido.revisar({ forzar: true });
+      } catch (error) {
+        falloLaRevision = error?.message ?? error;
+      }
+      esperasDeFila = new Map();
+      registro.aviso(lineaDeLaRecuperacion({ sueltas: hechas.sueltas, preguntas: hechas.preguntas, falloLaRevision }));
+      if (despertar) despertar();
+      return { ...hechas, falloLaRevision };
+    },
     corriendo: () => sesiones.size + enNube.size,
     /** Las tareas largas que corren: sin puesto (subiendo, vigilando, esperando pruebas) o en la nube. */
     tareasLargas: () => [...sesiones.values()].filter((sesion) => !ocupa(sesion)).length + enNube.size,

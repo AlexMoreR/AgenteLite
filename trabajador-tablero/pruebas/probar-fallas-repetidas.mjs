@@ -40,7 +40,7 @@ import { NECESITA } from "../lib/diagnostico.mjs";
 import { ErrorDeEtapa, esperarVersion, ramaParaLaNube, subir } from "../lib/etapas.mjs";
 import { nombreDeRama } from "../lib/git.mjs";
 import { CAUSAS_DE_LA_NUBE } from "../lib/revision-de-la-nube.mjs";
-import { abreSesionNueva, lanzarSesionDeLaNube, linksDeIntentosAnteriores } from "../lib/nube.mjs";
+import { abreSesionNueva, lanzarSesionDeLaNube, linksDeIntentosAnteriores, tuvoNubeSinSenal } from "../lib/nube.mjs";
 import { decidirRecogida } from "../lib/recoger-errores.mjs";
 import { cargar } from "../../scripts/supervisor-cargar.mjs";
 
@@ -358,7 +358,8 @@ try {
   const contextoNube = (extra = {}) => ({ config: configNube, registro: registroFalso(), orquestador: true, ...extra });
 
   await prueba("nube sin señal: el reintento abre una sesión nueva", async () => {
-    // 1) Ya no va directo al dueño: se repara con la estrategia sesion_nueva, y la causa guarda el link entero.
+    // 1) Ya no va directo al dueño ni cuenta como reparación (9-dic-2026): la sesión murió, vuelve a la fila y se lanza en una sesión
+    // NUEVA, sin contar como intento ni como espera seguida. La causa guarda el link entero.
     assert.ok(!SIN_REPARACION_AUTOMATICA.includes("nube_sin_resultado"));
     const diagnostico = diagnosticar({
       error: new ErrorDeEtapa(`La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${"r".repeat(90)} en 20 min: se cortó la espera. Mírala: ${LINK_FIJA}`, { categoria: "nube_sin_resultado" }),
@@ -366,22 +367,21 @@ try {
     });
     assert.equal(diagnostico.categoria, "nube_sin_resultado");
     const decision = decidir({ diagnostico, tarjeta: { reparaciones: 0, ultimosIntentos: [] }, etapa: "construir" });
-    assert.deepEqual([decision.accion, decision.cuenta, decision.estrategia], ["reparar", true, "sesion_nueva"]);
-    assert.match(decision.queCambia, /sesión nueva/);
+    assert.deepEqual([decision.accion, decision.cuenta, decision.sesionMuerta], ["esperar", false, true]);
     // Lo que guarda el CRM: la marca y su cola " (estrategia: sesion_nueva)", recortado a 200: el link no se corta.
-    const marcada = causaConMarca(diagnostico.causa, decision.estrategia);
+    const marcada = causaConMarca(diagnostico.causa, "sesion_nueva");
     const cola = " (estrategia: sesion_nueva)";
     const guardada = `${marcada.slice(0, 200 - cola.length)}${cola}`;
     assert.ok(guardada.length <= 200);
     assert.ok(guardada.includes(LINK_FIJA), guardada);
     assert.equal(estrategiaDeLaCausa(guardada), "sesion_nueva");
     assert.ok(sinMarcaDeEstrategia(guardada).endsWith(LINK_FIJA));
-    // Parte 4: con la misma causa, la 2.ª reparación ya no repite sesion_nueva (pasa a la siguiente de su lista) y la alerta
-    // llega recién con la 4.ª falla, tras 3 intentos distintos (el tope de 3 reparaciones del CRM).
-    const previa = { accion: "reparar", etapa: "construir", categoria: "nube_sin_resultado", causa: guardada };
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 1, ultimosIntentos: [previa] }, etapa: "construir" }).estrategia, "opus");
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 2, ultimosIntentos: [previa, previa] }, etapa: "construir" }).accion, "reparar");
-    assert.equal(decidir({ diagnostico, tarjeta: { reparaciones: 3, ultimosIntentos: [previa, previa, previa] }, etapa: "construir" }).agotado, true);
+    // Por muchas veces que se repita (con la misma causa, con las reparaciones gastadas o con el tope de intentos puesto) nunca escala ni cuenta.
+    const previa = { accion: "esperar", etapa: "construir", categoria: "sesion_muerta", causa: guardada, cuentaComoIntento: false };
+    for (const veces of [1, 2, 3, 6]) {
+      const d = decidirConTope({ diagnostico, tarjeta: { reparaciones: 3, esperasSeguidas: 9, ultimosIntentos: Array(veces).fill(previa) }, etapa: "construir" });
+      assert.deepEqual([d.accion, d.cuenta, d.sesionMuerta, d.agotado ?? false], ["esperar", false, true, false], `la ${veces + 1}.ª muerte seguida`);
+    }
 
     // 2) La tarjeta con ese intento: aunque el proyecto tenga sesión fija y modo orquestador, abre una sesión NUEVA con --cloud.
     const tarjeta = { id: "cmyjn7ul5g0000000000000", titulo: "Cambio que la nube no terminó", repo: "aizencrm", ultimosIntentos: [previa] };
@@ -447,14 +447,20 @@ try {
     const carpeta = fs.mkdtempSync(path.join(T, "trabajo-bitacora-"));
     const conCarpeta = { ...config, carpetaTrabajo: carpeta };
     const tarjeta = { id: "cmyjn7ul5g2222222222222", titulo: "Nube que no dio señal", repo: "aizencrm", topeReparaciones: 3, reparaciones: 0, intentos: 1, ultimosIntentos: [] };
+    const solturas = [];
+    crm.soltar = async (id, motivo, extra) => (solturas.push([id, motivo, extra]), { ok: true });
     const salida = await procesar({ crm, config: conCarpeta, registro: { info: () => {}, aviso: () => {}, error: () => {} } }, tarjeta, `La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama r en 20 min: se cortó la espera. Mírala: ${LINK_FIJA}`);
-    assert.equal(salida.accion, "reparar");
-    const [, , datos] = llamadas.find(([que]) => que === "reparar");
-    assert.equal(datos.estrategia, "sesion_nueva");
+    // 9-dic-2026: sesión muerta -> /soltar con la categoría sesion_muerta («no cuenta»): ni /reparar ni /error.
+    assert.equal(salida.accion, "esperar");
+    assert.equal(salida.sesionMuerta, true);
+    assert.equal(llamadas.length, 0, "ni reparar ni error");
+    const [, , datos] = solturas[0];
+    assert.equal(datos.categoria, "sesion_muerta");
+    assert.match(datos.causa, /^\[causa externa\] sesión muerta: /);
     assert.match(datos.causa, new RegExp(`${LINK_FIJA} \\[estrategia: sesion_nueva\\]$`));
     const texto = fs.readFileSync(path.join(carpeta, "incidentes", "aizencrm.md"), "utf8");
     assert.match(texto, /^- Qué falló: la sesión de la nube no dio señal ni dejó su resultado$/m);
-    assert.match(texto, /^- Qué se intentó: intento 1 de 3 \(nube_sin_resultado; /m);
+    assert.match(texto, /^- Qué se intentó: sesión nueva, no cuenta como intento/m);
     assert.match(texto, /^- Cómo se resolvió: reintento en una sesión nueva de la nube/m);
     assert.match(texto, /^- Regla: Si la nube no da señal, se reintenta en una sesión nueva/m);
   });
@@ -964,7 +970,7 @@ try {
     assert.deepEqual(lineasDeLaParada.slice(1).map((l) => l.split(":")[0]), ["Dónde falló", "Qué faltó y qué propongo"]);
   });
 
-  await prueba("nube sin resultado: dos fallas seguidas con la misma causa de la revisión no abren más de 2 reparaciones (el tope se mantiene)", async () => {
+  await prueba("sesión muerta (nube_sin_resultado y nunca_lanzo): vuelven a la fila en sesión nueva, sin contar como intento y sin llegar nunca a ERROR", async () => {
     const llamadas = [];
     const crmFalso = {
       reparar: async (id, datos) => (llamadas.push(["reparar", id, datos]), { ok: true, reparaciones: 1 }),
@@ -974,28 +980,36 @@ try {
     const cfg = conElTope({ carpetaTrabajo: fs.mkdtempSync(path.join(T, "trabajo-revision-nube-")) });
     const args = (vez) => ({ crm: crmFalso, config: cfg, registro: registroFalso(), contexto: { config: cfg, registro: registroFalso() }, bitacora: [`INFO intento ${vez}`] });
     const tarjeta = { id: "tn1", titulo: "Nube", repo: "aizencrm", plan: "Plan", topeReparaciones: 3 };
-    // Cada vez cambian la rama, los minutos, el link y el commit; la causa de la revisión es la misma frase fija.
-    const falla = (vez) =>
-      Object.assign(new ErrorDeEtapa(`La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/r${vez} en ${20 + vez} min: se cortó la espera. Mírala: https://claude.ai/code/session_0${vez}`, { categoria: "nube_sin_resultado" }), {
-        revision: { paso: "solo_inicio", causa: CAUSAS_DE_LA_NUBE.solo_inicio, detalle: `Último commit de la sesión: ${String(vez).repeat(7)} inicio: x` },
+    // Cada vez cambian la rama, los minutos, el link y el commit; la causa de la revisión es la misma frase fija. Se alternan los dos pasos.
+    const falla = (vez) => {
+      const nunca = vez % 2 === 0;
+      const causa = nunca ? CAUSAS_DE_LA_NUBE.nunca_lanzo : CAUSAS_DE_LA_NUBE.solo_inicio;
+      return Object.assign(new ErrorDeEtapa(`La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/r${vez} en ${20 + vez} min: se cortó la espera. Mírala: https://claude.ai/code/session_0${vez}`, { categoria: "nube_sin_resultado" }), {
+        revision: { paso: nunca ? "nunca_lanzo" : "solo_inicio", causa, detalle: `Último commit de la sesión: ${String(vez).repeat(7)} inicio: x` },
       });
+    };
     let previos = [];
     const salidas = [];
-    for (const vez of [1, 2, 3]) {
-      const salida = await manejarFalla(args(vez), { ...tarjeta, intentos: vez, reparaciones: llamadas.filter(([que]) => que === "reparar").length, ultimosIntentos: previos }, "construir", falla(vez));
+    for (const vez of [1, 2, 3, 4, 5, 6]) {
+      const salida = await manejarFalla(args(vez), { ...tarjeta, intentos: vez, reparaciones: 0, esperasSeguidas: vez, ultimosIntentos: previos }, "construir", falla(vez));
       salidas.push(salida.accion);
       const ultima = llamadas.at(-1);
-      previos = [...previos, { accion: salida.accion, etapa: "construir", categoria: "nube_sin_resultado", causa: ultima[0] === "reparar" ? ultima[2].causa : CAUSAS_DE_LA_NUBE.solo_inicio }];
-      if (salida.accion === "escalar") break;
+      assert.equal(ultima[0], "soltar", `la muerte ${vez} se suelta`);
+      previos = [...previos, { accion: "esperar", etapa: "construir", categoria: ultima[3].categoria, causa: ultima[3].causa, cuentaComoIntento: false }];
     }
-    const reparaciones = llamadas.filter(([que]) => que === "reparar");
-    assert.ok(reparaciones.length <= 2, `no más de 2 reparaciones: ${salidas.join(", ")}`);
-    assert.equal(salidas.at(-1), "escalar", `la falla repetida termina en ERROR: ${salidas.join(", ")}`);
-    assert.equal(llamadas.filter(([que]) => que === "error").length, 1);
-    // La causa que viaja al CRM es la de la revisión (con la marca de estrategia aparte).
-    assert.ok(reparaciones.every(([, , datos]) => sinMarcaDeEstrategia(datos.causa).startsWith(CAUSAS_DE_LA_NUBE.solo_inicio)), JSON.stringify(reparaciones.map((r) => r[2].causa)));
-    // El link de la sesión sigue llegando a la causa del intento (para no reusar esa sesión).
-    assert.ok(reparaciones.every(([, , datos], i) => linksDeIntentosAnteriores({ ultimosIntentos: [{ categoria: "nube_sin_resultado", causa: datos.causa }] }).includes(`https://claude.ai/code/session_0${i + 1}`)), JSON.stringify(reparaciones.map((r) => r[2].causa)));
+    assert.deepEqual(salidas, Array(6).fill("esperar"));
+    assert.equal(llamadas.filter(([que]) => que !== "soltar").length, 0, "ni /reparar ni /error: nunca termina en ERROR por esta causa");
+    // Cada vuelta queda en el historial como sesion_muerta («no cuenta»), con el link de la sesión que murió.
+    for (const [i, [, , motivo, extra]] of llamadas.entries()) {
+      assert.equal(extra.categoria, "sesion_muerta");
+      assert.match(extra.causa, /\[causa externa\]/);
+      assert.ok(linksDeIntentosAnteriores({ ultimosIntentos: [{ categoria: "sesion_muerta", causa: extra.causa }] }).includes(`https://claude.ai/code/session_0${i + 1}`), extra.causa);
+      assert.match(motivo, /no cuenta como intento/);
+    }
+    // Para el CRM tampoco cuentan: ni como intento real ni como espera seguida.
+    assert.equal(reglas.intentosReales(previos), 0);
+    assert.equal(reglas.esperasSeguidas(previos), 0);
+    assert.equal(tuvoNubeSinSenal({ ultimosIntentos: previos }), true, "el siguiente lanzamiento abre una sesión nueva");
   });
 
   await prueba("tope en el bucle: una vuelta de coordinador_cortado que llega al tope va a /error y no se suelta", async () => {
