@@ -48,11 +48,10 @@ export default async function ClienteClaudePage() {
     <div className="space-y-6 p-4 sm:p-6">
       <NegocioEquipoTabs />
 
-      <ClaveDeLaApiClaude guardada={claveClaude.guardada} ultimos4={claveClaude.ultimos4} />
+      <ClaveDeLaApiClaude guardada={claveClaude.guardada} />
 
       <ConexionClaudeWorkspace
         direccion={`${protocolo}://${host}/api/mcp`}
-        negocio={access.workspaceName}
         cambios={cambios.slice(0, 20).map((cambio) => ({
           id: cambio.id,
           at: cambio.at,

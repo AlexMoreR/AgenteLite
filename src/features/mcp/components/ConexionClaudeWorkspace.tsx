@@ -52,12 +52,10 @@ function BotonCopiar({ texto, etiqueta }: { texto: string; etiqueta: string }) {
  */
 export function ConexionClaudeWorkspace({
   direccion,
-  negocio,
   claves,
   cambios,
 }: {
   direccion: string;
-  negocio: string;
   claves: ClaveListada[];
   cambios: CambioListado[];
 }) {
@@ -81,11 +79,6 @@ export function ConexionClaudeWorkspace({
     <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-5">
       <div className="space-y-1">
         <h1 className="text-lg font-semibold text-foreground">Conectar Claude</h1>
-        <p className="text-sm text-muted-foreground">
-          Claude puede leer las conversaciones, el agente y los productos de <b>{negocio}</b> para encontrar
-          dónde el agente dio información equivocada, y corregir el guion del embudo, los textos del agente
-          y los seguimientos. No envía mensajes a clientes, y todo lo que cambia se puede deshacer acá abajo.
-        </p>
       </div>
 
       <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
