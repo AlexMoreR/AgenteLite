@@ -43,6 +43,8 @@ export const COMO_SE_RESOLVIO = {
   arreglo: "tarjeta 'Arreglo de subida'",
   alertas: "aviso en Alertas a la 3.ª vez",
   sesion_nueva: "reintento en una sesión nueva de la nube (nunca la de un intento anterior)",
+  // 9-dic-2026: la sesión murió (sin señal): se lanza otra NUEVA, sin contar como intento ni pasar a ERROR.
+  sesion_muerta: "se lanza una sesión nueva: la sesión murió y no cuenta como intento",
   plan_nuevo: "se vuelve a planear la tarea",
   ya_en_main: "ya estaba hecho en main",
   resubir: "se vuelve a subir el mismo commit",

@@ -58,6 +58,45 @@ export function seLePreguntaAlDueno(decision) {
   return false;
 }
 
+// ---- Las 12 horas (9-dic-2026, parte 4 de «que la fila nunca se quede parada en silencio») ---------------------------------------------
+// Lo mismo que hace el CRM al decidir qué tarjeta se puede tomar (preguntaPreviaVencida, reglas-trabajador.ts, y sql-trabajador.ts), del
+// lado del Coordinador: una pregunta previa de caso raro o de la clienta (SEO se trata como caso raro) sin respuesta en más de 12 h ya no
+// frena: se planea con la opción recomendada y queda escrita en «Lo que asumí». Plata y política siguen esperando sin límite.
+
+/** Horas sin respuesta a partir de las cuales una pregunta de caso raro o de la clienta se planea como asumida. */
+export const HORAS_PARA_ASUMIR = 12;
+/** Las categorías que se asumen pasadas las 12 h (`seo` cuenta como `caso_raro`). Plata y política nunca. */
+export const CATEGORIAS_QUE_SE_ASUMEN = ["caso_raro", "clienta"];
+
+/** La categoría de una pregunta previa con SEO tratado como caso raro; "" si no trae. */
+function categoriaDeLaPrevia(categoria) {
+  const clave = String(categoria ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[`*_\s]+/g, "_").replace(/^_|_$/g, "");
+  return clave === "seo" ? "caso_raro" : clave;
+}
+
+/**
+ * La pregunta previa de la tarjeta (resultado.preguntaPrevia) que ya pasó las 12 h sin respuesta y se puede asumir -> { categoria,
+ * importancia, pregunta, sigueCon, horas } o null (no hay, ya se respondió, es de plata o política, o aún no pasan las 12 h). Sin fecha
+ * válida sigue esperando. `sigueCon` es la opción que trajo la pregunta (OPCION_POR_DEFECTO, la del plan, si no trae).
+ */
+export function preguntaVencidaParaAsumir(tarjeta, ahora = Date.now()) {
+  const previa = tarjeta?.resultado?.preguntaPrevia;
+  if (!previa || typeof previa !== "object" || previa.respondidaEn) return null;
+  const pregunta = enUnaLineaCorta(previa.pregunta);
+  const categoria = categoriaDeLaPrevia(previa.categoria);
+  if (!pregunta || !CATEGORIAS_QUE_SE_ASUMEN.includes(categoria)) return null;
+  const desde = typeof previa.cuando === "string" ? Date.parse(previa.cuando) : Number.NaN;
+  const horas = (Number(ahora) - desde) / 3_600_000;
+  if (!Number.isFinite(horas) || horas <= HORAS_PARA_ASUMIR) return null;
+  // Si el dueño ya contestó esa pregunta (en otro lado de la tarjeta), no se asume: se usa su respuesta.
+  if (respuestasDeLaTarjeta(tarjeta).some((respuesta) => esLaMismaPregunta(respuesta.pregunta, pregunta))) return null;
+  return { categoria, importancia: 3, pregunta, sigueCon: enUnaLineaCorta(previa.sigueCon, TOPE_DE_LETRAS_DE_LA_OPCION) || OPCION_POR_DEFECTO, horas: Math.floor(horas) };
+}
+
+function enUnaLineaCorta(texto, tope = TOPE_DE_LETRAS_DE_LA_PREGUNTA) {
+  return String(texto ?? "").replace(/\s+/g, " ").trim().slice(0, tope).trim();
+}
+
 const CLAVES = Object.keys(CATEGORIAS_DE_DECISION);
 const TOPE_DE_LETRAS_DE_UN_MANUAL = 12000;
 

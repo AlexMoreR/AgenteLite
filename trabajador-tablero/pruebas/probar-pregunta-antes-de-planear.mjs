@@ -136,6 +136,46 @@ try {
     assert.equal(preguntas.length, 0);
   });
 
+  // 9-dic-2026 (parte 4): las 12 h del lado del Coordinador. La pregunta previa trae `cuando`, `categoria` y su opción (`sigueCon`).
+  const horasAtras = (horas) => new Date(Date.now() - horas * 3_600_000).toISOString();
+  const conPreviaDe = (titulo, categoria, horas) =>
+    tarjetaCon(titulo, { resultado: { preguntaPrevia: { pregunta: "¿Qué hago si la clienta no contesta?", categoria, cuando: horasAtras(horas), sigueCon: "escribirle de nuevo al día siguiente" } } });
+
+  await prueba("12 h: caso raro sin respuesta en más de 12 h se planea con la opción recomendada, queda en «Lo que asumí» y no se vuelve a preguntar", async () => {
+    const { preguntas, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, conPreviaDe("Seguimiento [falta-plata]", "caso_raro", 13), crm);
+    assert.match(r.salida.plan, /PLAN para "Seguimiento/, "se planea");
+    assert.equal(r.previas.length, 0, "ni se gasta una revisión: ya se decidió");
+    assert.equal(preguntas.length, 0, "no se vuelve a preguntar");
+    const prompt = r.plan[0].prompt;
+    assert.ok(prompt.includes("Lo que asumí"));
+    assert.ok(prompt.includes("¿Qué hago si la clienta no contesta? — sigue con: escribirle de nuevo al día siguiente"), prompt);
+  });
+
+  await prueba("12 h: la clienta y SEO (como caso raro) también; a las 11 h todavía sigue el camino normal", async () => {
+    for (const categoria of ["clienta", "seo"]) {
+      const { preguntas, crm } = crmFalso();
+      const r = await correr(REPO_SIN_MANUALES, conPreviaDe("Seguimiento [falta-plata]", categoria, 20), crm);
+      assert.equal(r.previas.length, 0, categoria);
+      assert.equal(preguntas.length, 0, categoria);
+      assert.ok(r.plan[0].prompt.includes("sigue con: escribirle de nuevo al día siguiente"), categoria);
+    }
+    const { preguntas, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, conPreviaDe("Seguimiento [falta-plata]", "caso_raro", 11), crm);
+    assert.equal(r.previas.length, 1, "11 h: sigue la revisión de siempre");
+    assert.equal(preguntas.length, 1);
+  });
+
+  await prueba("12 h: plata y política siguen esperando (la revisión normal corre, sin asumir la pregunta vieja)", async () => {
+    for (const categoria of ["plata", "politica"]) {
+      const { preguntas, crm } = crmFalso();
+      const r = await correr(REPO_SIN_MANUALES, conPreviaDe("Subir el abono [falta-plata]", categoria, 200), crm);
+      assert.equal(r.previas.length, 1, `${categoria}: no se asume por tiempo`);
+      assert.ok(!r.plan[0].prompt.includes("escribirle de nuevo al día siguiente"), categoria);
+      assert.equal(preguntas.length, 1);
+    }
+  });
+
   await prueba("ya contestó esa misma pregunta en una ronda vieja: no se repite", async () => {
     const { preguntas, crm } = crmFalso();
     const viejas = [{ pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata", ronda: 1, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }];

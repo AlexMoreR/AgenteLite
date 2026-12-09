@@ -55,6 +55,8 @@ import {
 import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
 import {
   causaDeLaFallaPrevia,
+  HORAS_PARA_ASUMIR,
+  preguntaVencidaParaAsumir,
   decidirAntesDePlanear,
   decisionFaltanteDelReintento,
   decisionFaltantePendiente,
@@ -1861,6 +1863,13 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     const rondasHechas = historial.length;
     // Las respuestas ya dadas: la última (respuestaDelDueno) y las de las rondas viejas, para no volver a preguntar lo mismo.
     const respuestas = [respuestaDeLaTarjeta(tarjeta), ...historial.filter((ronda) => ronda?.respondidaEn)].filter(Boolean);
+    // 9-dic-2026 (las 12 h): una pregunta de caso raro o de la clienta (SEO = caso raro) sin respuesta en más de 12 h no frena ni se repite: se
+    // planea con la opción recomendada y queda en «Lo que asumí». Plata y política siguen esperando (el CRM no las deja tomar). Sin Claude.
+    const vencida = preguntaVencidaParaAsumir(tarjeta);
+    if (vencida) {
+      registro?.info?.(`"${tarjeta.titulo}": la pregunta de ${vencida.categoria} lleva ${vencida.horas} h sin respuesta (más de ${HORAS_PARA_ASUMIR}); se planea con «${enUnaLinea(vencida.sigueCon, 120)}» y queda escrita en «Lo que asumí»`);
+      return { asumido: [{ categoria: vencida.categoria, importancia: vencida.importancia, pregunta: vencida.pregunta, sigueCon: vencida.sigueCon }] };
+    }
     // Reintento (30-nov-2026, parte 3): a la misma lectura se le da la causa de la falla, los supuestos del plan anterior y las respuestas.
     const reintento = esReintentoDeLaTarjeta(tarjeta)
       ? { causa: causaDeLaFallaPrevia(tarjeta), supuestos: supuestosDelPlan(tarjeta.plan), respuestas: respuestasDeLaTarjeta(tarjeta) }

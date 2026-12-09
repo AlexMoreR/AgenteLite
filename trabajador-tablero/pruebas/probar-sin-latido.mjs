@@ -10,8 +10,8 @@ import { crearPlanificador } from "../lib/bucle.mjs";
 import { completarConfig } from "../lib/config.mjs";
 import { ErrorDelCrm } from "../lib/crm.mjs";
 import { crearEstadoDeMotores } from "../lib/motores.mjs";
-import { decidirRecogida } from "../lib/recoger-errores.mjs";
-import { MARCA_SIN_LATIDO, MINUTOS_ENTRE_REVISIONES, MINUTOS_SIN_SENAL, crearGuardiaSinLatido, leerSinLatido, motivoDeDosVeces, rutaDeSinLatido } from "../lib/sin-latido.mjs";
+import { CATEGORIA_SESION_MUERTA, MINUTOS_ENTRE_REVISIONES, MINUTOS_SIN_SENAL, crearGuardiaSinLatido, leerSinLatido, rutaDeSinLatido } from "../lib/sin-latido.mjs";
+import { crearLatido, crearLatidoDeTarjeta } from "../lib/latido.mjs";
 
 let pruebas = 0;
 async function prueba(nombre, fn) {
@@ -67,34 +67,36 @@ function crearReloj(inicio = Date.parse("2026-11-18T12:00:00Z")) {
 const tarjeta = (id, extra = {}) => ({ id, titulo: `Tarjeta ${id}`, repo: "aizencrm", ultimosIntentos: [], ...extra });
 const guardiaDe = (crm, config, reloj, extra = {}) => crearGuardiaSinLatido({ crm, config, registro: registroFalso(), ahora: reloj.ahora, ...extra });
 
-await prueba("los valores por defecto: revisar cada 15 min, 30 min sin señal; la configuración los cambia y lo inválido vuelve al defecto", async () => {
+await prueba("los valores por defecto: revisar cada 15 min, 10 min sin señal (no 30); la configuración los cambia y lo inválido vuelve al defecto", async () => {
   assert.equal(MINUTOS_ENTRE_REVISIONES, 15);
-  assert.equal(MINUTOS_SIN_SENAL, 30);
-  assert.deepEqual(nuevaConfig().sinLatido, { revisarCadaMinutos: 15, minutosSinSenal: 30 });
+  assert.equal(MINUTOS_SIN_SENAL, 10);
+  assert.deepEqual(nuevaConfig().sinLatido, { revisarCadaMinutos: 15, minutosSinSenal: 10 });
   assert.deepEqual(nuevaConfig({ sinLatido: { revisarCadaMinutos: 5, minutosSinSenal: 45 } }).sinLatido, { revisarCadaMinutos: 5, minutosSinSenal: 45 });
-  assert.deepEqual(nuevaConfig({ sinLatido: { revisarCadaMinutos: -1, minutosSinSenal: "x" } }).sinLatido, { revisarCadaMinutos: 15, minutosSinSenal: 30 });
+  assert.deepEqual(nuevaConfig({ sinLatido: { revisarCadaMinutos: -1, minutosSinSenal: "x" } }).sinLatido, { revisarCadaMinutos: 15, minutosSinSenal: 10 });
 });
 
-await prueba("29 min sin señal: no se suelta; 31 min: se suelta UNA vez (1 de 2), sin ERROR ni WhatsApp", async () => {
+await prueba("9 min sin señal: no se suelta; 11 min (no 30): se suelta como sesión muerta, sin ERROR, sin WhatsApp y sin contar intento", async () => {
   const config = nuevaConfig();
   const reloj = crearReloj();
   const crm = crmFalso();
   const guardia = guardiaDe(crm, config, reloj);
   guardia.tomada(tarjeta("a"), "construir");
-  reloj.pasar(29);
+  reloj.pasar(9);
   assert.deepEqual(await guardia.revisar({ forzar: true }), { sueltas: [], errores: [], preguntas: [] });
-  assert.equal(crm.pedidos.length, 0, "a los 29 min no se toca ni se llama al CRM");
+  assert.equal(crm.pedidos.length, 0, "a los 9 min no se toca ni se llama al CRM");
   reloj.pasar(2);
   const hechas = await guardia.revisar({ forzar: true });
   assert.deepEqual(hechas, { sueltas: ["a"], errores: [], preguntas: [] });
   assert.deepEqual(crm.acciones(), ["candidatas", "soltar"]);
   const [id, motivo, extra] = crm.pedidos[1].datos;
   assert.equal(id, "a");
-  assert.match(motivo, /lleva 31 min/);
-  assert.equal(extra.categoria, "coordinador_cortado");
+  assert.match(motivo, /sesión muerta \(11 min sin señal\)/);
+  assert.match(motivo, /sesión nueva/);
+  assert.match(motivo, /no cuenta como intento/);
+  assert.equal(extra.categoria, CATEGORIA_SESION_MUERTA);
+  assert.equal(extra.categoria, "sesion_muerta", "la categoría que el CRM guarda como «no cuenta»");
   assert.equal(extra.etapa, "construir");
-  assert.ok(extra.causa.includes(MARCA_SIN_LATIDO), "la causa lleva la marca: el contador también queda en los intentos del CRM");
-  assert.equal(leerSinLatido(config.carpetaTrabajo).tarjetas.a.veces, 1);
+  assert.equal(leerSinLatido(config.carpetaTrabajo).tarjetas.a, undefined, "soltada: sale del archivo (no hay contador que conservar)");
   // Revisar otra vez no la vuelve a soltar (ya no está en las manos).
   reloj.pasar(20);
   await guardia.revisar();
@@ -107,16 +109,16 @@ await prueba("la revisión corre solo cada 15 min (sin forzar) y sin tarjetas at
   const crm = crmFalso();
   const guardia = guardiaDe(crm, config, reloj);
   guardia.tomada(tarjeta("p"), "planear");
-  reloj.pasar(10);
+  reloj.pasar(8);
   guardia.tomada(tarjeta("q"), "planear");
-  reloj.pasar(21);
-  // La primera revisión corre (p lleva 31 min, q solo 21); hasta pasar 15 min no vuelve a mirar nada.
+  reloj.pasar(5);
+  // La primera revisión corre (p lleva 13 min, q solo 5); hasta pasar 15 min no vuelve a mirar nada.
   await guardia.revisar();
   assert.deepEqual(crm.acciones(), ["candidatas", "soltar"]);
-  reloj.pasar(11); // q ya lleva 32 min, pero la última revisión fue hace 11
+  reloj.pasar(8); // q ya lleva 13 min, pero la última revisión fue hace 8
   await guardia.revisar();
   assert.equal(crm.acciones().length, 2, "antes de los 15 min no revisa");
-  reloj.pasar(5);
+  reloj.pasar(8);
   await guardia.revisar();
   assert.equal(crm.acciones().filter((a) => a === "soltar").length, 2, "pasados los 15 min vuelve a revisar y suelta q");
   // Sin atrasadas no hay ni una llamada al CRM.
@@ -124,60 +126,102 @@ await prueba("la revisión corre solo cada 15 min (sin forzar) y sin tarjetas at
   const crm2 = crmFalso();
   const guardia2 = guardiaDe(crm2, config2, reloj);
   guardia2.tomada(tarjeta("r"), "planear");
-  reloj.pasar(10);
+  reloj.pasar(5);
   await guardia2.revisar({ forzar: true });
   assert.equal(crm2.pedidos.length, 0);
 });
 
-await prueba("la segunda vez sin señal: ERROR con el motivo claro y UN solo WhatsApp (necesita, con la tarjeta)", async () => {
+await prueba("la sesión muerta se relanza cuantas veces haga falta: nunca pasa a ERROR por esta causa ni manda WhatsApp", async () => {
   const config = nuevaConfig();
   const reloj = crearReloj();
   const crm = crmFalso();
   const guardia = guardiaDe(crm, config, reloj);
+  for (let vez = 1; vez <= 5; vez += 1) {
+    guardia.tomada(tarjeta("b"), "planear");
+    reloj.pasar(12);
+    assert.deepEqual(await guardia.revisar({ forzar: true }), { sueltas: ["b"], errores: [], preguntas: [] }, `muerte ${vez}`);
+    reloj.pasar(2);
+  }
+  assert.deepEqual(crm.acciones().filter((a) => a !== "candidatas"), ["soltar", "soltar", "soltar", "soltar", "soltar"]);
+  assert.ok(!crm.acciones().includes("error"), "nunca ERROR");
+  assert.ok(!crm.acciones().includes("aviso"), "ni WhatsApp (el CRM avisa desde la 3.ª muerte seguida)");
+  assert.ok(crm.pedidos.filter((p) => p.accion === "soltar").every((p) => p.datos[2].categoria === "sesion_muerta"));
+  // Sin contador: ya no hay «segunda vez» ni «veces» en el archivo.
   guardia.tomada(tarjeta("b"), "planear");
-  reloj.pasar(40);
-  await guardia.revisar({ forzar: true });
-  // Vuelve a la fila y se toma otra vez: el contador sigue en 1.
-  reloj.pasar(5);
-  guardia.tomada(tarjeta("b"), "planear");
-  assert.equal(leerSinLatido(config.carpetaTrabajo).tarjetas.b.veces, 1);
-  reloj.pasar(40);
-  const hechas = await guardia.revisar({ forzar: true });
-  assert.deepEqual(hechas, { sueltas: [], errores: ["b"], preguntas: [] });
-  assert.deepEqual(crm.acciones().filter((a) => a !== "candidatas"), ["soltar", "error", "aviso"]);
-  const error = crm.pedidos.find((p) => p.accion === "error");
-  const [id, motivo, extra] = error.datos;
-  assert.equal(id, "b");
-  assert.match(motivo, /sin señal de la sesión más de 30 min, dos veces/);
-  assert.equal(extra.etapa, "planear");
-  const aviso = crm.pedidos.find((p) => p.accion === "aviso");
-  const [texto, tipo, tarjetaId] = aviso.datos;
-  assert.equal(tipo, "necesita");
-  assert.equal(tarjetaId, "b");
-  assert.match(texto, /Tarjeta b/);
-  assert.ok(!texto.includes("\n"), "el WhatsApp es de una sola línea");
-  assert.equal(leerSinLatido(config.carpetaTrabajo).tarjetas.b, undefined, "en ERROR sale del archivo");
-  // Más revisiones: ningún aviso más.
-  reloj.pasar(120);
-  await guardia.revisar({ forzar: true });
-  await guardia.revisar({ forzar: true });
-  assert.equal(crm.acciones().filter((a) => a === "aviso").length, 1, "un solo aviso por tarjeta");
-  // El recogedor diario no la reintenta sola: la deja al dueño.
-  assert.equal(decidirRecogida({ motivo, ultimosIntentos: [{ etapa: "planear", categoria: "coordinador_cortado" }] }).accion, "dueno");
-  assert.match(motivoDeDosVeces({ etapa: "planear" }), /Necesita que/);
+  assert.equal("veces" in leerSinLatido(config.carpetaTrabajo).tarjetas.b, false);
 });
 
-await prueba("si el WhatsApp falla la tarjeta ya está en ERROR y no se insiste", async () => {
-  const config = nuevaConfig();
-  const reloj = crearReloj();
-  const crm = crmFalso({ fallar: { aviso: new ErrorDelCrm("Bad Gateway", 502) } });
-  const guardia = guardiaDe(crm, config, reloj);
-  guardia.tomada(tarjeta("w", { ultimosIntentos: [{ etapa: "construir", causa: `${MARCA_SIN_LATIDO} y nadie la trabajaba (1 de 2).` }] }), "construir");
-  reloj.pasar(31);
-  assert.deepEqual((await guardia.revisar({ forzar: true })).errores, ["w"]);
-  reloj.pasar(60);
-  await guardia.revisar({ forzar: true });
-  assert.equal(crm.acciones().filter((a) => a === "aviso").length, 1);
+await prueba("un latido rechazado por el CRM corta la sesión (409/404); uno aceptado va con tomadaEn y marca la señal", async () => {
+  const registro = registroFalso();
+  const enviados = [];
+  let rechazos = 0;
+  let senales = 0;
+  const conCrm = (error) => ({ latido: async (id, datos) => (enviados.push([id, datos]), error ? Promise.reject(error) : { ok: true }) });
+  const t = { id: "tl", tomadaEn: "2026-12-09T10:00:00.000Z" };
+  const bien = crearLatidoDeTarjeta({ crm: conCrm(null), tarjeta: t, registro, alLatir: () => (senales += 1), alRechazar: () => (rechazos += 1) });
+  assert.equal(await bien(), true);
+  assert.deepEqual(enviados[0], ["tl", { tomadaEn: "2026-12-09T10:00:00.000Z" }], "el latido dice cuándo la tomó esta sesión");
+  assert.deepEqual([senales, rechazos], [1, 0]);
+  for (const status of [409, 404]) {
+    const rechazado = crearLatidoDeTarjeta({ crm: conCrm(new ErrorDelCrm("Corta la sesión.", status)), tarjeta: t, registro, alLatir: () => (senales += 1), alRechazar: () => (rechazos += 1) });
+    assert.equal(await rechazado(), false);
+  }
+  assert.deepEqual([senales, rechazos], [1, 2], "los dos rechazos cortan la sesión y no cuentan como señal");
+  // Un 502 no corta nada: el CRM da 502 a ratos y la sesión sigue viva.
+  const caido = crearLatidoDeTarjeta({ crm: conCrm(new ErrorDelCrm("Bad Gateway", 502)), tarjeta: t, registro, alLatir: () => (senales += 1), alRechazar: () => (rechazos += 1) });
+  assert.equal(await caido(), false);
+  assert.deepEqual([senales, rechazos], [1, 2]);
+  // Construyendo, `tomadaEn` se suma a lugar y sesión.
+  const construyendo = crearLatidoDeTarjeta({ crm: conCrm(null), tarjeta: t, datosDelLatido: () => ({ lugar: "nube", sesion: "https://claude.ai/code/session_x" }), registro });
+  await construyendo();
+  assert.deepEqual(enviados.at(-1)[1], { lugar: "nube", sesion: "https://claude.ai/code/session_x", tomadaEn: "2026-12-09T10:00:00.000Z" });
+  // Un Coordinador sin `tomadaEn` (tarjeta vieja) manda el latido como siempre.
+  const sinToma = crearLatidoDeTarjeta({ crm: conCrm(null), tarjeta: { id: "tz" }, registro });
+  await sinToma();
+  assert.equal(enviados.at(-1)[1], undefined);
+});
+
+await prueba("la señal «recupérate» del latido: revisa las sesiones sin señal, las suelta y vuelve a pedir tarea; sin señal no hace nada", async () => {
+  const registro = registroFalso();
+  const llamadas = [];
+  let latidosRecibidos = 0;
+  const crm = { latidoDelCoordinador: async () => (latidosRecibidos += 1, latidosRecibidos === 2 ? { ok: true, recuperate: true } : { ok: true }) };
+  const planificador = { estado: () => ({ tareas: [], uso: null }), recuperar: async () => (llamadas.push("recuperar"), { sueltas: ["a"], preguntas: [] }) };
+  const latido = crearLatido({ crm, config: { carpetaTrabajo: os.tmpdir() }, registro, planificador, medidor: { medir: () => null }, cadaSegundos: 3600, leer: () => null });
+  await latido.latirYa(); // el primero (en crearLatido) ya salió sin señal
+  await latido.latirYa(); // el 2.º trae recuperate
+  await new Promise((resolver) => setTimeout(resolver, 20));
+  assert.deepEqual(llamadas, ["recuperar"], "la señal dispara UNA recuperación");
+  await latido.latirYa();
+  await new Promise((resolver) => setTimeout(resolver, 20));
+  assert.deepEqual(llamadas, ["recuperar"], "sin la señal no se vuelve a recuperar");
+  // Una recuperación que falla no lanza ni frena el latido.
+  const fallida = crearLatido({ crm: { latidoDelCoordinador: async () => ({ ok: true, recuperate: true }) }, config: { carpetaTrabajo: os.tmpdir() }, registro, planificador: { estado: () => ({ tareas: [] }), recuperar: async () => { throw new Error("sin disco"); } }, medidor: { medir: () => null }, cadaSegundos: 3600, leer: () => null });
+  await fallida.latirYa();
+  await new Promise((resolver) => setTimeout(resolver, 20));
+  assert.ok(registro.lineas.some((l) => /no pude recuperar \(sin disco\)/.test(l)));
+  latido.parar();
+  fallida.parar();
+});
+
+await prueba("planificador.recuperar(): suelta las muertas sin esperar los 15 min, anota la bitácora y despierta la vuelta", async () => {
+  const crm2 = crmFalso();
+  const config2 = nuevaConfig();
+  const reloj2 = crearReloj();
+  const registro2 = registroFalso();
+  const planificador2 = crearPlanificador({ crm: crm2, config: config2, registro: registro2, medidor: { medir: () => ({ cpu: 10, memoria: 20 }), parar: () => undefined }, motores: crearEstadoDeMotores(config2), vigilante: null, ahora: reloj2.ahora });
+  const g2 = guardiaDe(crmFalso(), config2, reloj2);
+  g2.tomada(tarjeta("c1"), "planear");
+  reloj2.pasar(3);
+  await planificador2.revisarSinLatido(); // primera revisión: nada atrasada todavía
+  g2.tomada(tarjeta("c2"), "planear");
+  reloj2.pasar(9); // c1 lleva 12 min sin señal; la última revisión fue hace 9 min (< 15): sola no revisaría
+  await planificador2.revisarSinLatido();
+  assert.equal(crm2.acciones().filter((a) => a === "soltar").length, 0, "la revisión normal todavía espera");
+  const hechas = await planificador2.recuperar();
+  assert.deepEqual(hechas.sueltas, ["c1"], "la recuperación no espera los 15 min; c2 (9 min) todavía no es muerta");
+  assert.ok(registro2.lineas.some((l) => /señal «recupérate» del CRM: revisé las sesiones sin señal: solté 1 sesión/.test(l)), registro2.lineas.join("\n"));
+  planificador2.parar();
 });
 
 await prueba("sesión viva: nunca se toca, ni con 5 h sin latido; el reloj corre desde el último latido", async () => {
@@ -191,7 +235,7 @@ await prueba("sesión viva: nunca se toca, ni con 5 h sin latido; el reloj corre
   reloj.pasar(300);
   await guardia.revisar({ forzar: true });
   assert.equal(crm.pedidos.length, 0, "la viva no se toca");
-  // Una construcción de 180 min en la nube que late cada minuto, y luego 30 min de subida: nunca pasa de 30 min sin latido.
+  // Una construcción de 180 min en la nube que late cada minuto, y luego 9 min de subida: nunca pasa de 10 min sin latido.
   const config2 = nuevaConfig();
   const crm2 = crmFalso();
   const guardia2 = guardiaDe(crm2, config2, reloj);
@@ -201,9 +245,9 @@ await prueba("sesión viva: nunca se toca, ni con 5 h sin latido; el reloj corre
     guardia2.latio("f");
     if (minuto % 15 === 0) await guardia2.revisar({ forzar: true });
   }
-  reloj.pasar(20);
+  reloj.pasar(9);
   await guardia2.revisar({ forzar: true });
-  assert.equal(crm2.pedidos.length, 0, "3,5 h desde que se tomó pero 20 min desde el último latido: no se toca");
+  assert.equal(crm2.pedidos.length, 0, "3,5 h desde que se tomó pero 9 min desde el último latido: no se toca");
   guardia2.termino("f", { ok: true });
   assert.equal(leerSinLatido(config2.carpetaTrabajo).tarjetas.f, undefined);
 });
@@ -250,7 +294,7 @@ await prueba("pregunta abierta: ERROR con la pregunta escrita, sin contar como r
   assert.ok(crm2.acciones().includes("soltar"));
 });
 
-await prueba("el CRM da 502: no se suelta nada; los 30 min cuentan desde que se pudo leer", async () => {
+await prueba("el CRM da 502: no se suelta nada; los 10 min cuentan desde que se pudo leer", async () => {
   const config = nuevaConfig();
   const reloj = crearReloj();
   const crm = crmFalso({ fallar: { candidatas: new ErrorDelCrm("Bad Gateway", 502) } });
@@ -263,12 +307,12 @@ await prueba("el CRM da 502: no se suelta nada; los 30 min cuentan desde que se 
   assert.deepEqual(crm.acciones(), ["candidatas"], "solo intentó leer el estado");
   assert.ok(registro.lineas.some((l) => /el CRM no contesta/.test(l)));
   assert.equal(leerSinLatido(config.carpetaTrabajo).tarjetas.x.enLasManos, true);
-  // El CRM vuelve: el reloj de 30 min va desde la última falla del CRM, no desde el último latido (que fue hace 90 min).
+  // El CRM vuelve: el reloj de 10 min va desde la última falla del CRM, no desde el último latido (que fue hace 90 min).
   crm.pedidos.length = 0;
   crm.candidatas = async () => ({ ok: true });
-  reloj.pasar(29);
+  reloj.pasar(9);
   await guardia.revisar({ forzar: true });
-  assert.equal(crm.pedidos.length, 0, "hace 29 min de la última falla del CRM: todavía no suelta");
+  assert.equal(crm.pedidos.length, 0, "hace 9 min de la última falla del CRM: todavía no suelta");
   reloj.pasar(2);
   assert.deepEqual((await guardia.revisar({ forzar: true })).sueltas, ["x"]);
   // Un 502 al soltar (la lectura sí funcionó) tampoco la pierde: lo intenta en la próxima revisión.
@@ -283,7 +327,7 @@ await prueba("el CRM da 502: no se suelta nada; los 30 min cuentan desde que se 
   assert.equal(leerSinLatido(config2.carpetaTrabajo).tarjetas.y.enLasManos, true);
 });
 
-await prueba("reinicio entre el primer y el segundo intento: el contador se conserva (archivo, y si se perdió, los intentos del CRM)", async () => {
+await prueba("reinicio del Coordinador: la sesión muerta sigue sin contar (el archivo no lleva contador de intentos)", async () => {
   const config = nuevaConfig();
   const reloj = crearReloj();
   const crm = crmFalso();
@@ -291,28 +335,13 @@ await prueba("reinicio entre el primer y el segundo intento: el contador se cons
   primera.tomada(tarjeta("g"), "construir");
   reloj.pasar(40);
   await primera.revisar({ forzar: true });
-  // El Coordinador se reinicia: otra guardia, la misma carpeta.
+  // El Coordinador se reinicia: otra guardia, la misma carpeta; la tarjeta se toma otra vez y vuelve a morir.
   const segunda = guardiaDe(crm, config, reloj);
   segunda.tomada(tarjeta("g"), "construir");
   reloj.pasar(40);
   const tercera = guardiaDe(crm, config, reloj);
-  assert.deepEqual((await tercera.revisar()).errores, ["g"]);
-  assert.deepEqual(crm.acciones().filter((a) => a !== "candidatas"), ["soltar", "error", "aviso"]);
-
-  // Sin archivo (se borró la carpeta de trabajo): el contador sale de los intentos que trae /tomar (también las marcas de la versión de 2 h).
-  const config2 = nuevaConfig();
-  const crm2 = crmFalso();
-  const sinArchivo = guardiaDe(crm2, config2, reloj);
-  const intentos = [{ numero: 4, etapa: "construir", categoria: "coordinador_cortado", causa: `${MARCA_SIN_LATIDO} y nadie la trabajaba (1 de 2).`, accion: "esperar", cuentaComoIntento: false }];
-  sinArchivo.tomada(tarjeta("h", { ultimosIntentos: intentos }), "construir");
-  assert.equal(leerSinLatido(config2.carpetaTrabajo).tarjetas.h.veces, 1);
-  fs.rmSync(rutaDeSinLatido(config2.carpetaTrabajo));
-  sinArchivo.tomada(tarjeta("v", { ultimosIntentos: [{ ...intentos[0], causa: "sin latido más de 2 h y nadie la trabajaba (1 de 2)." }] }), "construir");
-  assert.equal(leerSinLatido(config2.carpetaTrabajo).tarjetas.v.veces, 1);
-  // La marca de OTRA etapa no cuenta.
-  fs.rmSync(rutaDeSinLatido(config2.carpetaTrabajo));
-  sinArchivo.tomada(tarjeta("i", { ultimosIntentos: intentos }), "subir");
-  assert.equal(leerSinLatido(config2.carpetaTrabajo).tarjetas.i.veces, 0);
+  assert.deepEqual(await tercera.revisar(), { sueltas: ["g"], errores: [], preguntas: [] });
+  assert.deepEqual(crm.acciones().filter((a) => a !== "candidatas"), ["soltar", "soltar"], "dos muertes, ningún ERROR ni aviso");
 });
 
 await prueba("el CRM ya la movió (409) se olvida; sin red (0) se reintenta en la próxima revisión", async () => {
@@ -354,7 +383,7 @@ await prueba("arranque tras un apagón: retoma solas las que quedaron a medias, 
   // El proceso anterior dejó tres tomadas: "vieja" (9 días, SUBIENDO que /arranque no suelta), "corta" (10 min, con candado: la suelta
   // /arranque) y "reintento" (ya había una vez sin señal, 5 h).
   const antes = guardiaDe(crmFalso(), config, reloj);
-  antes.tomada(tarjeta("reintento", { ultimosIntentos: [{ etapa: "construir", causa: MARCA_SIN_LATIDO }] }), "construir");
+  antes.tomada(tarjeta("reintento", { ultimosIntentos: [{ etapa: "construir", categoria: "sesion_muerta" }] }), "construir");
   antes.termino("reintento", { ok: false });
   antes.tomada(tarjeta("vieja"), "subir");
   reloj.pasar(9 * 24 * 60 - 12);
@@ -368,7 +397,7 @@ await prueba("arranque tras un apagón: retoma solas las que quedaron a medias, 
   const guardado = leerSinLatido(config.carpetaTrabajo).tarjetas;
   assert.equal(guardado.vieja, undefined, "retomada: no cuenta como intento");
   assert.equal(guardado.corta, undefined, "la soltó /arranque: no cuenta como intento");
-  assert.equal(guardado.reintento.veces, 1, "lo que ya llevaba un intento lo conserva");
+  assert.equal(guardado.reintento, undefined, "sin contador de intentos: una tarjeta que ya murió una vez se retoma igual");
   planificador.parar();
 
   // Si la tarjeta SUBIENDO ya no está en su etapa (409), se olvida; con el CRM caído (502) queda para la revisión de cada 15 min.

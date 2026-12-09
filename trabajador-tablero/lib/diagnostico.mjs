@@ -737,11 +737,43 @@ export const MARCA_DE_CAUSA_EXTERNA = "[causa externa]";
 /** Categorías que NO son falla de la tarea: no cuentan como intento real. */
 const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante"]);
 
+/**
+ * 9-dic-2026: la fila que deja una sesión muerta («no cuenta»: ni intento real ni espera seguida; igual que en el CRM). Va aparte de
+ * NO_CUENTAN_COMO_INTENTO porque esa lista tiene que ser igual a la del CRM (reglas-trabajador.ts), que ya trata esta categoría a parte.
+ */
+export const CATEGORIA_SESION_MUERTA = "sesion_muerta";
+
+/**
+ * ¿La falla es una SESIÓN MUERTA (la nube no dio señal o no llegó a lanzarse: nunca_lanzo, sin_senal, sin_repo…)? Entonces no es
+ * culpa de la tarea: se relanza en una sesión NUEVA sin contar y sin pasar a ERROR por esta causa. NO lo es una sesión que sigue
+ * viva y se pasó de su tiempo máximo ("no dejó el commit resultado: en N min", paso sin_resultado/solo_inicio): esa se maneja como siempre.
+ */
+export function esSesionMuerta(diagnostico) {
+  if (diagnostico?.categoria !== "nube_sin_resultado") return false;
+  const texto = `${diagnostico?.error ?? ""}\n${diagnostico?.causa ?? ""}`;
+  if (/Paso (?:nunca_lanzo|sin_senal|sin_repo|no_se_pudo_leer):/i.test(texto)) return true;
+  if (/Paso (?:sin_resultado|solo_inicio):/i.test(texto)) return false;
+  return /sesi[oó]n de la nube no dio se[nñ]al/i.test(texto);
+}
+
+/**
+ * 9-dic-2026: lo que se anota (log del Coordinador y bitácora) cuando el CRM manda la señal «recupérate» en la respuesta del latido:
+ * se revisaron las sesiones sin señal, se soltaron las muertas y se volvió a pedir tarea. `hechas` = { sueltas, preguntas, error? }.
+ */
+export function textoDeLaRecuperacion(hechas = {}) {
+  if (hechas?.error) return `señal «recupérate» del CRM: no pude revisar las sesiones sin señal (${String(hechas.error).split("\n")[0]}); igual vuelvo a pedir tarea`;
+  const sueltas = Array.isArray(hechas?.sueltas) ? hechas.sueltas.length : 0;
+  const preguntas = Array.isArray(hechas?.preguntas) ? hechas.preguntas.length : 0;
+  const partes = [sueltas ? `solté ${sueltas} sesión(es) muerta(s) (no cuentan como intento)` : "ninguna sesión sin señal por soltar"];
+  if (preguntas) partes.push(`${preguntas} con una pregunta del agente`);
+  return `señal «recupérate» del CRM: revisé las sesiones sin señal: ${partes.join("; ")}; recalculo la fila y vuelvo a pedir tarea`;
+}
+
 /** ¿Este intento guardado cuenta como intento real? (sin mirar dónde empezó la cuenta; ver intentosRealesDe) */
 function cuentaComoIntentoReal(intento) {
   if (!intento) return false;
   const categoria = String(intento.categoria ?? "");
-  if (NO_CUENTAN_COMO_INTENTO.has(categoria)) return false;
+  if (NO_CUENTAN_COMO_INTENTO.has(categoria) || categoria === CATEGORIA_SESION_MUERTA) return false;
   // La reversión "falsa" (se soltó sin la categoría subida_revertida) no es falla del código; las esperas por causa externa
   // (causa-externa, depender) llevan su marca o su acción propia.
   if (categoria === "reversion_falsa" || /reversi[oó]n falsa|no suma al tope de subidas/i.test(String(intento.causa ?? ""))) return false;
@@ -963,6 +995,12 @@ function decidirSinCausa({ diagnostico, tarjeta = {}, etapa, config = {}, archiv
   }
 
   if (categoria === "limite_claude") return { accion: "esperar", cuenta: false, motivo: "límite de uso de Claude: se espera su reinicio" };
+
+  // 9-dic-2026: sesión muerta (la nube no dio señal, nunca se lanzó, el candado sin latido): la tarjeta vuelve a la fila y se lanza en
+  // una sesión NUEVA. No cuenta como intento ni como espera seguida y nunca termina en ERROR por esta causa (ni «misma causa», ni tope).
+  if (esSesionMuerta(diagnostico)) {
+    return { accion: "esperar", cuenta: false, sesionMuerta: true, motivo: "sesión muerta (la nube no dio señal): se relanza en una sesión NUEVA, sin contar como intento ni como espera seguida" };
+  }
 
   // 28-nov-2026 (reglas 1 y 3): antes de reparar, partir o probar otra estrategia. Las fallas que no son de la tarea (choque con
   // main, PC cargado, carpeta trabada, esperar a la dependencia) no cuentan y siguen su camino.

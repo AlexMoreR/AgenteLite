@@ -1009,11 +1009,24 @@ agotado se suelta sin usar Claude, el respaldo de Claude) y la alerta de uso de 
 - `lib/diagnostico.mjs`: clasifica una falla, decide (reparar, partir, esperar, escalar) y escribe el resumen de 3 líneas.
 - `lib/medir.mjs`, `lib/candado-de-build.mjs`, `lib/recoger-errores.mjs`: medir el tamaño y las dependencias antes de planear, que los builds no choquen y recoger los errores viejos (ver arriba).
 - `lib/atasco.mjs`: detecta una sesión quieta (sin archivos ni procesador por 15 min).
-- `lib/sin-latido.mjs` (18-nov-2026): cada 15 min (sin Claude) mira las tarjetas que este Coordinador tomó; la que lleva más de 30 min
-  sin señal (último latido, en `<carpetaTrabajo>/sin-latido.json`) y no es de una sesión viva se suelta sola una vez a la fila (desde
-  main); la 2.ª vez, ERROR y UN WhatsApp al dueño (`crm.aviso` "necesita"); si dejó una pregunta ("pregunta:" en su rama), ERROR con la
-  pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola lo que quedó a medias, sin contar como
-  intento. Se cambia con `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 30 }` en `config.local.json` (opcional).
+- `lib/sin-latido.mjs` (18-nov-2026; 9-dic-2026 «que la fila nunca se quede parada en silencio», parte 4): cada 15 min (sin Claude) mira las
+  tarjetas que este Coordinador tomó; la que lleva más de **10 min** sin señal (último latido, en `<carpetaTrabajo>/sin-latido.json`; igual
+  que el candado del CRM, antes eran 30) y no es de una sesión viva suya se suelta sola a la fila con la categoría `sesion_muerta` y se
+  lanza en una **sesión NUEVA** desde main. Una sesión muerta (candado sin latido, `nube_sin_resultado` por «no dio señal» y `nunca_lanzo`)
+  **no cuenta como intento ni como espera seguida y nunca termina en ERROR por esa causa**: queda `sesion_muerta` «no cuenta» en el
+  historial (el CRM avisa al dueño desde la 3.ª muerte seguida). Una sesión viva que se pasa de su tiempo máximo (20/90/180 min) se maneja
+  como siempre (no cambian esos tiempos ni el tope de reparaciones). Si la sesión dejó una pregunta ("pregunta:" en su rama), ERROR con la
+  pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola lo que quedó a medias, sin contar como intento.
+  Una sesión **viva y latiendo nunca se suelta**; y si el CRM rechaza su latido (409/404: la tarjeta ya se soltó o la tiene otra sesión),
+  esa sesión se corta (el latido de la tarjeta lleva `tomadaEn`, `crearLatidoDeTarjeta` de `lib/latido.mjs`). Se cambia con
+  `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 10 }` en `config.local.json` (opcional).
+- **Señal de recuperación** (`lib/latido.mjs`, `planificador.recuperar()`): si la respuesta del latido del Coordinador trae
+  `recuperate: true` (el vigilante de la fila la deja en el CRM y se entrega una sola vez), el Coordinador revisa YA las sesiones sin señal
+  (sin esperar los 15 min), suelta las muertas, despierta la vuelta para recalcular la fila y volver a pedir tarea, y lo anota en su
+  registro («señal «recupérate» del CRM: …», `textoDeLaRecuperacion` de `lib/diagnostico.mjs`). Sin Claude; si falla, solo se anota.
+- **Las 12 h de una pregunta previa** (`lib/decisiones-del-dueno.mjs`, `preguntaVencidaParaAsumir`): una pregunta de caso raro o de la clienta
+  (SEO cuenta como caso raro) sin respuesta en más de 12 h no frena ni se vuelve a preguntar: se planea con su opción recomendada
+  (`sigueCon`, o «lo que dice el plan») y queda escrita en «Lo que asumí». Plata y política siguen esperando. Lo ya respondido no se repite.
 - `lib/resolver-choque.mjs`: la sesión corta de Claude que junta solo los archivos en conflicto del rebase y sus comprobaciones.
 - `lib/git.mjs`, `lib/procesos.mjs`, `lib/zonas.mjs`, `lib/crm.mjs`, `lib/config.mjs`, `lib/registro.mjs`.
 - La API del lado del CRM: `src/app/api/trabajador/tablero/*` y `src/features/tableros-inteligentes/services/trabajador.ts`;

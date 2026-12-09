@@ -2,7 +2,7 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno, esPreguntaTecnica } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, HORAS_PARA_ASUMIR, decidirAntesDePlanear, preguntaVencidaParaAsumir, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno, esPreguntaTecnica } from "../lib/decisiones-del-dueno.mjs";
 import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
@@ -163,4 +163,35 @@ prueba("9-dic (T-1243): lo técnico nunca se le pregunta al dueño, ni marcado c
   assert.equal(r.accion, "avisar_y_seguir");
   assert.equal(r.categoria, "plata");
   assert.ok(promptDeRevisionPrevia({ tarjeta: { titulo: "x", detalle: "y" }, manuales: [] }).includes("NUNCA pongas como FALTA algo técnico"));
+});
+
+// ---- Las 12 horas (9-dic-2026, parte 4): lo mismo que hace el CRM, del lado del Coordinador -------------------------------------------
+const AHORA = Date.parse("2026-12-09T20:00:00Z");
+const haceHoras = (horas) => new Date(AHORA - horas * 3_600_000).toISOString();
+const conPrevia = (previa, extra = {}) => ({ id: "t1", titulo: "T", resultado: { preguntaPrevia: { pregunta: "¿Qué hago si la clienta no contesta?", cuando: haceHoras(13), ...previa }, ...extra } });
+
+prueba("12 h: caso raro o clienta (sin plata) sin respuesta en MÁS de 12 h se asume con la opción recomendada; antes no", () => {
+  assert.equal(HORAS_PARA_ASUMIR, 12);
+  const vencida = preguntaVencidaParaAsumir(conPrevia({ categoria: "caso_raro", sigueCon: "escribirle de nuevo mañana" }), AHORA);
+  assert.deepEqual(vencida, { categoria: "caso_raro", importancia: 3, pregunta: "¿Qué hago si la clienta no contesta?", sigueCon: "escribirle de nuevo mañana", horas: 13 });
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "clienta" }), AHORA).sigueCon, OPCION_POR_DEFECTO, "sin opción propia, la del plan");
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "caso_raro", cuando: haceHoras(11) }), AHORA), null, "11 h: todavía espera");
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "caso_raro", cuando: haceHoras(12) }), AHORA), null, "justo 12 h: todavía espera (es «más de 12 h»)");
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "caso_raro", cuando: "no es fecha" }), AHORA), null, "sin fecha válida sigue esperando");
+});
+
+prueba("12 h: SEO se trata como caso raro; plata y política siguen esperando sin límite", () => {
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "seo" }), AHORA)?.categoria, "caso_raro");
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "SEO" }), AHORA)?.categoria, "caso_raro");
+  for (const categoria of ["plata", "politica"]) {
+    assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria, cuando: haceHoras(500) }), AHORA), null, `${categoria}: espera aunque lleve 500 h`);
+  }
+});
+
+prueba("12 h: no se asume lo que ya se respondió ni lo que no es una pregunta previa", () => {
+  assert.equal(preguntaVencidaParaAsumir(conPrevia({ categoria: "caso_raro", respondidaEn: haceHoras(2) }), AHORA), null, "ya respondida");
+  assert.equal(preguntaVencidaParaAsumir({ id: "t2", resultado: {} }, AHORA), null);
+  assert.equal(preguntaVencidaParaAsumir({ id: "t3" }, AHORA), null);
+  const respondida = conPrevia({ categoria: "caso_raro" }, { respuestaDelDueno: { pregunta: "¿Qué hago si la clienta no contesta?", texto: "Llámala", cuando: haceHoras(1) } });
+  assert.equal(preguntaVencidaParaAsumir(respondida, AHORA), null, "si el dueño ya contestó esa pregunta, se usa su respuesta y no se asume");
 });
