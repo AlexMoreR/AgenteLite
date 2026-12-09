@@ -2,7 +2,19 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
-import { dudasQueSiguen } from "./reglas-trabajador";
+import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
+import { textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
+import { resumirPregunta, siguientePasoDeLaConversacion } from "./conversacion-de-la-duda";
+import {
+  conMensajeDeConversacion,
+  debeCerrarse,
+  dudaAbierta,
+  dudasQueSiguen,
+  esUnNo,
+  resultadoConDudaActualizada,
+  TOPE_DE_MENSAJES_DE_LA_DUDA,
+  type DudaQueSigue,
+} from "./reglas-trabajador";
 import { responderPreguntaDeTarjeta } from "./trabajador";
 
 /*
@@ -13,6 +25,11 @@ import { responderPreguntaDeTarjeta } from "./trabajador";
 
   La tarjeta se elige así: 1) el «T-n» del texto; 2) el «T-n» del mensaje citado (si el gateway trae el texto citado);
   3) la única duda sin responder de las últimas 24 h. Con cero o más de una, no se guarda nada.
+
+  Duda en dos pasos (parte 2): ANTES de eso se busca una duda abierta con saludo (`saludoEn`) cuyo destinatario sea el número que
+  escribe (`para`, o el dueño si no tiene). Si hay, se conversa con ese número (conversarLaDuda) y no se sigue con la T-1200. Si hay
+  varias del mismo número, gana la que tiene el saludo más reciente (o la del «T-n» que escriba). Mientras nadie ponga `saludoEn`
+  (parte 3), esto no encuentra nada y todo queda como antes.
 */
 
 export type MensajeDeLaLinea = {
@@ -88,11 +105,188 @@ async function laUnicaDudaAbierta(workspaceId: string, ahora: Date): Promise<Tar
   });
   const abiertas: { tarjeta: Tarjeta; dudas: number }[] = [];
   for (const tarjeta of candidatas) {
-    const dudas = dudasQueSiguen(tarjeta.resultado).filter((d) => d.respondida !== true && Date.parse(d.cuando) >= desde.getTime());
+    const dudas = dudasQueSiguen(tarjeta.resultado).filter((d) => d.respondida !== true && !d.saludoEn && Date.parse(d.cuando) >= desde.getTime());
     if (dudas.length) abiertas.push({ tarjeta, dudas: dudas.length });
   }
   // Una sola duda en total: con dos (aunque sean de la misma tarjeta) no se adivina a cuál responde.
   return abiertas.length === 1 && abiertas[0].dudas === 1 ? abiertas[0].tarjeta : null;
+}
+
+/* ─────────────── duda en dos pasos: la conversación ── */
+
+const HORAS_DE_BUSQUEDA_DE_DUDAS = 72;
+const TEXTO_DEL_NO = "Listo, sigo con lo que dice el plan.";
+const TEXTO_DE_LA_CONFIRMACION_POR_OMISION = "Listo, lo anoté.";
+
+type DudaHallada = { tarjeta: Tarjeta; duda: DudaQueSigue; numero: string; nombre: string; esDueno: boolean };
+
+const mismaDuda = (a: Pick<DudaQueSigue, "pregunta" | "cuando">, b: Pick<DudaQueSigue, "pregunta" | "cuando">) => a.pregunta === b.pregunta && a.cuando === b.cuando;
+
+/**
+ * Cambia UNA duda de la tarjeta sobre lo más fresco que hay (el Coordinador pudo guardar algo mientras tanto): solo escribe si nadie
+ * tocó la tarjeta entre leerla y escribirla (`actualizadoEn`), con un reintento; el mismo cuidado de marcarDudaAvisada. `cambios`
+ * recibe la duda fresca. Devuelve la duda ya guardada, o null si no se pudo (la tarjeta cambió, se borró o la duda ya está cerrada).
+ */
+async function cambiarDuda(tarjetaId: string, duda: Pick<DudaQueSigue, "pregunta" | "cuando">, cambios: (fresca: DudaQueSigue) => Partial<DudaQueSigue>): Promise<DudaQueSigue | null> {
+  try {
+    for (let intento = 0; intento < 2; intento += 1) {
+      const fresco = await prisma.tarjetaTablero.findFirst({ where: { id: tarjetaId, borradoEn: null }, select: { resultado: true, actualizadoEn: true } });
+      if (!fresco) return null;
+      const fresca = dudasQueSiguen(fresco.resultado).find((d) => mismaDuda(d, duda));
+      if (!fresca || fresca.cerradaEn) return null;
+      const nuevo = { ...fresca, ...cambios(fresca) };
+      const resultado = resultadoConDudaActualizada(fresco.resultado, duda, nuevo);
+      const hecho = await prisma.tarjetaTablero.updateMany({
+        where: { id: tarjetaId, borradoEn: null, actualizadoEn: fresco.actualizadoEn },
+        data: { resultado: resultado as Prisma.InputJsonValue },
+      });
+      if (hecho.count === 1) return nuevo;
+    }
+    console.warn("[respuesta-por-whatsapp] no se pudo guardar la duda (la tarjeta cambió)", tarjetaId);
+  } catch (error) {
+    console.warn("[respuesta-por-whatsapp] no se pudo guardar la duda", tarjetaId, error instanceof Error ? error.message : String(error));
+  }
+  return null;
+}
+
+/** El mensaje que se agrega a la conversación (se queda con los últimos 20). */
+const conversacionCon = (duda: DudaQueSigue, quien: "persona" | "agente", texto: string, ahora: Date) => conMensajeDeConversacion(duda, quien, texto, ahora).conversacion;
+
+/**
+ * La duda abierta (con saludo) cuyo destinatario es este número, o null. Las que ya llevan más de 24 h sin movimiento se cierran
+ * sin respuesta y no cuentan. Nunca lanza: si algo falla, null (y la T-1200 sigue como antes).
+ */
+async function dudaDeEsteNumero(workspaceId: string, telefono: string, numeroDeTarjeta: number | null, ahora: Date): Promise<DudaHallada | null> {
+  try {
+    const desde = new Date(ahora.getTime() - HORAS_DE_BUSQUEDA_DE_DUDAS * MS_HORA);
+    const candidatas = await prisma.tarjetaTablero.findMany({
+      where: { borradoEn: null, tablero: { workspaceId }, actualizadoEn: { gte: desde }, ...(numeroDeTarjeta != null ? { numero: numeroDeTarjeta } : {}) },
+      select: SELECT_TARJETA,
+      take: 500,
+    });
+    let destinos: DestinosDelNegocio | null = null;
+    let numeroDelDueno: string | null | undefined;
+    const hallazgos: DudaHallada[] = [];
+    for (const tarjeta of candidatas) {
+      for (const duda of dudasQueSiguen(tarjeta.resultado).filter(dudaAbierta)) {
+        let numero: string | null;
+        let nombre = "Alexander";
+        let esDueno = true;
+        if (duda.para) {
+          destinos ??= await destinosReales(workspaceId);
+          const destino = destinoDelAviso(duda.para, destinos);
+          numero = destino?.numero ?? null;
+          nombre = destino?.nombre || nombre;
+          esDueno = Boolean(destino) && (duda.para === "ALEXANDER" || duda.para === "AGENTE");
+        } else {
+          if (numeroDelDueno === undefined) numeroDelDueno = normalizarTelefono(await telefonoGuardado(workspaceId));
+          numero = numeroDelDueno;
+        }
+        if (!numero || !mismoNumero(numero, telefono)) continue;
+        if (debeCerrarse(duda, ahora)) {
+          await cambiarDuda(tarjeta.id, duda, () => ({ cerradaEn: ahora.toISOString() }));
+          continue;
+        }
+        hallazgos.push({ tarjeta, duda, numero, nombre, esDueno });
+      }
+    }
+    hallazgos.sort((a, b) => Date.parse(b.duda.saludoEn ?? "") - Date.parse(a.duda.saludoEn ?? ""));
+    return hallazgos[0] ?? null;
+  } catch (error) {
+    console.warn("[respuesta-por-whatsapp] no se pudo buscar la duda de este número", error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
+/** Manda por la línea que recibió el mensaje (la Admin). Nunca lanza; dice si salió. */
+async function enviarPorLaLinea(instancia: string, numero: string, texto: string): Promise<boolean> {
+  try {
+    await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: numero, text: texto });
+    return true;
+  } catch (error) {
+    console.warn("[respuesta-por-whatsapp] no salió el mensaje de la conversación", { numero: `…${numero.slice(-4)}`, error: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+
+/** Guarda la respuesta por la misma ruta de la T-1200 (si la tarjeta ya está construida, crea «Ajustar T-n a tu respuesta»). */
+async function guardarRespuesta(tarjeta: Tarjeta, workspaceId: string, texto: string, quien: { etiqueta: string; historial: string; nota: string }, ahora: Date) {
+  return responderPreguntaDeTarjeta({
+    workspaceId,
+    actual: tarjeta,
+    cuerpo: { texto, quien: quien.etiqueta },
+    ahora,
+    quien: quien.historial,
+    anotar: async (tx, estadoAntes, vuelve, corto) => {
+      await tx.historialTarjeta.create({
+        data: {
+          tarjetaId: tarjeta.id,
+          quien: quien.historial,
+          origen: "TRABAJADOR",
+          accion: "estado",
+          antes: { estado: estadoAntes } as Prisma.InputJsonValue,
+          despues: { estado: vuelve, nota: `${quien.nota}: ${corto}` } as Prisma.InputJsonValue,
+        },
+      });
+    },
+  });
+}
+
+/** Un mensaje de la persona a la que se le hizo una duda: el «no», el primer sí, o la conversación hasta tener la respuesta. */
+async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada: DudaHallada, ahora: Date): Promise<void> {
+  const instancia = mensaje.instancia;
+  if (!instancia) return;
+  const { tarjeta, numero } = hallada;
+  const iso = ahora.toISOString();
+  const quien = hallada.esDueno
+    ? { etiqueta: "Alexander (WhatsApp)", historial: "whatsapp-dueno", nota: "respuesta del dueño por WhatsApp" }
+    : { etiqueta: `${hallada.nombre || "Equipo"} (WhatsApp)`, historial: "whatsapp-equipo", nota: `respuesta de ${hallada.nombre || "una persona del equipo"} por WhatsApp` };
+  const enviarYAnotar = async (duda: DudaQueSigue, envio: string) => {
+    if (await enviarPorLaLinea(instancia, numero, envio)) await cambiarDuda(tarjeta.id, duda, (f) => ({ conversacion: conversacionCon(f, "agente", envio, new Date()) }));
+  };
+
+  // Paso 1: todavía no se le hizo la pregunta. Un «no» cierra; cualquier otra cosa abre la pregunta corta.
+  if (!hallada.duda.preguntadaEn) {
+    if (esUnNo(texto)) {
+      const cerrada = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ cerradaEn: iso, conversacion: conversacionCon(f, "persona", texto, ahora) }));
+      if (cerrada) await enviarPorLaLinea(instancia, numero, TEXTO_DEL_NO);
+      return;
+    }
+    const corta = hallada.duda.preguntaCorta || (await resumirPregunta(hallada.duda.pregunta));
+    const abierta = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ contestoEn: f.contestoEn ?? iso, preguntaCorta: corta, conversacion: conversacionCon(f, "persona", texto, ahora) }));
+    if (!abierta) return;
+    const pregunta = textoDeLaPreguntaDeLaDuda(corta, abierta.sigueCon);
+    if (await enviarPorLaLinea(instancia, numero, pregunta)) {
+      await cambiarDuda(tarjeta.id, abierta, (f) => ({ preguntadaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", pregunta, new Date()) }));
+    }
+    return;
+  }
+
+  // Paso 2: ya está preguntada. Se guarda lo que escribió y se ve qué sigue.
+  const conMensaje = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ conversacion: conversacionCon(f, "persona", texto, ahora) }));
+  if (!conMensaje) return;
+  const mensajes = conMensaje.conversacion ?? [];
+  const paso =
+    mensajes.length >= TOPE_DE_MENSAJES_DE_LA_DUDA
+      ? ({ tipo: "respuesta", respuesta: texto.slice(0, 4000), texto: TEXTO_DE_LA_CONFIRMACION_POR_OMISION } as const)
+      : await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes });
+  if (paso.tipo !== "respuesta") return enviarYAnotar(conMensaje, paso.texto);
+
+  // Respuesta clara: se guarda por la ruta de la T-1200, se cierra la duda y se confirma en una línea.
+  let guardada = false;
+  for (let intento = 0; intento < 2 && !guardada; intento += 1) {
+    try {
+      const fresca = await tarjetaPorNumero(mensaje.workspaceId, tarjeta.numero);
+      if (!fresca) break;
+      guardada = Boolean((await guardarRespuesta(fresca, mensaje.workspaceId, paso.respuesta ?? texto, quien, ahora))?.ok);
+    } catch (error) {
+      // Un 409 («cambió mientras tanto») se reintenta una vez con la tarjeta fresca.
+      console.warn("[respuesta-por-whatsapp] no se guardó la respuesta de la duda", { tarjeta: tarjeta.numero, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  if (!guardada) return;
+  await cambiarDuda(tarjeta.id, conMensaje, (f) => ({ cerradaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", paso.texto, new Date()) }));
+  await enviarPorLaLinea(instancia, numero, paso.texto);
 }
 
 export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): Promise<void> {
@@ -100,11 +294,19 @@ export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): P
     const texto = (mensaje.texto ?? "").trim();
     if (!mensaje.entrante || mensaje.tipoDeLinea !== "ADMIN" || !texto || !mensaje.telefono || !mensaje.workspaceId) return;
 
+    const ahora = new Date();
+    const numero = numeroDeTarjetaEnElTexto(texto) ?? numeroDeTarjetaEnElTexto(mensaje.citado);
+
+    // Duda en dos pasos: si este número recibió una duda abierta con saludo, se conversa con él y no se sigue con la T-1200.
+    const hallada = await dudaDeEsteNumero(mensaje.workspaceId, mensaje.telefono, numero, ahora);
+    if (hallada) {
+      await conversarLaDuda(mensaje, texto, hallada, ahora);
+      return;
+    }
+
     const guardado = normalizarTelefono(await telefonoGuardado(mensaje.workspaceId));
     if (!guardado || !mismoNumero(guardado, mensaje.telefono)) return;
 
-    const ahora = new Date();
-    const numero = numeroDeTarjetaEnElTexto(texto) ?? numeroDeTarjetaEnElTexto(mensaje.citado);
     const tarjeta = numero != null ? await tarjetaPorNumero(mensaje.workspaceId, numero) : await laUnicaDudaAbierta(mensaje.workspaceId, ahora);
     if (!tarjeta) return;
 

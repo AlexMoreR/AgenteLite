@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `conversacion_de_la_duda`: una duda con saludo (`saludoEn`) se atiende por la línea Admin como conversación con la IA (OpenAI, `OPENAI_API_KEY`): el primer mensaje abre la pregunta corta, y luego explica o pregunta hasta tener la respuesta. Sin clave o si la IA falla, guarda tal cual lo que escribió la persona. Se cierra a los 20 mensajes o a las 24 h sin movimiento. Nadie pone todavía `saludoEn` (parte 3), así que hoy no cambia nada.

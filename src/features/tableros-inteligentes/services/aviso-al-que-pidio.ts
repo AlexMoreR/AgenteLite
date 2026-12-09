@@ -384,7 +384,7 @@ export async function ponerAvisoAlQuePidio(workspaceId: string, activo: boolean)
   await prisma.appSetting.upsert({ where: { key: claveInterruptorAlQuePidio(workspaceId) }, create: { key: claveInterruptorAlQuePidio(workspaceId), value: valor }, update: { value: valor } });
 }
 
-async function destinosReales(workspaceId: string): Promise<DestinosDelNegocio> {
+export async function destinosReales(workspaceId: string): Promise<DestinosDelNegocio> {
   const [miembros, config, guardado] = await Promise.all([
     prisma.workspaceMember.findMany({ where: { workspaceId, isActive: true }, select: { userId: true, user: { select: { name: true } } } }),
     leerConfigDeAvisos(workspaceId).catch(() => null),
