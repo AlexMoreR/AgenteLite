@@ -1244,6 +1244,8 @@ async function avisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Pa
 
 /** Cuántas tarjetas se leen para buscar dudas que siguen sin avisar (el filtro va en el código, no en el JSON). */
 const MAXIMO_DE_TARJETAS_CON_DUDA = 300;
+/** Cuántas dudas se avisan como mucho en una pasada. */
+const MAXIMO_DE_DUDAS_POR_PASADA = 5;
 const ESTADOS_CON_DUDA = ["PLANEANDO", "APROBADO", "PLAN_APROBADO", "EN_CURSO", "SUBIENDO"] as const;
 
 /** El primer nombre del dueño de la cuenta (workspace.owner.name); sin nombre o si la lectura falla, "" (el saludo va sin nombre). */
@@ -1253,6 +1255,28 @@ async function nombreDelDueno(workspaceId: string): Promise<string> {
     return primerNombreDelDueno(cuenta?.owner?.name);
   } catch {
     return "";
+  }
+}
+
+/**
+ * Marca la duda como avisada sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto): solo escribe si
+ * nadie cambió la tarjeta entre leerla y escribirla (`actualizadoEn`), con un reintento. Nunca lanza: si no se pudo marcar, se
+ * anota en el log (el mensaje ya salió; la duda podría avisarse otra vez en una vuelta siguiente).
+ */
+async function marcarDudaAvisada(tarjetaId: string, resultadoLeido: unknown, duda: NonNullable<ReturnType<typeof dudaQueSigueSinAvisar>>, ahora: Date): Promise<void> {
+  try {
+    for (let intento = 0; intento < 2; intento += 1) {
+      const fresco = await prisma.tarjetaTablero.findFirst({ where: { id: tarjetaId }, select: { resultado: true, actualizadoEn: true } });
+      const marcado = resultadoConDudaAvisada(fresco ? fresco.resultado : resultadoLeido, duda, ahora);
+      const hecho = await prisma.tarjetaTablero.updateMany({
+        where: { id: tarjetaId, borradoEn: null, ...(fresco?.actualizadoEn ? { actualizadoEn: fresco.actualizadoEn } : {}) },
+        data: { resultado: marcado as Prisma.InputJsonValue },
+      });
+      if (hecho.count === 1) return;
+    }
+    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue como avisada (la tarjeta cambió)", tarjetaId);
+  } catch (error) {
+    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue como avisada", tarjetaId, error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -1273,7 +1297,8 @@ export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Pr
   if (!porAvisar.length) return 0;
   const nombre = await nombreDelDueno(workspaceId);
   let salieron = 0;
-  for (const { fila, duda } of porAvisar) {
+  // Tope por pasada: un despliegue con dudas viejas acumuladas no manda decenas de WhatsApp de golpe (las demás salen en las siguientes vueltas).
+  for (const { fila, duda } of porAvisar.slice(0, MAXIMO_DE_DUDAS_POR_PASADA)) {
     if (!duda) continue;
     const texto = textoDeLaDudaQueSigue({ id: fila.id, numero: fila.numero ?? null, titulo: fila.titulo, pregunta: duda.pregunta, sigueCon: duda.sigueCon }, nombre);
     const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DE_LA_DUDA);
@@ -1282,10 +1307,7 @@ export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Pr
       break; // sin línea o sin número no sirve insistir con las demás: la próxima vuelta reintenta
     }
     salieron += 1;
-    // Se marca sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto).
-    const fresco = await prisma.tarjetaTablero.findFirst({ where: { id: fila.id }, select: { resultado: true } });
-    const marcado = resultadoConDudaAvisada(fresco?.resultado ?? fila.resultado, duda, ahora);
-    await prisma.tarjetaTablero.updateMany({ where: { id: fila.id, borradoEn: null }, data: { resultado: marcado as Prisma.InputJsonValue } });
+    await marcarDudaAvisada(fila.id, fila.resultado, duda, ahora);
   }
   return salieron;
 }
