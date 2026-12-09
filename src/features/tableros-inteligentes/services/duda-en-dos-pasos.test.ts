@@ -1,0 +1,92 @@
+// Duda en dos pasos, parte 1: datos, reglas de tiempo y textos (todavía no cambia ningún envío).
+// Correr: npm run test:tablero-duda-en-dos-pasos
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cargar } from "../../../../scripts/supervisor-cargar.mjs";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const reglas: any = cargar("src/features/tableros-inteligentes/services/reglas-trabajador.ts");
+const aviso: any = cargar("src/features/tableros-inteligentes/services/aviso-de-fila.ts");
+
+/** Hora de Colombia (UTC-5) → Date. */
+const co = (dia: string, hora: string) => new Date(`${dia}T${hora}:00-05:00`);
+const duda = (extra: Record<string, unknown> = {}) => ({ pregunta: "¿A o B?", sigueCon: "A", cuando: "2026-12-09T10:00:00.000Z", respondida: false, ...extra });
+
+test("saludo exacto para Alexander, Ingrid y sin nombre", () => {
+  assert.equal(aviso.textoDelSaludoDeLaDuda("Alexander"), "👩‍💻 *COORDINADOR*\nHola Alexander, ¿me ayudas con una duda?");
+  assert.ok(aviso.textoDelSaludoDeLaDuda("Ingrid").endsWith("Hola Ingrid, ¿me ayudas con una duda?"));
+  assert.ok(aviso.textoDelSaludoDeLaDuda(null).endsWith("Hola Alexander, ¿me ayudas con una duda?"));
+  assert.equal(aviso.textoDelSaludoDeLaDuda("Ingrid").split("\n").length, 2);
+});
+
+test("la pregunta tiene 2 líneas y no trae link, T-n, categoría ni «dile a Claude»", () => {
+  const larga = "¿Uso la opción A que cambia la pantalla de las asesoras o la opción B que deja todo como está hoy en día?";
+  const texto = aviso.textoDeLaPreguntaDeLaDuda(larga, "la opción B.");
+  const lineas = texto.split("\n");
+  assert.equal(lineas.length, 2);
+  assert.ok(lineas[0].replace(/…$/, "").split(" ").length <= 15);
+  assert.ok(lineas[1].startsWith("Mientras tanto"));
+  assert.equal(lineas[1], "Mientras tanto sigo con la opción B.");
+  for (const prohibido of ["http", "T-", "categoría", "dile a Claude"]) assert.ok(!texto.includes(prohibido), prohibido);
+  assert.equal(aviso.cortarA15Palabras("uno dos tres").split(" ").length, 3);
+});
+
+test("insistencia: 10:00 → 12:00, 20:00 → 7:00 siguiente, 23:00 → 7:00 siguiente (hora de Colombia)", () => {
+  assert.equal(reglas.cuandoInsistir(co("2026-12-09", "10:00")).toISOString(), co("2026-12-09", "12:00").toISOString());
+  assert.equal(reglas.cuandoInsistir(co("2026-12-09", "20:00")).toISOString(), co("2026-12-10", "07:00").toISOString());
+  assert.equal(reglas.cuandoInsistir(co("2026-12-09", "23:00")).toISOString(), co("2026-12-10", "07:00").toISOString());
+  assert.equal(reglas.cuandoInsistir(co("2026-12-09", "03:00")).toISOString(), co("2026-12-09", "07:00").toISOString());
+  assert.equal(reglas.cuandoInsistir(co("2026-12-09", "18:59")).toISOString(), co("2026-12-09", "20:59").toISOString());
+});
+
+test("tocaInsistir: solo una vez y solo si nadie contestó ni cerró", () => {
+  const saludoEn = co("2026-12-09", "10:00").toISOString();
+  const d = duda({ saludoEn });
+  assert.equal(reglas.tocaInsistir(d, co("2026-12-09", "11:59")), false);
+  assert.equal(reglas.tocaInsistir(d, co("2026-12-09", "12:00")), true);
+  assert.equal(reglas.tocaInsistir({ ...d, insistidoEn: co("2026-12-09", "12:00").toISOString() }, co("2026-12-09", "15:00")), false);
+  assert.equal(reglas.tocaInsistir({ ...d, contestoEn: saludoEn }, co("2026-12-09", "15:00")), false);
+  assert.equal(reglas.tocaInsistir({ ...d, cerradaEn: saludoEn }, co("2026-12-09", "15:00")), false);
+  assert.equal(reglas.tocaInsistir(duda({ avisadaEn: saludoEn }), co("2026-12-12", "15:00")), false);
+});
+
+test("resultadoConDudaQueSigue guarda `para` y dudasQueSiguen conserva los campos nuevos", () => {
+  const r = reglas.resultadoConDudaQueSigue({}, { pregunta: "¿A o B?", categoria: "alcance", sigueCon: "A", para: "ingrid" }, co("2026-12-09", "10:00"));
+  assert.equal(r.dudasQueSiguen[0].para, "ingrid");
+  const sin = reglas.resultadoConDudaQueSigue({}, { pregunta: "¿A o B?", categoria: "alcance", sigueCon: "A" }, co("2026-12-09", "10:00"));
+  assert.equal("para" in sin.dudasQueSiguen[0], false);
+  const completa = duda({ saludoEn: "x", insistidoEn: "x", contestoEn: "x", preguntadaEn: "x", cerradaEn: "x", preguntaCorta: "¿A?", conversacion: [{ quien: "persona", texto: "hola", cuando: "x" }] });
+  assert.deepEqual(reglas.dudasQueSiguen({ dudasQueSiguen: [completa] })[0], completa);
+});
+
+test("dudaAbierta y esUnNo", () => {
+  assert.equal(reglas.dudaAbierta(duda({ saludoEn: "x" })), true);
+  assert.equal(reglas.dudaAbierta(duda()), false);
+  assert.equal(reglas.dudaAbierta(duda({ saludoEn: "x", cerradaEn: "x" })), false);
+  assert.equal(reglas.dudaAbierta(duda({ saludoEn: "x", respondida: true })), false);
+  for (const t of ["no", "No.", "ahora no", "No puedo", "Después", "más tarde"]) assert.equal(reglas.esUnNo(t), true, t);
+  for (const t of ["sí", "no, usa la A", "la opción A"]) assert.equal(reglas.esUnNo(t), false, t);
+});
+
+test("tope de 20 mensajes y cierre a las 24 h", () => {
+  let d: any = duda({ saludoEn: co("2026-12-09", "10:00").toISOString() });
+  for (let i = 0; i < 25; i++) d = reglas.conMensajeDeConversacion(d, i % 2 ? "agente" : "persona", `m${i}`, co("2026-12-09", "10:30"));
+  assert.equal(d.conversacion.length, reglas.TOPE_DE_MENSAJES_DE_LA_DUDA);
+  assert.equal(d.conversacion[0].texto, "m5");
+  assert.equal(d.conversacion[19].texto, "m24");
+  assert.equal(reglas.debeCerrarse(d, co("2026-12-10", "10:30")), false);
+  assert.equal(reglas.debeCerrarse(d, co("2026-12-10", "10:31")), true);
+  const sinMensajes = duda({ saludoEn: co("2026-12-09", "10:00").toISOString() });
+  assert.equal(reglas.debeCerrarse(sinMensajes, co("2026-12-10", "10:01")), true);
+  assert.equal(reglas.debeCerrarse({ ...sinMensajes, insistidoEn: co("2026-12-10", "07:00").toISOString() }, co("2026-12-10", "10:01")), false);
+  assert.equal(reglas.debeCerrarse(duda({ avisadaEn: "x" }), co("2027-01-01", "10:00")), false);
+});
+
+test("resultadoConDudaActualizada reemplaza por pregunta + cuando", () => {
+  const a = duda();
+  const b = duda({ pregunta: "otra", cuando: "2026-12-09T11:00:00.000Z" });
+  const r = reglas.resultadoConDudaActualizada({ x: 1, dudasQueSiguen: [a, b] }, a, { saludoEn: "s" });
+  assert.equal(r.x, 1);
+  assert.equal(r.dudasQueSiguen[0].saludoEn, "s");
+  assert.equal(r.dudasQueSiguen[1].saludoEn, undefined);
+});

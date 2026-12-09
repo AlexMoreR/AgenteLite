@@ -135,6 +135,7 @@
     "test:arreglo-de-subida": "node scripts/check-arreglo-de-subida.mjs",
     "test:tablero-responder": "node scripts/check-tablero-responder.mjs",
     "test:tablero-respuesta-por-whatsapp": "node scripts/check-tablero-respuesta-por-whatsapp.mjs",
+    "test:tablero-duda-en-dos-pasos": "npx tsx --test src/features/tableros-inteligentes/services/duda-en-dos-pasos.test.ts",
     "test:pregunta-previa": "npx tsx --test src/features/tableros-inteligentes/services/pregunta-previa.test.ts",
     "test:tablero-aviso-de-parada": "node scripts/check-tablero-aviso-de-parada.mjs",
     "test:tablero-aviso-de-bloqueo": "node scripts/check-tablero-aviso-de-bloqueo.mjs",

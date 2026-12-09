@@ -198,6 +198,30 @@ export function textoDeLaDudaQueSigue(duda: DudaPorAvisar, nombreDelDueno: strin
   return lineas.join("\n");
 }
 
+/* ─────────────── duda en dos pasos (parte 1: solo los textos, todavía no se envían) ── */
+
+/** Máximo de palabras de la pregunta corta. */
+export const PALABRAS_DE_LA_PREGUNTA_CORTA = 15;
+
+/** El texto en una línea y con 15 palabras como máximo (si se corta, termina en «…»). */
+export function cortarA15Palabras(texto: string): string {
+  const palabras = unaLinea(texto).split(" ").filter(Boolean);
+  if (palabras.length <= PALABRAS_DE_LA_PREGUNTA_CORTA) return palabras.join(" ");
+  return `${palabras.slice(0, PALABRAS_DE_LA_PREGUNTA_CORTA).join(" ").replace(/[.,;:\s]+$/, "")}…`;
+}
+
+/** Primer paso: el saludo, 2 líneas. Sin nombre se usa «Alexander», como el aviso al dueño de hoy. */
+export function textoDelSaludoDeLaDuda(nombre: string | null | undefined): string {
+  const primero = primerNombreDelDueno(nombre) || "Alexander";
+  return ["👩‍💻 *COORDINADOR*", `Hola ${primero}, ¿me ayudas con una duda?`].join("\n");
+}
+
+/** Segundo paso (si la persona contesta): la pregunta corta y «Mientras tanto sigo con …». 2 líneas, sin encabezado, T-n, categoría ni link. */
+export function textoDeLaPreguntaDeLaDuda(preguntaCorta: string, sigueCon: string | null | undefined): string {
+  const sigue = unaLinea(sigueCon ?? "").replace(/[.\s]+$/, "");
+  return [cortarA15Palabras(preguntaCorta), sigue ? `Mientras tanto sigo con ${sigue}.` : LINEA_SIGUE_POR_OMISION].join("\n");
+}
+
 /* ─────────────── VIGILANTE DE LA FILA (9-dic-2026, parte 3 de 4): que la fila nunca se quede parada en silencio ── */
 
 /** Si hay tareas tomables, puesto libre y nada arrancó en 15 min: se sueltan los candados sin latido y queda la señal «recupérate». */
