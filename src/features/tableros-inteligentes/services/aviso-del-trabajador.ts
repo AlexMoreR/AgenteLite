@@ -24,6 +24,10 @@ import { TIPOS_DEL_COORDINADOR, aTresLineas, enSilencioDeAvisos, registrarAvisoD
   30-oct-2026: el cuerpo puede traer `tarjetaId` (opcional): la tarjeta de la que habla el aviso. Solo se usa si existe, no
   está borrada y es de este negocio; si no, se ignora sin error y el aviso sale como siempre. Con ella, el "necesita" queda
   con la clave `coord:necesita:<id>:<texto>` (se cierra solo al responder o aprobar la tarjeta) y el urgente lleva a la tarjeta.
+
+  10-dic-2026: tipo nuevo "arranque" (la prueba de arranque antes de subir falló dos veces y la tarjeta quedó en ERROR). Va al
+  WhatsApp del dueño por la línea Admin, igual que "necesita"; respeta el silencio de 9 p. m. a 7 a. m. y deja un candado por
+  tarjeta (`coord:arranque:<id>`) para no repetir el aviso.
 */
 
 export const MAXIMO_TEXTO_DE_AVISO = 500;
@@ -70,7 +74,7 @@ export async function tarjetaDelNegocio(workspaceId: string, valor: unknown): Pr
 export async function enviarAvisoDelTrabajador(contexto: ContextoTrabajador, cuerpo: unknown, ahora: Date = new Date()) {
   const datos = cuerpo as { texto?: unknown; tipo?: unknown; tarjetaId?: unknown } | null;
   const texto = textoDeAvisoDeEntrada(datos?.texto);
-  // Sin tipo permitido ("limite", "necesita" o "cupos") se descarta sin error: el Coordinador viejo sigue andando sin molestar al dueño.
+  // Sin tipo permitido ("limite", "necesita", "cupos" o "arranque") se descarta sin error: el Coordinador viejo sigue andando sin molestar al dueño.
   if (!TIPOS_DEL_COORDINADOR.includes(datos?.tipo as never)) return { descartado: true as const };
   // De 9 p. m. a 7 a. m. no se manda nada: el Coordinador lo reintenta y sale a las 7 a. m. si sigue siendo cierto.
   if (enSilencio(ahora)) return { silenciado: true as const };

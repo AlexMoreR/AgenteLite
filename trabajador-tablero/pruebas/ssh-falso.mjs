@@ -9,9 +9,9 @@ for await (const pedazo of process.stdin) entrada += pedazo;
 if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${JSON.stringify({ destino, remoto, entrada })}\n`);
 
 // 10-dic-2026 (prueba de arranque antes de subir): el servidor de la prueba. El escenario sale de SSH_FALSO_ARRANQUE:
-// `arranca` (por defecto: /api/version responde 200 con el commit) o `muere` (el contenedor cae con «Error: Missing env X»).
+// `arranca` (por defecto: /api/version responde 200 con el commit) o `muere` (el contenedor cae con «Error: Missing env X») o `log-vacio` (cae y el log sale vacío).
 // Cada comando ya queda anotado arriba en SSH_FALSO_LOG, así las pruebas comprueban qué se corrió (build, run, rm…).
-const escenario = process.env.SSH_FALSO_ARRANQUE === "muere" ? "muere" : "arranca";
+const escenario = process.env.SSH_FALSO_ARRANQUE === "muere" ? "muere" : process.env.SSH_FALSO_ARRANQUE === "log-vacio" ? "log-vacio" : "arranca";
 const corrida = remoto.includes("prueba-arranque-") || remoto.startsWith("docker network") || remoto.startsWith("docker inspect") || remoto.startsWith("nice");
 if (corrida && remoto.startsWith("docker network create")) {
   console.log("red-de-prueba");
@@ -33,6 +33,8 @@ if (corrida && remoto.startsWith("docker network create")) {
   }
 } else if (corrida && remoto.startsWith("docker logs")) {
   if (escenario === "arranca") console.log("2026-12-10T10:00:00Z ▲ Next.js listo en 1.2s\n2026-12-10T10:00:01Z GET /api/version 200");
+  else if (process.env.SSH_FALSO_ARRANQUE_LOG_MIGRACION === "1") console.log("2026-12-10T10:00:00Z Error: P3009 migrate found failed migrations in the target database\n2026-12-10T10:00:01Z docker/entrypoint.sh: npx prisma migrate deploy exited with code 1");
+  else if (escenario === "log-vacio") process.exit(0); // 10-dic-2026: el comando de logs sale bien pero sin escribir ni una línea.
   else console.log("2026-12-10T10:00:00Z Prisma: conectado a la base\n2026-12-10T10:00:01Z Error: Missing env AUTH_SECRET_NUEVA\n2026-12-10T10:00:01Z docker/entrypoint.sh: node server.js exited with code 1");
 } else if (corrida && remoto.startsWith("docker rm")) {
   console.log("prueba-arranque borrado");

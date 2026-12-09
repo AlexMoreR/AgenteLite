@@ -9,9 +9,11 @@
 //      PRUEBA_DE_ARRANQUE=1; el nombre, la memoria, la red y la ausencia de puertos al exterior los pone `correr`;
 //   4. se espera hasta esperar.segundos a que esperar.url responda 200 con el commit;
 //   5. se guardan las últimas 60 líneas del log y SIEMPRE se corre `limpiar` (contenedores, base, red e imagen).
-// Nunca lanza: devuelve { ok, segundos, lineasLog, salto?, motivo? }.
+// Nunca lanza: devuelve { ok, segundos, lineasLog, salto?, motivo?, sinLog? }. `sinLog` (10-dic-2026): si el log no dejó ni una línea,
+// «Comando: … / Devolvió: …» (el comando que se corrió, su código y su stderr), para que el error nunca quede vacío.
 import { spawn } from "node:child_process";
 import { correr } from "./procesos.mjs";
+import { textoDelLogVacio } from "./diagnostico.mjs";
 
 export const LINEAS_DE_LOG = 60;
 export const SEGUNDOS_POR_DEFECTO = 300;
@@ -207,7 +209,8 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
     const log = await remoto(bloque.logs, { timeoutMs: 60_000 });
     guardarLog(salida(log));
     if (respondio) return { ok: true, segundos: segundos(), lineasLog };
-    return nada({ motivo: `La app de prueba no respondió 200 con el commit en ${segundosDeEspera} s (última respuesta: ${ultimaRespuesta || "ninguna"}).` });
+    const sinLog = lineasLog.length ? {} : { sinLog: censurar(textoDelLogVacio({ comando: conValores(bloque.logs, valores), codigo: log.codigo, errores: log.errores }), secretos) };
+    return nada({ ...sinLog, motivo: `La app de prueba no respondió 200 con el commit en ${segundosDeEspera} s (última respuesta: ${ultimaRespuesta || "ninguna"}).` });
   } catch (error) {
     return nada({ motivo: `La prueba de arranque se rompió: ${String(error?.message ?? error).split("\n")[0]}` });
   } finally {

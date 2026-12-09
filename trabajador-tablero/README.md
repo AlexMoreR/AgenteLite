@@ -739,6 +739,37 @@ está en `trabajador-tablero/plantillas/ci-tablero.yml` (se copia tal cual y se 
 `ciDeRama` = `{ activo, buscar, esperar, log, minutos }` (comandos con `{commit}` y `{run}`; ejemplo en `config.example.json`).
 Apagado, todo funciona como antes.
 
+### La prueba de arranque antes de subir (10-dic-2026, `lib/prueba-de-arranque.mjs`)
+
+Antes de empujar a `main`, y después del ensayo de la migración, el Coordinador arma la imagen de producción **del commit que va a
+subir** en el servidor y la prende en un contenedor de prueba: una red interna de docker (sin salida al exterior), un Postgres vacío
+desechable, las mismas variables que el contenedor de producción (entran por stdin, nunca en la línea de comandos ni en los logs) y un
+puerto distinto. Espera hasta `esperar.segundos` (300 por defecto) a que `/api/version` responda 200 con el commit. Si no responde, **no
+se sube nada**. Siempre se limpian contenedores, base, red e imagen. Se arma de a una prueba a la vez y con `nice`.
+
+Se configura en el repo, en el bloque `pruebaDeArranque` (ver `config.example.json`): `activo`, `construir`, `variables`, `correr`,
+`esperar { url, segundos }`, `logs` y `limpiar`. **Para apagarla**: `"activo": false` (o quitar el bloque); sube como antes y no toca el
+servidor. **Si falta memoria o disco** al armar la imagen (`Cannot allocate memory`, `no space left on device`, código 137), la prueba
+se **salta**: no es culpa del cambio, la subida sigue y la tarjeta dice «prueba de arranque saltada». Una falla de red o de ssh se
+reintenta una vez antes de contarla.
+
+**Si falla: reparación automática.** Una sola vez, por el mismo camino de «reparar» (una sesión corta de Claude en el worktree, sin
+terminal ni subagentes) con el log y la causa en sencillo. Si la causa es una migración, se le pide una migración **nueva, aditiva y
+escrita a mano** (nunca editar una que ya existe). Se descarta lo que toque un `.env`, una zona protegida o una migración vieja. Luego
+se repiten el ensayo de la migración y la prueba de arranque. Si pasa, sube. Si falla otra vez, la tarjeta queda en **ERROR** con el log
+y se manda **un solo aviso** `arranque` (ver abajo). No suma al tope de subidas deshechas (`TOPE_INTENTOS_DE_SUBIDA`) ni crea la tarjeta
+«Arreglo de subida», porque no se subió nada.
+
+**El aviso `arranque`.** `POST /api/trabajador/aviso` acepta el tipo `arranque`: va al WhatsApp del dueño por la línea Admin (como
+«necesita», pero siempre urgente), con 3 líneas o menos: qué tarjeta, qué pasó y la causa. Respeta las horas de silencio (9 p. m. a
+7 a. m.) y deja un candado por tarjeta (`coord:arranque:<id>`) para no repetirlo. Si el aviso no sale, la tarjeta igual queda en ERROR.
+
+**El log con `--since`.** Cuando una subida real falla y se deshace, el log del arranque ya no se lee con la ventana fija de 3 o 10 min:
+se lee `docker logs --since <hora ISO de la subida>` (la hora del push). Si el comando configurado (`repo.logsArranque` o `ssh.logs`)
+ya trae `--since`, se reemplaza; un comando que no es `docker logs` queda igual. Si aun así no hay ni una línea, el error escribe
+«Comando: … / Devolvió: …» (el comando, su código de salida y su stderr), nunca un error vacío ni «No quedó causa». Una causa de
+«falta una variable» (`Missing env`, `environment variable`, `NOMBRE_EN_MAYUSCULAS is not defined`) dice cuál variable es.
+
 ### La versión de Postgres de las pruebas (25-nov-2026)
 
 Las pruebas de SQL corren en la **misma versión mayor de Postgres que producción**. La versión está escrita en un
