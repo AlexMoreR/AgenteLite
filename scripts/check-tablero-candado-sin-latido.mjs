@@ -100,7 +100,7 @@ const falso = {
       return { count: 1 };
     },
     findMany: async () =>
-      (await db.query(`SELECT "id", "numero", "titulo", "resultado" FROM "TarjetaTablero" WHERE (("resultado"->'sesionesMuertas'->>'seguidas')::int) >= 3 AND "borradoEn" IS NULL`)).rows,
+      (await db.query(`SELECT "id", "numero", "titulo", "resultado" FROM "TarjetaTablero" WHERE (("resultado"->'sesionesMuertas'->>'seguidas')::int) >= 3 AND "borradoEn" IS NULL AND "estado"::text IN ('APROBADO', 'PLAN_APROBADO', 'PLANEANDO', 'EN_CURSO', 'SUBIENDO')`)).rows,
   },
   appSetting: {
     findUnique: async ({ where }) => (ajustes.has(where.key) ? { value: ajustes.get(where.key) } : null),
@@ -330,6 +330,13 @@ await prueba("pasadas 2 h vuelve a avisar (dos veces seguidas el mismo minuto, u
   ajustes.delete("tablero:avisos-dueno:sesion-muerta:ws1");
   assert.equal(await avisos.revisarSesionesMuertas("ws1", min("17:40")), 0, "con los avisos apagados no sale");
   ajustes.delete("tablero:avisos-dueno:activo:ws1");
+});
+
+await prueba("una tarjeta que ya pasó a ERROR con 3+ muertes viejas no repite el aviso", async () => {
+  await db.exec(`UPDATE "TarjetaTablero" SET "estado" = 'ERROR' WHERE "id" = 'k1'`);
+  ajustes.delete("tablero:avisos-dueno:sesion-muerta:ws1");
+  assert.equal(await avisos.revisarSesionesMuertas("ws1", min("17:50")), 0);
+  await db.exec(`UPDATE "TarjetaTablero" SET "estado" = 'PLAN_APROBADO' WHERE "id" = 'k1'`);
 });
 
 await prueba("terminar una etapa bien (subida) deja las muertes seguidas en 0 y conserva el total", async () => {

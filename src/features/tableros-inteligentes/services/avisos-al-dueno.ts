@@ -1272,6 +1272,8 @@ export async function revisarSesionesMuertas(workspaceId: string, ahora: Date): 
     where: {
       borradoEn: null,
       tablero: { workspaceId },
+      // Solo las que siguen vivas en la fila o en manos del Coordinador: una que ya pasó a ERROR o se cerró no repite el aviso.
+      estado: { in: [...ESTADOS_EN_FILA, ...ESTADOS_EN_CURSO] },
       resultado: { path: ["sesionesMuertas", "seguidas"], gte: MUERTES_PARA_AVISAR },
     },
     select: { id: true, numero: true, titulo: true, resultado: true },
