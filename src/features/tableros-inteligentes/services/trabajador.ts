@@ -1059,7 +1059,7 @@ async function revisarDeNuevo(contexto: ContextoTrabajador, actual: FilaParaTrab
 }
 
 /** Una tarjeta de ESTE negocio, o 404. */
-async function tarjetaDelTrabajador(contexto: ContextoTrabajador, tarjetaId: string) {
+export async function tarjetaDelTrabajador(contexto: ContextoTrabajador, tarjetaId: string) {
   const fila = await prisma.tarjetaTablero.findFirst({
     where: { id: tarjetaId, tablero: { workspaceId: contexto.workspaceId }, borradoEn: null },
     select: SELECT_PARA_TRABAJAR,

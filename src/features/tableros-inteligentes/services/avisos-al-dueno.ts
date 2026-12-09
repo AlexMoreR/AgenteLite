@@ -207,7 +207,7 @@ export function normalizarTelefono(valor: unknown): string | null {
   return digitos.length >= 11 && digitos.length <= 15 ? digitos : null;
 }
 
-const igualNumero = (a: string | null | undefined, b: string | null | undefined) => {
+export const igualNumero = (a: string | null | undefined, b: string | null | undefined) => {
   const x = String(a ?? "").replace(/\D/g, "");
   const y = String(b ?? "").replace(/\D/g, "");
   return Boolean(x && y) && (x === y || (x.length >= 10 && y.length >= 10 && x.slice(-10) === y.slice(-10)));

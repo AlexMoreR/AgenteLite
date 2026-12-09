@@ -66,6 +66,7 @@ import {
 } from "@/features/agente-v3/servicios/flujos-de-la-linea";
 import { leerFotoParaElV3, transcribirAudioParaElV3 } from "@/features/agente-v3/servicios/medios";
 import { sendChatPushToWorkspace } from "@/lib/web-push";
+import { respuestaDelDuenoPorWhatsapp } from "@/features/tableros-inteligentes/services/respuesta-por-whatsapp";
 import { quienesNoSeEnteran } from "@/lib/quien-se-entera-del-mensaje";
 import {
   cancelPendingFollowsByContact,
@@ -5084,6 +5085,18 @@ export async function POST(request: NextRequest) {
       }, error, "error");
     }
   });
+
+  // Respuesta del dueño a una duda del Coordinador (línea Admin). Sin esperar; el envío de la confirmación sale del servicio.
+  if (!isCallEvent && !messageWasEdited && !messageWasDeleted) {
+    void respuestaDelDuenoPorWhatsapp({
+      workspaceId: channel.workspaceId,
+      tipoDeLinea: channel.purpose,
+      fromMe,
+      telefono: phoneNumber,
+      texto: messageText,
+      textoCitado: extractEvolutionQuotedText(payload),
+    }).catch((error) => console.warn("[EVOLUTION] respuesta_del_dueno_fallo", error instanceof Error ? error.message : String(error)));
+  }
 
   return response;
 }
