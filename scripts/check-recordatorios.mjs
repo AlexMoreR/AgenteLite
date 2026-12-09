@@ -1,4 +1,4 @@
-// Pruebas de los recordatorios internos del equipo (partes 1 y 2): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
+// Pruebas de los recordatorios internos del equipo (partes 1, 2 y 3): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
 // texto del WhatsApp), el servicio y la vuelta de avisos por WhatsApp, con una base simulada. Sin base ni red.
 // Correr: npm run test:recordatorios
 import assert from "node:assert/strict";
@@ -587,6 +587,99 @@ await prueba("un recordatorio con error no frena a los demás y la vuelta respet
   assert.equal(enviados.length, 1);
   assert.match(enviados[0].texto, /dos/);
   assert.equal(avisos.LIMITE_POR_VUELTA, 50);
+});
+
+/* ─────────────────────────────────────────────────── herramientas del MCP (parte 3) ── */
+const mcp = cargar("src/lib/mcp/recordatorios.ts", {
+  "@/features/recordatorios/servicios/recordatorios": servicio,
+});
+const llamar = (nombre, args, userId) => mcp.ejecutarHerramientaMcpRecordatorios(nombre, args, { workspaceId: WS, userId }, AHORA);
+
+await prueba("el MCP tiene exactamente las 5 herramientas y herramientas.ts las incluye", async () => {
+  assert.deepEqual(
+    mcp.HERRAMIENTAS_MCP_RECORDATORIOS.map((h) => h.name),
+    ["crear_recordatorio", "listar_recordatorios", "marcar_recordatorio_hecho", "cambiar_hora_recordatorio", "borrar_recordatorio"],
+  );
+  const { readFileSync } = await import("node:fs");
+  const lista = readFileSync("src/lib/mcp/herramientas.ts", "utf8");
+  assert.ok(lista.includes("...HERRAMIENTAS_MCP_RECORDATORIOS"));
+  assert.ok(lista.includes("esHerramientaDeRecordatorios(nombre)"));
+  for (const h of mcp.HERRAMIENTAS_MCP_RECORDATORIOS) {
+    assert.match(h.description, /nunca se manda a clientes/i, h.name);
+    assert.ok(mcp.esHerramientaDeRecordatorios(h.name));
+  }
+  assert.match(mcp.HERRAMIENTAS_MCP_RECORDATORIOS[0].description, /para quien habla/);
+});
+
+await prueba("MCP: crear con hora pasada da error y no crea nada", async () => {
+  reiniciar();
+  await falla(llamar("crear_recordatorio", { persona: "María", texto: "llamar", fecha_hora: "2026-12-09 09:00" }, ALEX), "esa hora ya pasó, dime una hora futura");
+  assert.equal(filas.length, 0);
+});
+
+await prueba("MCP: crear usa la hora de Colombia y devuelve quién lo puso y el estado del aviso", async () => {
+  reiniciar();
+  const res = await llamar("crear_recordatorio", { persona: "maria@magilus.co", texto: "probar recordatorios", fecha_hora: "2026-12-09 10:03" }, ALEX);
+  assert.equal(filas.length, 1);
+  assert.equal(res.advertencia, undefined);
+  assert.equal(res.recordatorio.para, "María Camila Ríos");
+  assert.equal(res.recordatorio.puesto_por, "Alexander More");
+  assert.equal(res.recordatorio.fecha_hora, "2026-12-09 10:03");
+  assert.equal(res.recordatorio.estado_del_aviso, "PENDIENTE");
+  assert.equal(filas[0].fechaHora.toISOString(), "2026-12-09T15:03:00.000Z");
+});
+
+await prueba("MCP: crear para una persona sin número trae la advertencia", async () => {
+  reiniciar();
+  const res = await llamar("crear_recordatorio", { persona: "Pedro", texto: "revisar", fecha_hora: "2026-12-09 11:00" }, ALEX);
+  assert.equal(filas.length, 1);
+  assert.match(res.advertencia, /no le llegará WhatsApp/);
+  assert.match(res.advertencia, /Pedro/);
+});
+
+await prueba("MCP: borrar y cambiar la hora por un tercero dan error de permiso; no cambia nada", async () => {
+  reiniciar();
+  const { recordatorio } = await llamar("crear_recordatorio", { persona: "María", texto: "x", fecha_hora: "2026-12-09 11:00" }, INGRID);
+  const antes = filas[0].fechaHora.getTime();
+  await falla(llamar("borrar_recordatorio", { id: recordatorio.id }, MARIA), reglas.SOLO_QUIEN_LO_PUSO);
+  await falla(llamar("cambiar_hora_recordatorio", { id: recordatorio.id, fecha_hora: "2026-12-09 12:00" }, MARIA), reglas.SOLO_QUIEN_LO_PUSO);
+  assert.equal(filas[0].borradoEn, null);
+  assert.equal(filas[0].fechaHora.getTime(), antes);
+  // quien lo puso sí puede cambiarlo, y el dueño borrarlo (borrado suave)
+  const cambiado = await llamar("cambiar_hora_recordatorio", { id: recordatorio.id, fecha_hora: "2026-12-09 12:00" }, INGRID);
+  assert.equal(cambiado.recordatorio.fecha_hora, "2026-12-09 12:00");
+  assert.deepEqual(await llamar("borrar_recordatorio", { id: recordatorio.id }, ALEX), { id: recordatorio.id, borrado: true });
+  assert.equal(filas.length, 1);
+  assert.ok(filas[0].borradoEn);
+});
+
+await prueba("MCP: quien recibe el recordatorio puede marcarlo hecho; un ajeno no", async () => {
+  reiniciar();
+  const { recordatorio } = await llamar("crear_recordatorio", { persona: "María", texto: "x", fecha_hora: "2026-12-09 11:00" }, INGRID);
+  await falla(llamar("marcar_recordatorio_hecho", { id: recordatorio.id }, PEDRO), reglas.SOLO_LOS_SUYOS);
+  const res = await llamar("marcar_recordatorio_hecho", { id: recordatorio.id }, MARIA);
+  assert.equal(res.recordatorio.hecho, true);
+  assert.equal(filas[0].hechoPorUserId, MARIA);
+});
+
+await prueba("MCP: listar respeta la visibilidad (solo el dueño ve todos) y no trae borrados", async () => {
+  reiniciar();
+  await llamar("crear_recordatorio", { persona: "María", texto: "uno", fecha_hora: "2026-12-09 11:00" }, INGRID);
+  await llamar("crear_recordatorio", { persona: "Ingrid", texto: "dos", fecha_hora: "2026-12-09 12:00" }, ALEX);
+  const borrado = await llamar("crear_recordatorio", { persona: "Ingrid", texto: "tres", fecha_hora: "2026-12-09 13:00" }, ALEX);
+  await llamar("borrar_recordatorio", { id: borrado.recordatorio.id }, ALEX);
+  assert.equal((await llamar("listar_recordatorios", {}, ALEX)).total, 2);
+  const deIngrid = await llamar("listar_recordatorios", {}, INGRID);
+  assert.equal(deIngrid.total, 2); // el que puso y el que le pusieron
+  assert.equal((await llamar("listar_recordatorios", {}, PEDRO)).total, 0);
+  const deMaria = await llamar("listar_recordatorios", { persona: "María" }, ALEX);
+  assert.equal(deMaria.total, 1);
+  assert.equal(deMaria.recordatorios[0].puesto_por, "Ingrid Pérez");
+});
+
+await prueba("MCP: una herramienta que no es de recordatorios no se ejecuta", async () => {
+  await falla(llamar("otra_cosa", {}, ALEX), /desconocida/);
+  assert.equal(mcp.esHerramientaDeRecordatorios("crear_tarjeta"), false);
 });
 
 console.log(`\n${pruebas} pruebas pasaron`);

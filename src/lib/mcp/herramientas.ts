@@ -49,6 +49,11 @@ import {
   esHerramientaDeReuniones,
 } from "@/lib/mcp/reuniones";
 import {
+  HERRAMIENTAS_MCP_RECORDATORIOS,
+  ejecutarHerramientaMcpRecordatorios,
+  esHerramientaDeRecordatorios,
+} from "@/lib/mcp/recordatorios";
+import {
   HERRAMIENTAS_MCP_TABLEROS,
   ejecutarHerramientaMcpTableros,
   esHerramientaDeTableros,
@@ -1224,6 +1229,7 @@ export const HERRAMIENTAS_MCP = [
   ...HERRAMIENTAS_MCP_V3,
   ...HERRAMIENTAS_MCP_PRODUCTOS,
   ...HERRAMIENTAS_MCP_TABLEROS,
+  ...HERRAMIENTAS_MCP_RECORDATORIOS,
   ...HERRAMIENTAS_MCP_AGENTES_DE_AREA,
   ...HERRAMIENTAS_MCP_COACH,
   ...HERRAMIENTAS_MCP_CEREBRO,
@@ -1268,6 +1274,9 @@ export async function ejecutarHerramientaMcp(nombre: string, args: Argumentos, c
   }
   if (esHerramientaV3(nombre)) {
     return ejecutarHerramientaMcpV3(nombre, args, contexto);
+  }
+  if (esHerramientaDeRecordatorios(nombre)) {
+    return ejecutarHerramientaMcpRecordatorios(nombre, args, contexto);
   }
   if (esHerramientaDeTableros(nombre)) {
     return ejecutarHerramientaMcpTableros(nombre, args, contexto);
