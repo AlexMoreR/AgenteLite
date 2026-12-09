@@ -526,6 +526,33 @@ export function puedeAsignarResponsable(soloDe: string | null, duenoDelTablero: 
   return soloDe === null || (duenoDelTablero !== null && soloDe === duenoDelTablero);
 }
 
+/** Los dos valores fijos de "pedida por" que no son una persona del Equipo: el Agente de WhatsApp y el dueño. */
+export const PEDIDA_POR_AGENTE = "AGENTE";
+export const PEDIDA_POR_ALEXANDER = "ALEXANDER";
+const NOMBRE_PEDIDA_POR_FIJO: Record<string, string> = { [PEDIDA_POR_AGENTE]: "Agente", [PEDIDA_POR_ALEXANDER]: "Alexander" };
+
+/**
+ * Quién pidió la tarjeta (parte 1 de avisar por WhatsApp al terminar). El valor solo puede ser el userId de una persona
+ * ACTIVA del Equipo, 'AGENTE' o 'ALEXANDER'; cualquier otro se rechaza. Vacío o null = quitarlo (valor null).
+ * El nombre se completa solo (el que llegue aparte se ignora). Undefined = no vino (no cambia).
+ */
+export function validarPedidaPor(
+  pedido: unknown,
+  miembros: MiembroDelNegocio[],
+): { valor: string; nombre: string } | null | undefined | { error: string } {
+  if (pedido === undefined) return undefined;
+  if (pedido === null || (typeof pedido === "string" && !pedido.trim())) return null;
+  if (typeof pedido !== "string") return { error: "pedida_por va como texto." };
+  const texto = pedido.trim();
+  const fijo = NOMBRE_PEDIDA_POR_FIJO[texto];
+  if (fijo) return { valor: texto, nombre: fijo };
+  const persona = miembros.find((miembro) => miembro.userId === texto);
+  if (persona) return { valor: persona.userId, nombre: persona.nombre };
+  return {
+    error: `"pedida por" solo puede ser una persona activa del Equipo, ${PEDIDA_POR_AGENTE} o ${PEDIDA_POR_ALEXANDER}.`,
+  };
+}
+
 /** ¿El cambio toca únicamente al responsable? Asignar no reinicia la aprobación ni el estado. */
 export function soloCambiaResponsable(campos: readonly string[]): boolean {
   return campos.length > 0 && campos.every((campo) => campo === "responsableId");

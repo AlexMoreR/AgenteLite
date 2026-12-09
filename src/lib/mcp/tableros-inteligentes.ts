@@ -45,6 +45,8 @@ import {
   ICONOS_DE_TIPO,
   NOMBRE_DEL_ESTADO,
   elegirMiembro,
+  PEDIDA_POR_AGENTE,
+  PEDIDA_POR_ALEXANDER,
   sePuedeMarcarHechoAMano,
 } from "@/features/tableros-inteligentes/services/reglas";
 import { marcarUrgente } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
@@ -133,6 +135,28 @@ import {
 */
 
 type Contexto = { workspaceId: string; userId: string };
+
+/**
+ * `pedida_por` como lo pide Claude -> el valor que guarda el servicio: 'agente' / 'alexander' (sin importar mayúsculas),
+ * o una persona activa del Equipo (nombre, email o id) que se vuelve su userId. Vacío lo quita. Undefined = no vino.
+ */
+async function pedidaPorDeArgs(contexto: Contexto, valor: unknown): Promise<unknown> {
+  if (valor === undefined || valor === null) return valor;
+  if (typeof valor !== "string") throw new Error("pedida_por va como texto.");
+  const texto = valor.trim();
+  if (!texto) return "";
+  const fijo = texto.toUpperCase();
+  if (fijo === PEDIDA_POR_AGENTE || fijo === PEDIDA_POR_ALEXANDER) return fijo;
+  const elegido = elegirMiembro(await miembrosDelNegocio(contexto.workspaceId), texto, "responsable");
+  if ("error" in elegido) throw new Error(`pedida_por: ${elegido.error} También puede ser 'agente' o 'alexander'.`);
+  return elegido.miembro.userId;
+}
+
+/** Al crear sin `pedida_por`: quien dictó (el dueño de la clave), si es una persona activa del Equipo; si no, sin dato. */
+async function quienDicto(contexto: Contexto): Promise<string | undefined> {
+  const miembros = await miembrosDelNegocio(contexto.workspaceId);
+  return miembros.some((miembro) => miembro.userId === contexto.userId) ? contexto.userId : undefined;
+}
 type Argumentos = Record<string, unknown>;
 
 const ESCRIBE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
@@ -205,6 +229,12 @@ const PROPIEDAD_RESPONSABLE = {
   type: "string",
   description:
     "A quién se le asigna la tarjeta: el nombre o el email de una persona activa del negocio (por ejemplo 'Emanuel'). Si el nombre coincide con más de una persona, da error y pide el email. La persona la ve en 'Asignadas a mí' aunque esté en un tablero que no es suyo. Opcional.",
+} as const;
+
+const PROPIEDAD_PEDIDA_POR = {
+  type: "string",
+  description:
+    "Quién pidió el arreglo: el nombre o el email de una persona activa del Equipo, 'agente' o 'alexander'. Solo queda anotado (todavía no se manda ningún aviso). Al crear, si no se manda, se toma a quien dictó (el dueño de la clave). Opcional.",
 } as const;
 
 const PROPIEDAD_PRIORIDAD = {
@@ -372,6 +402,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
         riesgo: PROPIEDAD_RIESGO,
         motivo_riesgo: PROPIEDAD_MOTIVO_RIESGO,
         responsable: PROPIEDAD_RESPONSABLE,
+        pedida_por: PROPIEDAD_PEDIDA_POR,
         prioridad: PROPIEDAD_PRIORIDAD,
         conectar_con: {
           type: "array",
@@ -408,6 +439,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
         riesgo: { ...PROPIEDAD_RIESGO, enum: [...RIESGOS, ""], description: `${PROPIEDAD_RIESGO.description} Vacío para quitarlo (queda como ALTO). Claude no puede bajar a BAJO una tarjeta que el trabajador o el dueño dejaron en ALTO.` },
         motivo_riesgo: PROPIEDAD_MOTIVO_RIESGO,
         responsable: { ...PROPIEDAD_RESPONSABLE, description: `${PROPIEDAD_RESPONSABLE.description} Vacío para quitar el responsable.` },
+        pedida_por: { ...PROPIEDAD_PEDIDA_POR, description: `${PROPIEDAD_PEDIDA_POR.description} Vacío para quitarlo. Cambiarlo no cambia el estado ni la aprobación.` },
         prioridad: PROPIEDAD_PRIORIDAD,
         urgente: {
           type: "boolean",
@@ -979,6 +1011,7 @@ export async function ejecutarHerramientaMcpTableros(
         riesgo: args.riesgo,
         motivoRiesgo: args.motivo_riesgo,
         responsable: args.responsable,
+        pedidaPor: args.pedida_por === undefined ? await quienDicto(contexto) : await pedidaPorDeArgs(contexto, args.pedida_por),
         prioridad: args.prioridad,
       });
       return {
@@ -990,6 +1023,7 @@ export async function ejecutarHerramientaMcpTableros(
         padre_id: resultado.tarjeta.padreId,
         estado: resultado.tipo.usaEstados ? resultado.tarjeta.estado : null,
         responsable: resultado.tarjeta.responsableNombre,
+        pedida_por: resultado.tarjeta.pedidaPorNombre,
         prioridad: resultado.tarjeta.prioridad,
         ...(resultado.tarjeta.repo ? { repo: resultado.tarjeta.repo, riesgo: resultado.tarjeta.riesgo ?? "ALTO (sin riesgo puesto)" } : {}),
         ...(resultado.tarjeta.zonaProtegida.length ? { zona_protegida: resultado.tarjeta.zonaProtegida } : {}),
@@ -1046,6 +1080,7 @@ export async function ejecutarHerramientaMcpTableros(
         riesgo: args.riesgo,
         motivoRiesgo: args.motivo_riesgo,
         responsable: args.responsable,
+        pedidaPor: await pedidaPorDeArgs(contexto, args.pedida_por),
         prioridad: args.prioridad,
       });
       if (args.urgente === true) await marcarUrgente(contexto, args.tarjeta_id);
@@ -1077,6 +1112,7 @@ export async function ejecutarHerramientaMcpTableros(
         padre_id: resultado.tarjeta.padreId,
         estado: resultado.tipo.usaEstados ? resultado.tarjeta.estado : null,
         responsable: resultado.tarjeta.responsableNombre,
+        pedida_por: resultado.tarjeta.pedidaPorNombre,
         prioridad: args.urgente === true ? "URGENTE" : resultado.tarjeta.prioridad,
         repo: resultado.tarjeta.repo,
         riesgo: resultado.tarjeta.repo ? (resultado.tarjeta.riesgo ?? "ALTO (sin riesgo puesto)") : null,
@@ -1157,6 +1193,7 @@ export async function ejecutarHerramientaMcpTableros(
         ...(tarjeta.codigo ? { codigo: tarjeta.codigo } : {}),
         titulo: tarjeta.titulo,
         estado: tarjeta.estado,
+        pedida_por: tarjeta.pedidaPorNombre,
         ...(borrada ? { borrada: true } : {}),
         cambios: cambios.map((cambio) => ({
           cambio_id: cambio.id,

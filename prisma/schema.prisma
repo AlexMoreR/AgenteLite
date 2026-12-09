@@ -2213,6 +2213,12 @@ model TarjetaTablero {
   archivadaEn       DateTime?
   /// Cuándo terminó (último cambio a HECHO o FALLIDO), guardado al archivarla.
   terminadaEn       DateTime?
+  /// Quién pidió el arreglo (13-dic-2026, parte 1 de avisar por WhatsApp al terminar): el userId de una persona activa del Equipo, 'AGENTE' o 'ALEXANDER'. Todavía no se manda ningún aviso.
+  pedidaPor         String?
+  /// El nombre de quien la pidió, guardado al momento (se completa solo con pedidaPor).
+  pedidaPorNombre   String?
+  /// Cuántas veces se reabrió después de HECHO (se usa en las partes siguientes).
+  reaperturas       Int                @default(0)
   responsable   User?              @relation("TarjetaResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
   tablero       TableroInteligente @relation(fields: [tableroId], references: [id], onDelete: Cascade)
   tipo          TipoTarjeta        @relation(fields: [tipoId], references: [id], onDelete: Restrict)
