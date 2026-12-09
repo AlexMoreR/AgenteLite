@@ -74,6 +74,10 @@ export const dynamic = "force-dynamic";
               este tablero; 409 si es de su familia o está unida por una flecha.
   - limpieza  { repo, errores: [texto] }          main trae errores viejos: crea UNA tarjeta "Limpieza: main trae errores viejos (<repo>)"
               (APROBADO, mismo tablero) o le agrega los errores a la abierta. No mueve la tarjeta que la pidió. -> { creada, agregados }
+  - mejorar-diseno { pantalla?, pedidos: [{ revisor, cambios }], capturas: [ruta] }   EN_CURSO | SUBIENDO | POR_REVISAR | HECHO (9-dic-2026):
+              la revisión de diseño nunca frena la tarjeta. Crea UNA tarjeta "Mejorar diseño de <pantalla>" (APROBADO, cuelga de Desarrollos;
+              sin pantalla usa el título de esta) o le agrega los pedidos a la abierta. No mueve esta tarjeta; si esta ya se titula
+              "Mejorar diseño de ...", no crea otra. -> { creada, agregados, tarjetaId }
   - causa-externa { tipo, titulo, detalle, referencia?, etapa?, categoria?, causa?, error? }   PLANEANDO | EN_CURSO | SUBIENDO
               (31-oct-2026): la falla no es de la tarea. Crea la tarjeta de la causa ("Vigilancia: …", "Main roto: …", "Servidor: …",
               APROBADO, mismo tablero) o reusa la abierta con el mismo título (1 abierta por causa); con tipo "choque" espera a la
