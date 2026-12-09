@@ -60,7 +60,12 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
     setTableros((lista) => lista.map((t) => (t.id === tableroDeColumnas?.id ? { ...t, columnas: cambio(t.columnas) } : t)));
   const nombreTableroInvalido = (nombre: string) => nombre.trim().length === 0 || nombre.length > MAX_NOMBRE_TABLERO;
   const hayTableroInvalido = tableros.some((t) => nombreTableroInvalido(t.nombre));
-  const nombreDeEtiqueta = (id: string | null) => (id ? (etiquetas.find((e) => e.id === id)?.name ?? "Etiqueta borrada") : null);
+  // Sin la lista cargada no se sabe el nombre: no se acusa de «borrada» una etiqueta que quizá existe.
+  const textoDeEtiqueta = (id: string) => {
+    if (etiquetas.length === 0) return "Solo clientas con una etiqueta.";
+    const nombre = etiquetas.find((e) => e.id === id)?.name;
+    return nombre ? `Solo clientas con la etiqueta ${nombre}.` : "Su etiqueta ya no existe: no muestra clientas.";
+  };
 
   const crearTablero = () => {
     const nombre = nombreTablero.trim();
@@ -353,7 +358,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
                       {t.id === "ventas"
                         ? "Todas las clientas."
                         : t.etiquetaId
-                          ? `Solo clientas con la etiqueta ${nombreDeEtiqueta(t.etiquetaId)}.`
+                          ? textoDeEtiqueta(t.etiquetaId)
                           : "Todas las clientas."}
                     </p>
                     {nombreTableroInvalido(t.nombre) ? (
