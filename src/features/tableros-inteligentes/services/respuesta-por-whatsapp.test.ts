@@ -8,9 +8,9 @@ import { cargar } from "../../../../scripts/supervisor-cargar.mjs";
 const ahora = new Date();
 const hace = (horas: number) => new Date(ahora.getTime() - horas * 3_600_000).toISOString();
 
-type Mundo = { tarjetas: any[]; enviados: { numero: string; texto: string }[]; guardadas: { numero: number; texto: string }[]; paso: any; ia: any[]; fallaEnvio: boolean };
+type Mundo = { tarjetas: any[]; enviados: { numero: string; texto: string }[]; guardadas: { numero: number; texto: string }[]; paso: any; ia: any[]; fallaEnvio: boolean; fallaGuardar: boolean };
 // `cargar` guarda el módulo en caché: se carga una vez y cada prueba cambia el mundo simulado que usan los mocks.
-let mundo: Mundo = { tarjetas: [], enviados: [], guardadas: [], paso: null, ia: [], fallaEnvio: false };
+let mundo: Mundo = { tarjetas: [], enviados: [], guardadas: [], paso: null, ia: [], fallaEnvio: false, fallaGuardar: false };
 const prisma = {
   tarjetaTablero: {
     findMany: async ({ where }: any) => mundo.tarjetas.filter((t) => where.numero == null || t.numero === where.numero),
@@ -53,6 +53,7 @@ const mocks = {
   },
   "./trabajador": {
     responderPreguntaDeTarjeta: async ({ actual, cuerpo }: any) => {
+      if (mundo.fallaGuardar) throw new Error("La tarjeta cambió mientras tanto.");
       mundo.guardadas.push({ numero: actual.numero, texto: cuerpo.texto });
       return { ok: true };
     },
@@ -61,7 +62,7 @@ const mocks = {
 const modulo: any = cargar("src/features/tableros-inteligentes/services/respuesta-por-whatsapp.ts", mocks);
 
 function armar(tarjetas: any[]) {
-  mundo = { tarjetas, enviados: [], guardadas: [], paso: null, ia: [], fallaEnvio: false };
+  mundo = { tarjetas, enviados: [], guardadas: [], paso: null, ia: [], fallaEnvio: false, fallaGuardar: false };
   const actual = mundo;
   return {
     mundo: actual,
@@ -181,4 +182,28 @@ test("con «T-n» se usa esa tarjeta", async () => {
   await escribir(ingrid, "T-1 dime");
   assert.ok(dudaDe(mundo.tarjetas[0]).preguntadaEn);
   assert.equal(dudaDe(mundo.tarjetas[1]).contestoEn, undefined);
+});
+
+test("si no sale el texto de explicar, no se anota el mensaje del agente", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [yaPreguntada()])]);
+  mundo.paso = { tipo: "explicar", texto: "Es como…" };
+  mundo.fallaEnvio = true;
+  await escribir(ingrid, "¿qué es eso?");
+  assert.deepEqual(dudaDe(mundo.tarjetas[0]).conversacion.map((m: any) => m.quien), ["agente", "persona"]);
+});
+
+test("si no se pudo guardar la respuesta, la duda sigue abierta y no se confirma", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [yaPreguntada()])]);
+  mundo.paso = { tipo: "respuesta", respuesta: "el B", texto: "Listo, queda el B." };
+  mundo.fallaGuardar = true;
+  await escribir(ingrid, "el B");
+  assert.equal(dudaDe(mundo.tarjetas[0]).cerradaEn, undefined);
+  assert.equal(mundo.enviados.length, 0);
+});
+
+test("un «no» cierra la duda aunque no salga la confirmación", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [duda({ para: "ingrid" })])]);
+  mundo.fallaEnvio = true;
+  await escribir(ingrid, "no");
+  assert.ok(dudaDe(mundo.tarjetas[0]).cerradaEn);
 });

@@ -4,7 +4,7 @@ import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
 import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
 import { textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
-import { resumirPregunta, siguientePasoDeLaConversacion } from "./conversacion-de-la-duda";
+import { resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
 import {
   conMensajeDeConversacion,
   debeCerrarse,
@@ -116,7 +116,6 @@ async function laUnicaDudaAbierta(workspaceId: string, ahora: Date): Promise<Tar
 
 const HORAS_DE_BUSQUEDA_DE_DUDAS = 72;
 const TEXTO_DEL_NO = "Listo, sigo con lo que dice el plan.";
-const TEXTO_DE_LA_CONFIRMACION_POR_OMISION = "Listo, lo anoté.";
 
 type DudaHallada = { tarjeta: Tarjeta; duda: DudaQueSigue; numero: string; nombre: string; esDueno: boolean };
 
@@ -268,7 +267,7 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
   const mensajes = conMensaje.conversacion ?? [];
   const paso =
     mensajes.length >= TOPE_DE_MENSAJES_DE_LA_DUDA
-      ? ({ tipo: "respuesta", respuesta: texto.slice(0, 4000), texto: TEXTO_DE_LA_CONFIRMACION_POR_OMISION } as const)
+      ? ({ tipo: "respuesta", respuesta: texto.slice(0, 4000), texto: TEXTO_DE_RESPALDO } as const)
       : await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes });
   if (paso.tipo !== "respuesta") return enviarYAnotar(conMensaje, paso.texto);
 
@@ -310,25 +309,7 @@ export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): P
     const tarjeta = numero != null ? await tarjetaPorNumero(mensaje.workspaceId, numero) : await laUnicaDudaAbierta(mensaje.workspaceId, ahora);
     if (!tarjeta) return;
 
-    const salida = await responderPreguntaDeTarjeta({
-      workspaceId: mensaje.workspaceId,
-      actual: tarjeta,
-      cuerpo: { texto, quien: "Alexander (WhatsApp)" },
-      ahora,
-      quien: "whatsapp-dueno",
-      anotar: async (tx, estadoAntes, vuelve, corto) => {
-        await tx.historialTarjeta.create({
-          data: {
-            tarjetaId: tarjeta.id,
-            quien: "whatsapp-dueno",
-            origen: "TRABAJADOR",
-            accion: "estado",
-            antes: { estado: estadoAntes } as Prisma.InputJsonValue,
-            despues: { estado: vuelve, nota: `respuesta del dueño por WhatsApp: ${corto}` } as Prisma.InputJsonValue,
-          },
-        });
-      },
-    });
+    const salida = await guardarRespuesta(tarjeta, mensaje.workspaceId, texto, { etiqueta: "Alexander (WhatsApp)", historial: "whatsapp-dueno", nota: "respuesta del dueño por WhatsApp" }, ahora);
     if (!salida?.ok || !mensaje.instancia) return;
 
     try {

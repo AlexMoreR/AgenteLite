@@ -17,7 +17,8 @@ export type LlamadaIA = (sistema: string, usuario: string) => Promise<string | n
 const MODELO = "gpt-4.1-mini";
 const MAXIMO_TEXTO = 1000;
 const MAXIMO_RESPUESTA = 4000;
-const TEXTO_DE_RESPALDO = "Listo, lo anoté.";
+/** La confirmación cuando se guarda lo que escribió la persona sin pasar por la IA. */
+export const TEXTO_DE_RESPALDO = "Listo, lo anoté.";
 
 export const llamarALaIA: LlamadaIA = async (sistema, usuario) => {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
