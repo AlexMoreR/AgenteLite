@@ -727,7 +727,7 @@ async function estadoDeLaPauta(workspaceId: string) {
     prisma.ventaDePauta.count({ where: { workspaceId } }),
   ]);
   const meta = process.env.META_ADS_ACCESS_TOKEN?.trim() && process.env.META_ADS_ACCOUNT_ID?.trim();
-  return `activa: una vez al día (4 a. m.) guarda el origen de ${origenes} chat(s) de anuncio y de ${ventas} venta(s); ${meta ? "Meta Ads conectado en solo lectura" : "SIN llave de Meta Ads (META_ADS_ACCESS_TOKEN y META_ADS_ACCOUNT_ID): el gasto sale no disponible y no hay nombre de campaña"}`;
+  return `activa: cada hora guarda el origen de ${origenes} chat(s) de anuncio y de ${ventas} venta(s); ${meta ? "Meta Ads conectado en solo lectura" : "SIN llave de Meta Ads (META_ADS_ACCESS_TOKEN y META_ADS_ACCOUNT_ID): el gasto sale no disponible y no hay nombre de campaña"}`;
 }
 
 /**
@@ -977,7 +977,7 @@ async function automatizaciones(
       )
       .catch(() => "no se pudo leer"),
     origen_de_pauta: await estadoDeLaPauta(workspaceId).catch(() => "no se pudo leer"),
-    // Corre en la misma corrida diaria de pauta (4 a. m.): un Purchase a Meta por cada venta de pauta con ctwa_clid y monto.
+    // Corre en la corrida de pauta (cada hora): un Purchase a Meta por cada venta con primer abono (o despachada en contraentrega).
     conversiones_meta: await seguro("conversiones_meta", () => estadoDeConversionesMeta(workspaceId)),
     agente_de_ventas: await estadoDelAgenteDeVentas(workspaceId).catch(() => "no se pudo leer"),
     agente_de_marketing: await estadoDelAgenteDeMarketing(workspaceId).catch(() => "no se pudo leer"),

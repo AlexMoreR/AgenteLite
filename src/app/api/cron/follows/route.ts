@@ -420,10 +420,11 @@ async function handleCron(request: Request) {
   }
 
   /*
-    Origen de pauta (campaña de cada chat y venta), una vez al día: a las 4 a. m. de Colombia (minuto 17).
-    Solo lee (Meta Ads y Gestión) y escribe sus dos tablas propias; no toca chats ni el bot.
+    Origen de pauta (campaña de cada chat y venta) Y aviso de compras a Meta: cada hora, en el minuto 17.
+    Antes era una vez al día (4 a. m.); Meta necesita la señal del primer abono / despacho rápido.
+    Solo lee (Meta Ads y Gestión) y escribe sus tablas propias; no toca chats ni el bot.
   */
-  if (new Date().getMinutes() === 17 && new Date(Date.now() - 5 * 3_600_000).getUTCHours() === 4) {
+  if (new Date().getMinutes() === 17) {
     after(async () => {
       try {
         await conCandado("origen-de-pauta", correrPautaDeTodos);
