@@ -559,6 +559,7 @@ export type AccionDelTrabajador =
   | "revisar_de_nuevo"
   | "ya-hecha"
   | "limpieza"
+  | "mejorar-diseno"
   | "rescatar"
   | "causa-externa"
   | "parecidas"
@@ -582,6 +583,7 @@ export const ACCIONES_DEL_TRABAJADOR: readonly AccionDelTrabajador[] = [
   "revisar_de_nuevo",
   "ya-hecha",
   "limpieza",
+  "mejorar-diseno",
   "rescatar",
   "causa-externa",
   "parecidas",
@@ -647,6 +649,9 @@ export const TRANSICIONES_DEL_TRABAJADOR: Record<
   // Limpieza (27-oct-2026): main trae errores viejos. Crea UNA tarjeta de limpieza por repo (o le agrega los errores a la abierta). Se llama
   // con la tarjeta que los encontró, ya en el estado en que la dejó su resultado; no la mueve.
   limpieza: { desde: ["EN_CURSO", "SUBIENDO", "POR_REVISAR", "HECHO"], a: null },
+  // Mejorar diseño (9-dic-2026): la revisión de diseño y experiencia NUNCA frena una tarjeta. Si lo que pidió es grande, esta acción crea
+  // (o reusa) la tarjeta "Mejorar diseño de <pantalla>" en Desarrollos. Se llama con la tarjeta ya en el estado que dejó su resultado; no la mueve.
+  "mejorar-diseno": { desde: ["EN_CURSO", "SUBIENDO", "POR_REVISAR", "HECHO"], a: null },
   // Rescatar (27-oct-2026): el Coordinador vuelve a revisar una tarjeta POR_REVISAR que pasó todo y solo esperaba su prueba extra (o
   // ya traía el sí del dueño): si la comprobó él mismo con el diff real, pasa a SUBIENDO; si no, sigue POR_REVISAR con el motivo.
   rescatar: { desde: ["POR_REVISAR"], a: null },
@@ -833,6 +838,14 @@ export function idCortoDeTarjeta(id: string): string {
 /** El título de la tarjeta única de limpieza de un repo. Las tareas de limpieza se buscan por este título exacto. */
 export function tituloDeLimpieza(repo: string): string {
   return `Limpieza: main trae errores viejos (${repo})`;
+}
+
+/** El comienzo fijo del título de la tarjeta de mejora de diseño. Una tarjeta que ya lo lleva nunca crea otra (sin cadena). */
+export const PREFIJO_MEJORAR_DISENO = "Mejorar diseño de ";
+
+/** El título de la tarjeta que mejora el diseño de una pantalla. Se busca por este título exacto. */
+export function tituloDeMejorarDiseno(pantalla: string): string {
+  return `${PREFIJO_MEJORAR_DISENO}${pantalla}`;
 }
 
 /** Los tipos de causa externa (31-oct-2026) y el comienzo fijo del título de su tarjeta. "choque" no crea tarjeta: espera a la otra. */
@@ -2196,12 +2209,12 @@ export function puedePartir(datos: { yaPartida: boolean; esParte: boolean }): Ve
 }
 
 /** Las tarjetas que el Coordinador crea solo (24-nov-2026): una causa externa, la limpieza de main o una parte de una tarjeta partida. */
-export type TarjetaDelCoordinador = "causa-externa" | "limpieza" | "parte";
+export type TarjetaDelCoordinador = "causa-externa" | "limpieza" | "mejorar-diseno" | "parte";
 
 /**
  * De quién cuelga una tarjeta que crea el Coordinador solo (pedido del dueño, 23-nov-2026: "que lo meta a Features"). Nunca queda
  * suelta en la vista principal: en el tablero de Features cuelga del Área Features, por su id fijo (nunca por el nombre).
- *  - causa externa y limpieza: de Features.
+ *  - causa externa, limpieza y mejorar diseño: de Features (Desarrollos).
  *  - parte: si la original ya está dentro de Features (`ancestrosDeLaOriginal` la nombra), la regla de siempre (`padreDeLaParte`:
  *    de la original o del padre de la original); si no, de Features.
  *  - en otro tablero (ahí no está Features): una parte sigue la regla de siempre y las otras cuelgan del padre de la original;

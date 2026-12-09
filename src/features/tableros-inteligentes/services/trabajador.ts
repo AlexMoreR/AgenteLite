@@ -99,6 +99,8 @@ import {
   parejasRevisadas,
   repetidaDeEntrada,
   tituloDeLimpieza,
+  tituloDeMejorarDiseno,
+  PREFIJO_MEJORAR_DISENO,
   zonasDeEntrada,
   zonasQueNoArrancanSolas,
   zonasQuePidenTuSi,
@@ -1310,6 +1312,7 @@ export async function accionDelTrabajador(
   if (accion === "partir") return partirTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "depender") return ponerDependencias(contexto, actual, cuerpo, ahora);
   if (accion === "limpieza") return pedirLimpieza(contexto, actual, cuerpo, ahora);
+  if (accion === "mejorar-diseno") return pedirMejorarDiseno(contexto, actual, cuerpo, ahora);
   if (accion === "causa-externa") return pedirCausaExterna(contexto, actual, cuerpo, ahora);
   if (accion === "recoger") return recogerTarjeta(contexto, actual, cuerpo, ahora);
   if (accion === "rescatar") return rescatarTarjeta(contexto, actual, cuerpo, ahora);
@@ -1985,6 +1988,98 @@ async function pedirLimpieza(contexto: ContextoTrabajador, actual: FilaParaTraba
     });
     await tocarTableros(tx, [actual.tableroId], ahora);
     return { ok: true, creada: true, agregados: errores.length, tarjetaId: nueva.id, link: linkDeLaTarjeta(nueva.id) };
+  });
+}
+
+/**
+ * POST /:id/mejorar-diseno (9-dic-2026): la revisión de diseño y experiencia nunca frena la tarjeta. Si lo que pidió es grande, el Coordinador
+ * pide UNA tarjeta "Mejorar diseño de <pantalla>" (APROBADO, cuelga de Desarrollos en el tablero de Features, hereda repo, tipo y creador).
+ * Si ya hay una abierta con ese título, le agrega los pedidos nuevos. Nunca mueve la tarjeta que la pidió. Sin cadena: si esa tarjeta ya
+ * se titula "Mejorar diseño de ...", no crea otra y responde ok. -> { creada, agregados, tarjetaId }
+ */
+async function pedirMejorarDiseno(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
+  if (actual.titulo.startsWith(PREFIJO_MEJORAR_DISENO)) return { ok: true, creada: false, agregados: 0, motivo: "sin cadena: ya es una tarjeta de mejorar diseño" };
+  const limpiar = (valor: unknown, tope: number) => (typeof valor === "string" ? valor.trim().replace(/\s+/g, " ").slice(0, tope) : "");
+  const pantalla = limpiar(cuerpo.pantalla, 120) || actual.titulo.trim().slice(0, 120);
+  const pedidos = [
+    ...new Set(
+      (Array.isArray(cuerpo.pedidos) ? cuerpo.pedidos : [])
+        .map((pedido) => {
+          const dato = pedido && typeof pedido === "object" ? (pedido as Record<string, unknown>) : {};
+          const revisor = limpiar(dato.revisor, 40);
+          const cambios = limpiar(dato.cambios, 600);
+          return cambios ? `- ${revisor ? `${revisor}: ` : ""}${cambios}` : "";
+        })
+        .filter(Boolean),
+    ),
+  ].slice(0, 40);
+  if (!pedidos.length) throw new ErrorDelTrabajador("Faltan los cambios que pidió la revisión de diseño.", 400);
+  const capturas = [
+    ...new Set(
+      (Array.isArray(cuerpo.capturas) ? cuerpo.capturas : [])
+        .map((ruta) => limpiar(ruta, 200))
+        .filter((ruta) => ruta && !ruta.includes("..")),
+    ),
+  ].slice(0, 20);
+  const titulo = tituloDeMejorarDiseno(pantalla);
+
+  return prisma.$transaction(async (tx) => {
+    const abierta = await tx.tarjetaTablero.findFirst({
+      where: { tableroId: actual.tableroId, borradoEn: null, titulo, estado: { notIn: ["HECHO", "FALLIDO"] } },
+      orderBy: { creadoEn: "asc" },
+      select: { id: true, detalle: true },
+    });
+    if (abierta) {
+      const nuevos = pedidos.filter((pedido) => !abierta.detalle.includes(pedido));
+      if (!nuevos.length) return { ok: true, creada: false, agregados: 0, tarjetaId: abierta.id, link: linkDeLaTarjeta(abierta.id) };
+      const detalle = `${abierta.detalle.trimEnd()}\n${nuevos.join("\n")}`.slice(0, 20_000);
+      await tx.tarjetaTablero.update({ where: { id: abierta.id }, data: { detalle } });
+      await anotarTrabajador(tx, contexto, abierta.id, {}, { nota: `se agregaron ${nuevos.length} pedido(s) de diseño que dejó «${actual.titulo}»` });
+      await tocarTableros(tx, [actual.tableroId], ahora);
+      return { ok: true, creada: false, agregados: nuevos.length, tarjetaId: abierta.id, link: linkDeLaTarjeta(abierta.id) };
+    }
+    const origen = await tx.tarjetaTablero.findFirst({ where: { id: actual.id }, select: { tipoId: true, area: true, creadoPor: true, orden: true, padreId: true } });
+    if (!origen) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    // Nunca suelta: en el tablero de Features cuelga de Desarrollos.
+    const padreId = padreDeTarjetaDelCoordinador({
+      caso: "mejorar-diseno",
+      tableroId: actual.tableroId,
+      idDeLaOriginal: actual.id,
+      padreDeLaOriginal: origen.padreId,
+      ancestrosDeLaOriginal: [],
+    });
+    const detalle = [
+      `La revisión de diseño y experiencia de «${actual.titulo}» pidió cambios grandes. La tarjeta original siguió su camino; esto se mejora aparte, sin cambiar lo que hace la pantalla:`,
+      ...pedidos,
+      ...(capturas.length ? ["Capturas:", ...capturas.map((ruta) => `- ${ruta}`)] : []),
+    ]
+      .join("\n")
+      .slice(0, 20_000);
+    const nueva = await tx.tarjetaTablero.create({
+      data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor },
+      select: { id: true },
+    });
+    await tx.historialTarjeta.create({
+      data: {
+        tarjetaId: nueva.id,
+        quien: quienEs(contexto),
+        origen: "TRABAJADOR",
+        accion: "crear",
+        despues: { titulo, estado: "APROBADO", nota: `mejora de diseño pedida al revisar «${actual.titulo}»` } as Prisma.InputJsonValue,
+      },
+    });
+    await tx.historialTarjeta.create({
+      data: {
+        tarjetaId: nueva.id,
+        quien: quienEs(contexto),
+        origen: "TRABAJADOR",
+        accion: "aprobar",
+        antes: { estado: "APROBADO" } as Prisma.InputJsonValue,
+        despues: { estado: "APROBADO", momento: "tarea", como: "heredada", heredadaDe: actual.id, ...(await viaHeredadaDe(tx, actual.id)) } as Prisma.InputJsonValue,
+      },
+    });
+    await tocarTableros(tx, [actual.tableroId], ahora);
+    return { ok: true, creada: true, agregados: pedidos.length, tarjetaId: nueva.id, link: linkDeLaTarjeta(nueva.id) };
   });
 }
 
