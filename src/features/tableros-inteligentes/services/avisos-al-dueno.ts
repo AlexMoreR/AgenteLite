@@ -45,10 +45,11 @@ import {
   type TarjetaEnFila,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, esperaPreguntaPrevia, preguntaPreviaQueEspera, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { HORAS_ENTRE_AVISOS_DE_SESION_MUERTA, MUERTES_PARA_AVISAR, REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, esperaPreguntaPrevia, preguntaPreviaQueEspera, sesionesMuertasSeguidas, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
+import { codigoDeTarjeta } from "./reglas";
 import { linkDeHoy, linkDeLaTarjeta, linkDelCoordinador, pendientesDelDueno, todoElNegocio } from "./tableros";
 
 /*
@@ -1237,6 +1238,76 @@ async function avisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Pa
   return salieron ? 1 : 0;
 }
 
+/* ───────────────────────────────────────────────────────── sesiones muertas (9-dic-2026) ── */
+
+/** Cuándo salió el último aviso de sesiones muertas de un negocio (ISO en AppSetting). */
+export const claveAvisoDeSesionMuerta = (workspaceId: string) => `tablero:avisos-dueno:sesion-muerta:${workspaceId}`;
+export const CLAVE_ALERTA_SESION_MUERTA = "coordinador:sesion-muerta";
+
+/**
+ * ¿Hay que avisarle a Alexander de las sesiones muertas? Desde MUERTES_PARA_AVISAR muertes seguidas de una misma tarjeta, como
+ * mucho 1 aviso cada HORAS_ENTRE_AVISOS_DE_SESION_MUERTA h (por negocio) y nunca en el silencio de 9 p. m. a 7 a. m. Pura.
+ */
+export function debeAvisarSesionesMuertas(seguidas: number, ultimoAvisoEn: Date | null, ahora: Date): boolean {
+  if (seguidas < MUERTES_PARA_AVISAR || enSilencioDeAvisos(ahora)) return false;
+  return !ultimoAvisoEn || ahora.getTime() - ultimoAvisoEn.getTime() >= HORAS_ENTRE_AVISOS_DE_SESION_MUERTA * MS_HORA;
+}
+
+/** El WhatsApp: qué tarjeta, cuántas veces y el motivo, y el link. `otras` = cuántas más están igual. */
+export function textoDelAvisoDeSesionMuerta(tarjeta: { id: string; numero?: number | null; titulo: string; seguidas: number }, otras = 0): string {
+  const codigo = codigoDeTarjeta(tarjeta.numero);
+  const nombre = `${codigo ? `${codigo} ` : ""}«${tituloCorto(tarjeta.titulo, 8)}»`;
+  const mas = otras > 0 ? ` (y ${otras} más igual)` : "";
+  return `⚠️ ${nombre} se quedó sin latido ${tarjeta.seguidas} veces seguidas${mas}: la sesión se muere y la tarjeta vuelve a la fila.\nVer: ${linkDeLaTarjeta(tarjeta.id)}`;
+}
+
+/**
+ * Cada minuto, después de soltar las tarjetas sin latido: si alguna lleva MUERTES_PARA_AVISAR muertes seguidas, deja la alerta en la
+ * página y manda UN WhatsApp a Alexander con el motivo (tope: 1 cada 2 h por negocio; sin avisar en el silencio). Devuelve cuántos
+ * WhatsApp salieron (0 o 1). La hora del aviso se guarda aunque el WhatsApp no salga, para no insistir cada minuto.
+ */
+export async function revisarSesionesMuertas(workspaceId: string, ahora: Date): Promise<number> {
+  if (!(await avisosPrendidos(workspaceId))) return 0;
+  const filas = await prisma.tarjetaTablero.findMany({
+    where: {
+      borradoEn: null,
+      tablero: { workspaceId },
+      resultado: { path: ["sesionesMuertas", "seguidas"], gte: MUERTES_PARA_AVISAR },
+    },
+    select: { id: true, numero: true, titulo: true, resultado: true },
+    take: 20,
+  });
+  const muertas = filas
+    .map((fila) => ({ id: fila.id, numero: fila.numero, titulo: fila.titulo, seguidas: sesionesMuertasSeguidas(fila.resultado) }))
+    .filter((fila) => fila.seguidas >= MUERTES_PARA_AVISAR)
+    .sort((a, b) => b.seguidas - a.seguidas);
+  if (!muertas.length) return 0;
+  const guardado = await prisma.appSetting.findUnique({ where: { key: claveAvisoDeSesionMuerta(workspaceId) }, select: { value: true } });
+  const ultimo = guardado?.value ? new Date(guardado.value) : null;
+  if (!debeAvisarSesionesMuertas(muertas[0].seguidas, ultimo && !Number.isNaN(ultimo.getTime()) ? ultimo : null, ahora)) return 0;
+  const texto = textoDelAvisoDeSesionMuerta(muertas[0], muertas.length - 1);
+  await registrarAlerta({
+    workspaceId,
+    clave: CLAVE_ALERTA_SESION_MUERTA,
+    prioridad: "ALTA",
+    titulo: "Coordinador: una tarjeta se queda sin latido",
+    detalle: texto,
+    origen: ORIGEN_COORDINADOR,
+  });
+  await guardarAjuste(claveAvisoDeSesionMuerta(workspaceId), ahora.toISOString());
+  // Sin mirar «solo urgentes»: el dueño pidió este aviso por WhatsApp (solo respeta el interruptor de avisos y el silencio).
+  const envio = await enviarAlDueno(workspaceId, texto);
+  if (!envio.salio) {
+    console.warn("[avisos-al-dueno] no salió el aviso de sesión muerta", envio.motivo);
+    return 0;
+  }
+  await marcarSalioPorWhatsApp(workspaceId, CLAVE_ALERTA_SESION_MUERTA);
+  const avisos = await leerEstadoDeAvisos(workspaceId);
+  anotarEnHistorial(avisos, { cuando: ahora.toISOString(), tipo: "sesion_muerta", texto, salio: true, motivo: null });
+  await guardarEstadoDeAvisos(workspaceId, avisos);
+  return 1;
+}
+
 export const CLAVE_ALERTA_META_TRABAJANDO = "meta:trabajando";
 
 /**
@@ -1373,6 +1444,20 @@ export async function revisarAvisosAlDueno(ahora = new Date()): Promise<{ enviad
       enviados += (await revisarNegocio(workspaceId, ahora)).enviados;
     } catch (error) {
       console.error("[avisos-al-dueno] no se pudo revisar el negocio", { workspaceId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { enviados };
+}
+
+/** Las sesiones muertas de todos los negocios con tableros (el reloj de cada minuto). Un negocio que falle no frena a otro. */
+export async function revisarSesionesMuertasDeTodos(ahora = new Date()): Promise<{ enviados: number }> {
+  const negocios = await prisma.tableroInteligente.findMany({ distinct: ["workspaceId"], select: { workspaceId: true } });
+  let enviados = 0;
+  for (const { workspaceId } of negocios) {
+    try {
+      enviados += await revisarSesionesMuertas(workspaceId, ahora);
+    } catch (error) {
+      console.error("[avisos-al-dueno] no se pudo revisar las sesiones muertas", { workspaceId, error: error instanceof Error ? error.message : String(error) });
     }
   }
   return { enviados };

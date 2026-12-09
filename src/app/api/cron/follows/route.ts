@@ -26,7 +26,8 @@ import { aprobarPlanesListosQueEsperan, aprobarSolasLasPendientes } from "@/feat
 import { prepararFeaturesDeTodos } from "@/features/tableros-inteligentes/services/preparar-features";
 import { sincronizarCerebroDeTodos } from "@/features/cerebro/services/sincronizar-negocio";
 import { revisarAlertaDeConexion } from "@/features/cerebro/services/alerta-de-conexion";
-import { revisarAvisosAlDueno } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { revisarAvisosAlDueno, revisarSesionesMuertasDeTodos } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { liberarCandadosSinLatido } from "@/features/tableros-inteligentes/services/trabajador";
 import { anotarVersionQueCorre, enviarResumenDiarioAlDueno } from "@/features/tableros-inteligentes/services/resumen-diario";
 import { revisarAvisosDeTerminadas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
@@ -334,6 +335,16 @@ async function handleCron(request: Request) {
       await conCandado("tablero-aprobacion-de-planes", aprobarPlanesListosQueEsperan);
     } catch (error) {
       console.error("[cron/follows] aprobacion de planes del tablero error", error);
+    }
+    try {
+      // 9-dic-2026: suelta sola las tarjetas del Coordinador sin latido hace 10 min (y las huérfanas), aunque él no pida nada
+      // (/tomar), y avisa a Alexander si una se muere 3 veces seguidas. Antes de los avisos de abajo.
+      await conCandado("tablero-candados-sin-latido", async () => {
+        await liberarCandadosSinLatido(new Date());
+        await revisarSesionesMuertasDeTodos(new Date());
+      });
+    } catch (error) {
+      console.error("[cron/follows] candados sin latido del tablero error", error);
     }
     try {
       await conCandado("tablero-avisos-al-dueno", revisarAvisosAlDueno);

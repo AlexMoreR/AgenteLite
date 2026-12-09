@@ -16,7 +16,9 @@
 import {
   MINUTOS_PARA_CONSTRUIR_EN_LA_NUBE,
   MINUTOS_PARA_CONSTRUIR_EN_ORQUESTADOR,
+  MARCA_DE_CAUSA_EXTERNA,
   MINUTOS_POR_ETAPA,
+  MINUTOS_SIN_LATIDO,
   NIVELES_DE_HERENCIA_DE_LA_VIA,
   nivelDePrioridad,
   PALABRA_DE_PRIORIDAD,
@@ -58,6 +60,20 @@ const motivoConEstado = (frase: string) => `(${frase} || COALESCE(E'\\n' || NULL
 const fraseDeVencida = (v: string) => `('venció el candado en ' || ${v}."antes" || ' sin respuesta del Coordinador')`;
 const fraseDeHuerfana = (v: string) => `('huérfana: ' || ${v}."antes" || ' sin candado')`;
 
+/**
+ * El tope en minutos de la etapa en que está la tarjeta `c` (PLANEANDO, EN_CURSO o SUBIENDO).
+ * Construir en la nube tiene 180 min (el latido de la nube deja resultado.construccion.lugar = 'nube') y en el orquestador
+ * (1-nov-2026), 24 h (lugar = 'orquestador').
+ */
+const topeDeLaEtapaSql = (c: string) => `CASE ${c}."estado"::text
+           WHEN 'PLANEANDO' THEN ${MINUTOS_POR_ETAPA.planear}
+           WHEN 'EN_CURSO' THEN (CASE ${c}."resultado"->'construccion'->>'lugar'
+             WHEN 'nube' THEN ${MINUTOS_PARA_CONSTRUIR_EN_LA_NUBE}
+             WHEN 'orquestador' THEN ${MINUTOS_PARA_CONSTRUIR_EN_ORQUESTADOR}
+             ELSE ${MINUTOS_POR_ETAPA.construir} END)
+           ELSE ${MINUTOS_POR_ETAPA.subir}
+         END`;
+
 /** Un id para una fila de IntentoTarjeta insertada desde SQL (sin depender de extensiones). */
 const idDelIntento = (v: string) => `'int' || md5(random()::text || clock_timestamp()::text || ${v}."id")`;
 
@@ -78,19 +94,10 @@ const idDelIntento = (v: string) => `'int' || md5(random()::text || clock_timest
 export const SQL_PASAR_VENCIDAS_A_ERROR = `
 WITH v AS (
   SELECT c."id", c."tableroId", c."estado"::text AS "antes", c."trabajoIniciadoEn" AS "ini", c."trabajoVenceEn" AS "vence",
-         CASE c."estado"::text
-           WHEN 'PLANEANDO' THEN ${MINUTOS_POR_ETAPA.planear}
-           -- Construir en la nube tiene 180 min: el latido de la nube deja resultado.construccion.lugar = 'nube'.
-           -- En el orquestador (1-nov-2026), 24 h: el latido deja lugar = 'orquestador'.
-           WHEN 'EN_CURSO' THEN (CASE c."resultado"->'construccion'->>'lugar'
-             WHEN 'nube' THEN ${MINUTOS_PARA_CONSTRUIR_EN_LA_NUBE}
-             WHEN 'orquestador' THEN ${MINUTOS_PARA_CONSTRUIR_EN_ORQUESTADOR}
-             ELSE ${MINUTOS_POR_ETAPA.construir} END)
-           ELSE ${MINUTOS_POR_ETAPA.subir}
-         END AS "tope",
+         ${topeDeLaEtapaSql("c")} AS "tope",
          (
            SELECT count(*) FROM "IntentoTarjeta" e
-           WHERE e."tarjetaId" = c."id" AND NOT e."cuentaComoIntento" AND e."categoria" <> 'decision_faltante'
+           WHERE e."tarjetaId" = c."id" AND NOT e."cuentaComoIntento" AND e."categoria" NOT IN ('decision_faltante', 'sesion_muerta')
              AND e."numero" > COALESCE((SELECT max(u."numero") FROM "IntentoTarjeta" u WHERE u."tarjetaId" = c."id" AND u."cuentaComoIntento"), 0)
          )::int AS "esperas"
   FROM "TarjetaTablero" c
@@ -148,6 +155,59 @@ intentos AS (
 SELECT "id", "tableroId", "antes", "estado", "motivo" FROM sueltas
 UNION ALL
 SELECT "id", "tableroId", "antes", "estado", "motivo" FROM fallidas`;
+
+/**
+ * El reloj del CRM (9-dic-2026): las que el Coordinador tenía (PLANEANDO, EN_CURSO, SUBIENDO con candado) y llevan
+ * MINUTOS_SIN_LATIDO minutos sin latido (contados desde el último latido o, si nunca latió, desde que la tomó), SIEMPRE que eso
+ * pase antes del tope de su etapa (pasado el tope sigue SQL_PASAR_VENCIDAS_A_ERROR: tiempo_agotado). Mismo espejo que la regla
+ * pura candadoSinLatido (reglas-trabajador.ts). Bloquea las filas que cambia. Cada una:
+ *  - vuelve a la fila sin ERROR: PLANEANDO -> APROBADO, EN_CURSO -> PLAN_APROBADO (conserva el plan), SUBIENDO -> SUBIENDO pendiente;
+ *  - suelta el candado (trabajoVenceEn y ultimoLatidoEn vacíos) y devuelve el +1 de `intentos` que sumó al tomarla;
+ *  - suma 1 a resultado.sesionesMuertas.seguidas (y a total); la cuenta vuelve a 0 cuando la tarjeta termina una etapa bien;
+ *  - deja una fila de IntentoTarjeta: sesion_muerta, esperar, NO cuenta, con la marca de causa externa.
+ * Parámetros: $1 = workspaceId, $2 = ahora (ISO), $3 = ahora como texto ISO ($2 no sirve como texto: Postgres ya lo tipó timestamptz).
+ * Devuelve id, tableroId, el estado que tenían ("antes"), el que quedaron ("estado") y las muertes seguidas ("seguidas").
+ */
+export const SQL_LIBERAR_SIN_LATIDO = `
+WITH v AS (
+  SELECT c."id", c."tableroId", c."estado"::text AS "antes"
+  FROM "TarjetaTablero" c
+  JOIN "TableroInteligente" b ON b."id" = c."tableroId"
+  WHERE b."workspaceId" = $1
+    AND c."borradoEn" IS NULL
+    AND c."estado" IN ('PLANEANDO', 'EN_CURSO', 'SUBIENDO')
+    AND c."trabajoVenceEn" IS NOT NULL
+    AND c."trabajoIniciadoEn" IS NOT NULL
+    AND GREATEST(c."ultimoLatidoEn", c."trabajoIniciadoEn") + make_interval(mins => ${MINUTOS_SIN_LATIDO}) <= ${AHORA}
+    AND GREATEST(c."ultimoLatidoEn", c."trabajoIniciadoEn") + make_interval(mins => ${MINUTOS_SIN_LATIDO})
+        < c."trabajoIniciadoEn" + make_interval(mins => ${topeDeLaEtapaSql("c")})
+  FOR UPDATE OF c
+),
+sueltas AS (
+  UPDATE "TarjetaTablero" t
+  SET "estado" = ${estadoDeLaFila("v")},
+      "trabajoVenceEn" = NULL,
+      "ultimoLatidoEn" = NULL,
+      "intentos" = GREATEST(0, t."intentos" - 1),
+      "resultado" = COALESCE(t."resultado", '{}'::jsonb) || jsonb_build_object('sesionesMuertas', jsonb_build_object(
+        'seguidas', COALESCE((t."resultado"->'sesionesMuertas'->>'seguidas')::int, 0) + 1,
+        'total', COALESCE((t."resultado"->'sesionesMuertas'->>'total')::int, 0) + 1,
+        'ultimaEn', $3::text)),
+      "actualizadoEn" = ${AHORA}
+  FROM v
+  WHERE t."id" = v."id"
+  RETURNING t."id", t."tableroId", v."antes", t."estado"::text AS "estado",
+            (t."resultado"->'sesionesMuertas'->>'seguidas')::int AS "seguidas"
+),
+intentos AS (
+  INSERT INTO "IntentoTarjeta" ("id", "tarjetaId", "numero", "etapa", "categoria", "causa", "error", "accion", "cuentaComoIntento", "creadoEn")
+  SELECT ${idDelIntento("v")}, v."id", ${numeroSiguiente("v")}, ${etapaDelAntes("v")}, 'sesion_muerta',
+         '${MARCA_DE_CAUSA_EXTERNA} La sesión del Coordinador se murió (sin latido hace ${MINUTOS_SIN_LATIDO} min); la tarjeta vuelve a la fila.',
+         NULL, 'esperar', false, ${AHORA}
+  FROM v
+  RETURNING "id"
+)
+SELECT "id", "tableroId", "antes", "estado", "seguidas" FROM sueltas`;
 
 /**
  * /arranque: el Coordinador acaba de arrancar, así que lo que el negocio tenía en PLANEANDO, EN_CURSO o SUBIENDO
@@ -499,6 +559,7 @@ SET "estado" = CASE elegida."antes"
       ELSE 'SUBIENDO'::"EstadoTarjeta"
     END,
     "trabajoIniciadoEn" = ${AHORA},
+    "ultimoLatidoEn" = NULL,
     "trabajoVenceEn" = ($4::timestamptz AT TIME ZONE 'UTC'),
     "intentos" = t."intentos" + 1,
     "actualizadoEn" = ${AHORA}

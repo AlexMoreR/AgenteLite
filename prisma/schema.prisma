@@ -2201,6 +2201,8 @@ model TarjetaTablero {
   /// Candado del trabajador: desde cuándo la tiene y hasta cuándo (cada latido lo corre, hasta el tope de la etapa).
   trabajoIniciadoEn DateTime?
   trabajoVenceEn    DateTime?
+  /// Hora del último latido aceptado (null si nunca latió desde que la tomó): el reloj del CRM la suelta a los 10 min sin latido.
+  ultimoLatidoEn    DateTime?
   /// Cuántas reparaciones seguidas lleva (tope 3: TOPE_DE_REPARACIONES). El dueño que pulsa Reintentar la deja en 0.
   reparaciones      Int                @default(0)
   /// userId de la persona activa del negocio a quien se asignó la tarjeta (opcional). Si se borra el usuario, queda sin responsable.

@@ -132,6 +132,7 @@
     "test:tablero-responder": "node scripts/check-tablero-responder.mjs",
     "test:pregunta-previa": "npx tsx --test src/features/tableros-inteligentes/services/pregunta-previa.test.ts",
     "test:tablero-aviso-de-parada": "node scripts/check-tablero-aviso-de-parada.mjs",
+    "test:tablero-candado-sin-latido": "node scripts/check-tablero-candado-sin-latido.mjs",
     "test:tablero-aviso-de-bloqueo": "node scripts/check-tablero-aviso-de-bloqueo.mjs",
     "test:tablero-caja-responder": "node scripts/check-tablero-caja-responder.mjs",
     "test:tablero-avisos-al-equipo": "node scripts/check-tablero-avisos-al-equipo.mjs",

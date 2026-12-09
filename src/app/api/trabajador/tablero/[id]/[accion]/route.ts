@@ -9,7 +9,9 @@ export const dynamic = "force-dynamic";
 
 /*
   POST /api/trabajador/tablero/<tarjetaId>/<accion> — lo que el trabajador avisa de una tarjeta que tomó:
-  - latido    { lugar?, sesion? }                 corre el vencimiento del candado (hasta el tope). Construyendo,
+  - latido    { lugar?, sesion?, tomadaEn? }      corre el vencimiento del candado (hasta el tope) y guarda ultimoLatidoEn (9-dic-2026). 409 si la tarjeta ya
+              se soltó, el candado venció o pasó 10 min sin latido, o si `tomadaEn` (la hora de la toma que devolvió /tomar) no es la de ahora
+              (otra sesión la tiene): esa sesión se corta. Construyendo,
               lugar = "aizen1" | "nube" (en la nube el tope es de 180 min, no 90) y sesion = el link
               https://claude.ai/code/session_… (cualquier otro link se descarta); queda en resultado.construccion.
   - plan      { plan }                            PLANEANDO -> PLAN_LISTO.

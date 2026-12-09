@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
   las manos menos de `maxParalelo` (1 si no viene), reclama UNA tarjeta (la que más espera, salvo las
   de `excluir`) en APROBADO, PLAN_APROBADO o SUBIENDO pendiente, de forma atómica. Contesta
   `{ ok, tarjeta: null, motivo: "nada" | "ocupado" }` o `{ ok, tarjeta, hacer: "planear" | "construir" | "subir" }`.
+  Antes suelta las que llevan 10 min sin latido (la misma regla del reloj del CRM, sin ERROR ni gastar intento) y devuelve `tarjeta.tomadaEn`.
   Ver services/trabajador.ts. Si el cerebro (Google Drive) tiene algo que toca la tarjeta, va en `tarjeta.cerebro`.
   Solo Features (23-nov-2026): con `areaPermitidaId` (en el cuerpo o en la query; si no viene, el último que mandó el latido)
   no toma una de fuera de esa Área que nunca se empezó (intentos = 0). Sin ninguno, como siempre.
