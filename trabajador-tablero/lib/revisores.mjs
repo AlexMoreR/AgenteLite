@@ -19,26 +19,27 @@ export const VUELTAS_DE_CORRECCION = 2;
 /** Lo que cada revisor ve de un diff muy largo (el resto lo lee él en los archivos). */
 export const LARGO_DEL_DIFF = 30_000;
 
-/** Lo que se le pide a quien corrige cuando experiencia o diseño no respondieron en un cambio con pantallas. */
-export const MENSAJE_SIN_RESPUESTA_CON_PANTALLAS = "no respondió: vuelve a revisar en celular (375 px) y computador con las capturas";
-
 /** Cuántos cambios pedidos se guardan por revisor (los revisores tienen que ser concretos). */
 const MAX_CAMBIOS = 5;
 
 /**
  * Los 4 revisores. `soloPantallas`: si el cambio no toca pantallas (tocaPantallas), ni se lanzan: "no aplica".
+ * `bloqueante`: solo seguridad y código frenan la tarjeta (algo que no funciona, una prueba o build que falla, un riesgo de
+ * seguridad). Experiencia y diseño NUNCA la frenan: lo pequeño se corrige en las 2 vueltas y lo que quede va como diseño pendiente.
  * Los criterios son cortos a propósito: la instrucción de la nube tiene un tope de ~24 000 caracteres.
  */
 export const REVISORES = [
   {
     clave: "seguridad",
     nombre: "seguridad",
+    bloqueante: true,
     criterios:
       "permisos y dueño de los datos en cada ruta o acción nueva o cambiada; entradas sin validar que llegan a SQL, comandos, rutas de archivos o HTML; datos, claves o errores internos que se filtran (respuestas, logs, commits); mensajes a clientes o gasto que el plan no pide.",
   },
   {
     clave: "experiencia",
     nombre: "experiencia",
+    bloqueante: false,
     soloPantallas: true,
     criterios:
       "mira las capturas en celular (375) y computador: el flujo cumple el plan, sin callejones; estados de carga, vacío y error útiles; textos cortos y sencillos. CAMBIOS si hay botones de menos de 44 px en el celular, scroll de lado en 375 px, bloques de texto largos o piezas hechas a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
@@ -46,6 +47,7 @@ export const REVISORES = [
   {
     clave: "diseno",
     nombre: "diseño",
+    bloqueante: false,
     soloPantallas: true,
     criterios:
       "mira las capturas en celular (375) y computador: se ve como el resto de la app (mismos componentes, colores y espacios); el texto se lee. CAMBIOS si hay scroll de lado en 375 px, botones de menos de 44 px o componentes hechos a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
@@ -53,6 +55,7 @@ export const REVISORES = [
   {
     clave: "codigo",
     nombre: "código",
+    bloqueante: true,
     criterios:
       "hace lo que pide el plan, sin errores (casos borde, un await que falta, errores tragados, ramas equivocadas); usa lo que ya existe en vez de duplicarlo; sigue el estilo del repo; tiene pruebas del cambio; si el plan trae CRITERIOS DE ACEPTACIÓN, CAMBIOS si alguno no se cumple o no tiene evidencia.",
   },
@@ -87,11 +90,7 @@ const FORMATO_DEL_REVISOR = `Contesta en la PRIMERA línea solo APROBADO o CAMBI
 
 /** En aizen1 los revisores solo leen: abren las fotos que dejó quien construyó. */
 const TEXTO_DE_CAPTURAS_DEL_REVISOR =
-  'Este cambio toca pantallas: abre las PNG de docs/capturas/<id-corto>/ (celular y computador) que dejó quien construyó. Si faltan, pide CAMBIOS con "faltan capturas".';
-
-/** Cómo se toman las capturas (lo usa quien corrige si le pidieron "faltan capturas"). */
-const COMANDO_DE_CAPTURA =
-  "`npx playwright screenshot --viewport-size=375,812 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador), en docs/capturas/<id-corto>/<pantalla>-celular.png y -computador.png";
+  'Este cambio toca pantallas: abre las PNG de docs/capturas/<id-corto>/ (celular y computador) que dejó quien construyó. Si faltan las capturas o falla Playwright, revisa con el código y anótalo, sin pedir CAMBIOS por eso; revisa en celular (375 px) y en computador.';
 
 /**
  * La instrucción de UN revisor en aizen1. `anterior`: lo que pidió en la vuelta anterior (para mirar si se corrigió).
@@ -148,9 +147,6 @@ export function promptDeCorregir({ tarjeta, repo, rama, pendientes, vuelta, de =
       "Reglas:",
       "- Corrige SOLO eso. No rehagas lo demás ni agregues cosas que el plan no pide. Si un pedido sale del plan o es un gusto, no lo hagas y dilo en tu resumen.",
       "- No hagas git push ni commit, no cambies de rama ni toques el remoto.",
-      pendientes.some(({ cambios }) => cambios.some((cambio) => /faltan capturas/i.test(cambio)))
-        ? `- Si pidieron "faltan capturas": tómalas tú con ${COMANDO_DE_CAPTURA} y déjalas en la rama (el commit de la rama las sube).`
-        : "",
       "- Haz todo tú, en primer plano: sin subagentes ni nada en segundo plano.",
       "- Al final corre `npx tsc --noEmit`, el lint de los archivos que cambiaste y las pruebas del módulo, y arregla lo que falle. NO corras `npm run build`.",
       reglas ? `- ${reglas}` : "",
@@ -160,6 +156,9 @@ export function promptDeCorregir({ tarjeta, repo, rama, pendientes, vuelta, de =
       .join("\n"),
   ].join("\n\n");
 }
+
+/** ¿Este revisor frena la tarjeta? Solo seguridad y código. */
+export const esBloqueante = (revisor) => revisor?.bloqueante === true;
 
 /** "seguridad APROBADO · experiencia no aplica · código CAMBIOS (2)": cómo quedó cada revisor, en una línea. */
 export function lineaDeEstados(informes) {
@@ -193,7 +192,8 @@ export function motivoDeRevisionQueNoPaso(pendientes, { vueltas = VUELTAS_DE_COR
  *   corregir   async (pendientes, vuelta) -> lo que contestó el que construyó
  *   registro   { info, aviso }
  *   alAvanzar  (opcional) ({ vuelta, revisores }) -> el progreso para el panel "Coordinador en vivo" (estadoParaElPanel)
- * -> { paso, informes, correcciones, pendientes, texto }
+ * -> { paso, informes, correcciones, pendientes, disenoPendiente, texto }
+ *   `disenoPendiente`: [{ revisor, cambios }] de experiencia o diseño que siguen pidiendo cambios tras las vueltas (no frenan).
  *   `texto`: una línea para el resumen de la tarjeta.
  */
 export async function revisarConCuatro({ archivos, revisar, corregir, registro = null, vueltas = VUELTAS_DE_CORRECCION, alAvanzar = null }) {
@@ -218,11 +218,6 @@ export async function revisarConCuatro({ archivos, revisar, corregir, registro =
         } catch (error) {
           if (error?.limiteDeUso || error?.sinSesion) throw error;
           const detalle = String(error?.message ?? error).split("\n")[0];
-          // Con pantallas, experiencia y diseño que no responden NO aprueban: cuentan como CAMBIOS (hay que revisar con capturas).
-          if (pantallas && revisor.soloPantallas) {
-            registro?.aviso?.(`revisor de ${revisor.nombre} no respondió y el cambio toca pantallas: cuenta como CAMBIOS: ${detalle}`);
-            return [revisor, { estado: "CAMBIOS", cambios: [MENSAJE_SIN_RESPUESTA_CON_PANTALLAS] }];
-          }
           registro?.aviso?.(`revisor de ${revisor.nombre} no respondió (no frena): ${detalle}`);
           return [revisor, { estado: "sin respuesta", cambios: [] }];
         }
@@ -235,9 +230,17 @@ export async function revisarConCuatro({ archivos, revisar, corregir, registro =
     if (!conCambios.length) {
       const texto = `Revisión (4 revisores): APROBADA${correcciones ? ` tras ${correcciones} corrección${correcciones === 1 ? "" : "es"}` : " a la primera"} — ${lineaDeEstados(informes)}.`;
       registro?.info?.(texto);
-      return { paso: true, informes, correcciones, pendientes: [], texto };
+      return { paso: true, informes, correcciones, pendientes: [], disenoPendiente: [], texto };
     }
     if (correcciones >= vueltas) {
+      // Solo frenan seguridad y código. Si lo único que queda son CAMBIOS de experiencia o diseño, la revisión pasa y eso
+      // queda como diseño pendiente (la tarjeta de mejora la crea otra parte).
+      if (!conCambios.some(({ revisor }) => esBloqueante(revisor))) {
+        const disenoPendiente = conCambios.map(({ revisor, cambios }) => ({ revisor: revisor.clave, cambios }));
+        const texto = `Revisión (4 revisores): APROBADA tras ${correcciones} correcciones, con diseño pendiente (${conCambios.map(({ revisor }) => revisor.nombre).join(" y ")}) — ${lineaDeEstados(informes)}.`;
+        registro?.info?.(texto);
+        return { paso: true, informes, correcciones, pendientes: [], disenoPendiente, texto };
+      }
       const texto = `Revisión (4 revisores): NO PASÓ tras ${correcciones} correcciones — ${lineaDeEstados(informes)}.`;
       registro?.aviso?.(texto);
       return { paso: false, informes, correcciones, pendientes: conCambios, texto };
@@ -260,13 +263,38 @@ export function textoParaLaNube({ modelo = "sonnet", modeloSeguridad = "opus", v
     `REVISIÓN (obligatoria, cuando build y pruebas ya pasaron y ANTES del commit "resultado:"): lanza a la vez 4 subagentes (herramienta Agent o Task, cada uno con el model que dice abajo) y ESPERA aquí sus respuestas (en primer plano). Cada uno mira \`git diff origin/main...HEAD\` (y los archivos sin commit) contra el PLAN APROBADO. ${REGLAS_DEL_REVISOR} ${FORMATO_DEL_REVISOR}`,
     ...REVISORES.map((revisor) => `- ${revisor.clave} (model "${modeloDe(revisor)}"): ${revisor.criterios}`),
     'Si el cambio trae .tsx/.jsx/.css, experiencia y diseño NUNCA son "no aplica": los lanzas siempre. Solo si NO toca pantallas, NO lances experiencia ni diseno: cuentan como APROBADO ("no aplica").',
-    "CAPTURAS (con pantallas, antes de la revisión): abre cada pantalla y toma 2 fotos: `npx playwright screenshot --viewport-size=375,812 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador). Si la pantalla pide sesión o base, arma una página temporal fuera de /cliente con datos inventados y el mismo componente real, y bórrala antes del commit. Guarda las fotos en `docs/capturas/<id-corto>/<pantalla>-celular.png` y `<pantalla>-computador.png` y haz commit de ellas en la rama. En el commit \"resultado:\" va una línea `CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla. Si no puedes tomar la foto, revision=FALLO: se frena, no se sube con aviso.",
+    "CAPTURAS (con pantallas, antes de la revisión): abre cada pantalla y toma 2 fotos: `npx playwright screenshot --viewport-size=375,812 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador). Si la pantalla pide sesión o base, arma una página temporal fuera de /cliente con datos inventados y el mismo componente real, y bórrala antes del commit. Guarda las fotos en `docs/capturas/<id-corto>/<pantalla>-celular.png` y `<pantalla>-computador.png` y haz commit de ellas en la rama. En el commit \"resultado:\" va una línea `CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla. Si faltan las capturas o falla Playwright, revisa con el código y anótalo: no se frena ni se pide CAMBIOS por eso.",
     `PROGRESO para el panel, al lanzar cada vuelta N y al tener sus veredictos: git commit --allow-empty -m "revision: R<N> seguridad=<OK|CAMBIOS|REVISANDO> experiencia=<…|NA> diseno=<…|NA> codigo=<…>" && git push origin ${rama}`,
     "Dales también tu evidencia de los CRITERIOS DE ACEPTACIÓN (si el plan los trae).",
     `Si alguno pide CAMBIOS: corrígelo TÚ, vuelve a correr build y pruebas, y lanza otra vez solo a los que pidieron cambios, con lo que pidió cada uno para que compruebe que se arregló. Máximo ${vueltas} correcciones.`,
-    `Al final de la 1ª línea del commit "resultado:" agrega revision=OK; o, si tras ${vueltas} correcciones alguno sigue en CAMBIOS, revision=FALLO revisor=<seguridad|experiencia|diseno|codigo> motivo=<lo que pide, en una línea>. En el CUERPO del commit, una línea por revisor: "<revisor>: <APROBADO|CAMBIOS|no aplica> — <lo que pidió>".`,
+    `Al final de la 1ª línea del commit "resultado:" agrega revision=OK; o, si tras ${vueltas} correcciones seguridad o código siguen en CAMBIOS, revision=FALLO revisor=<seguridad|codigo> motivo=<lo que pide, en una línea>. revision=FALLO solo vale con revisor=seguridad o revisor=codigo: si experiencia o diseño siguen en CAMBIOS tras las ${vueltas} correcciones, NO es FALLO: pon revision=OK y deja en el CUERPO del commit "resultado:" una línea \`${MARCA_DISENO_PENDIENTE} <pantalla> — <pedido>\` por cada cosa pendiente (y \`CAPTURA: <ruta>\` con su foto). En el CUERPO del commit, una línea por revisor: "<revisor>: <APROBADO|CAMBIOS|no aplica> — <lo que pidió>".`,
     `Con revision=FALLO, al final del CUERPO 2 líneas para el dueño, en español sencillo: "${MARCA_DUENO_1} <por qué se paró: qué revisor no aprobó y qué pidió, en concreto>" y "${MARCA_DUENO_2} <la decisión que necesita, como pregunta cerrada con opciones, p. ej. ${PREGUNTA_POR_DEFECTO}>".`,
   ].join("\n");
+}
+
+/* ── Diseño pendiente (T-1199): lo que experiencia y diseño dejan sin corregir no frena la tarjeta ── */
+
+export const MARCA_DISENO_PENDIENTE = "DISEÑO PENDIENTE:";
+
+/**
+ * Lee del cuerpo del commit "resultado:" las líneas `DISEÑO PENDIENTE: <pantalla> — <pedido>` (y `CAPTURA: <ruta>`, que se
+ * le pega a la pantalla anterior si es la misma foto que corresponde). -> [{ pantalla, pedido, capturas: [ruta] }]
+ */
+export function disenoPendienteDelCommit(cuerpo) {
+  const salida = [];
+  for (const linea of String(cuerpo ?? "").split(/\r?\n/)) {
+    const texto = linea.trim().replace(/^[-*•]\s+/, "");
+    const pendiente = texto.match(/^DISE[ÑN]O\s+PENDIENTE:\s*(.+)$/i);
+    if (pendiente) {
+      const [pantalla, ...resto] = pendiente[1].split(/\s+[—–-]\s+/);
+      const pedido = resto.join(" — ").trim();
+      salida.push({ pantalla: pantalla.trim().slice(0, 120), pedido: (pedido || pantalla.trim()).slice(0, 300), capturas: [] });
+      continue;
+    }
+    const captura = texto.match(/^CAPTURA:\s*(?:celular|computador)?\s*(\S+)/i);
+    if (captura && salida.length) salida[salida.length - 1].capturas.push(captura[1]);
+  }
+  return salida.slice(0, 10);
 }
 
 /* ── Las 2 líneas para el dueño cuando la revisión no pasa (29-oct-2026) ── */

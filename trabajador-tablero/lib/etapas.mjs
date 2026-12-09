@@ -68,7 +68,9 @@ import { dependenciasDeLaRespuesta, esSoloLoDeMain, firmasDeFalla, yaEstaHechoDe
 import { evidenciaDeCriterios, instruccionDeEvidencia } from "./criterios.mjs";
 import {
   dosLineasDeLaSesion,
+  disenoPendienteDelCommit,
   dosLineasDelCoordinador,
+  esBloqueante,
   motivoDeRevisionQueNoPaso,
   promptDeCorregir,
   promptDeRevisor,
@@ -1220,6 +1222,9 @@ const vueltasDeRevision = (config) => config?.revision?.vueltas ?? 2;
 export function revisionDeLaNube(resultado, { conRevision = true } = {}) {
   if (!conRevision) return "";
   if (resultado?.revision === "OK") return "Revisión (4 revisores, en la nube): APROBADA.";
+  if (resultado?.revision === "FALLO" && revisorPorClave(resultado.revisor) && !esBloqueante(revisorPorClave(resultado.revisor))) {
+    return `Revisión (4 revisores, en la nube): APROBADA con diseño pendiente (${resultado.revisor}: ${resultado.motivoRevision ?? "?"}).`;
+  }
   if (resultado?.revision === "FALLO") return `Revisión (4 revisores, en la nube): NO PASÓ (${resultado.revisor ?? "?"}: ${resultado.motivoRevision ?? "?"}).`;
   return "Revisión (4 revisores): la sesión de la nube no dejó revision= en su commit (sesión vieja o se le pasó): no consta.";
 }
@@ -1414,8 +1419,17 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
     // La revisión de los 4 (29-oct-2026, revisores.mjs): con FALLO no se sube nada y va al dueño (revision_no_paso, sin
     // reparar). Un commit sin `revision=` (sesión vieja, o la sesión no lo puso) sigue como antes: se anota en el resumen.
     const textoRevision = revisionDeLaNube(resultado, { conRevision });
-    if (resultado.revision === "FALLO" && conRevision) {
-      const revisor = revisorPorClave(resultado.revisor) ?? { nombre: resultado.revisor || "un revisor" };
+    // Solo frenan seguridad y código. FALLO de experiencia o diseño (sesiones viejas) no va a ERROR: es diseño pendiente.
+    const revisorDelFallo = revisorPorClave(resultado.revisor);
+    // Un revisor ilegible, vacío o desconocido NO se toma como diseño: sigue frenando.
+    const fallaDeDiseno = resultado.revision === "FALLO" && conRevision && Boolean(revisorDelFallo) && !esBloqueante(revisorDelFallo);
+    const disenoPendiente = disenoPendienteDelCommit(resultado.detalle);
+    if (fallaDeDiseno) {
+      registro.aviso(`la nube dejó revision=FALLO revisor=${resultado.revisor ?? "?"}: no frena (solo seguridad y código frenan); queda como diseño pendiente`);
+      disenoPendiente.push({ pantalla: revisorDelFallo?.nombre ?? resultado.revisor ?? "diseño", pedido: String(resultado.motivoRevision || "(no dijo qué)").slice(0, 300), capturas: [] });
+    }
+    if (resultado.revision === "FALLO" && conRevision && !fallaDeDiseno) {
+      const revisor = revisorDelFallo ?? { nombre: resultado.revisor || "un revisor" };
       const informes = ultimasLineas(resultado.detalle, 12);
       throw new ErrorDeEtapa(
         `${motivoDeRevisionQueNoPaso([{ revisor, cambios: [resultado.motivoRevision || "(no dijo qué)"] }], { vueltas: vueltasDeRevision(config) })}${informes ? `\nInformes de los revisores:\n${informes}` : ""}\nNo se subió nada.\nSesión de la nube: ${lanzado.link}`,
@@ -1454,6 +1468,7 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
       modeloPedido: !resultado.modelo && !lanzado.modeloForzado,
       // El commit "resultado: build=OK tests=OK": lo que se empuje tiene que tener su mismo código (confiarEnResultado).
       commitVerificado: resultado.sha,
+      disenoPendiente,
       resumen: [
         resultado.modelo ? `Modelo que dijo la sesión: ${resultado.modelo}.` : lanzado.modeloForzado ? "" : "La nube no deja elegir modelo; se pidió en el prompt.",
         `Construido por Claude en la nube (${resultado.segundos === null ? "sin tiempo" : `${resultado.segundos} s`}): build=${resultado.build} tests=${resultado.tests}. Sesión: ${lanzado.link}`,
@@ -2354,6 +2369,11 @@ export async function construir(contexto, tarjeta) {
       ...(esperaPor ? { esperaPor } : {}),
       base: baseSha,
       ...(erroresViejos.length ? { erroresViejos: [...new Set(erroresViejos)].slice(0, 60) } : {}),
+      // Lo que experiencia y diseño dejaron pendiente (no frena la tarjeta). Todavía nadie lo consume (parte 3 de la T-1199).
+      disenoPendiente: [
+        ...(nube?.disenoPendiente ?? []),
+        ...(revisionDeLos4?.disenoPendiente ?? []).flatMap(({ revisor, cambios }) => cambios.map((pedido) => ({ pantalla: revisor, pedido, capturas: [] }))),
+      ].slice(0, 20),
       // Para la última revisión de riesgo del CRM: los archivos que de verdad cambió y lo destructivo de la migración.
       archivos: archivos.slice(0, 300),
       migracionDestructiva: destructivo,

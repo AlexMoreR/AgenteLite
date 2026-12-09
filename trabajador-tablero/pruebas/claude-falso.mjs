@@ -48,6 +48,9 @@ if (argumentos[0] === "--trabajo-de-la-nube") {
     } else if (titulo.includes("[nube-rev-fallo]")) {
       // La revisión de los 4 no pasó tras 2 correcciones (29-oct-2026): build y pruebas OK, revision=FALLO.
       git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=OK tests=OK segundos=50 revision=FALLO revisor=seguridad motivo=src/api/ruta.ts: validar quién llama", "-m", "seguridad: CAMBIOS — src/api/ruta.ts: validar quién llama\nexperiencia: no aplica\ndiseno: no aplica\ncodigo: APROBADO\nDUEÑO 1: La revisión de seguridad no aprobó: pide que src/api/ruta.ts revise quién llama antes de leer los datos.\nDUEÑO 2: ¿Lo subo así, lo corrijo con tu indicación o lo cierro?");
+    } else if (titulo.includes("[nube-rev-diseno]")) {
+      // T-1199: sesión vieja que dejó revision=FALLO por diseño: ya no frena, queda como diseño pendiente.
+      git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=OK tests=OK segundos=50 revision=FALLO revisor=diseno motivo=botón de 40 px en el celular", "-m", "diseno: CAMBIOS — botón de 40 px\nDISEÑO PENDIENTE: Cotizador — botón de 40 px en celular");
     } else if (titulo.includes("[nube-pregunta]")) {
       // Modo orquestador (1-nov-2026): la sesión del proyecto deja una pregunta en vez del resultado.
       git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "pregunta: ¿La subo a main o espera a la otra tarjeta?");

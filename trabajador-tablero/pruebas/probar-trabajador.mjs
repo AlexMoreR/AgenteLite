@@ -39,6 +39,7 @@ import {
   promptDeConstruir,
   promptDeNube,
   promptDelPlan,
+  revisionDeLaNube,
   reglasDeZonasQueSubenSolas,
   sePuedeRevisarDeNuevo,
   subir,
@@ -49,7 +50,9 @@ import {
   PREGUNTA_POR_DEFECTO,
   REVISORES,
   dosLineasDeLaSesion,
+  disenoPendienteDelCommit,
   dosLineasDelCoordinador,
+  esBloqueante,
   estadoParaElPanel,
   motivoDeRevisionQueNoPaso,
   progresoDelCommit,
@@ -2130,9 +2133,17 @@ await prueba("29-oct revisión: veredictos, pantallas, 'resultado:' con y sin re
   assert.match(texto, /NO lances experiencia ni diseno/);
   assert.match(texto, /Máximo 2 correcciones/);
   assert.match(texto, /resultado: build=OK tests=OK segundos=<N> modelo=<tu id de modelo> revision=OK/);
-  assert.match(texto, /revision=FALLO revisor=<seguridad\|experiencia\|diseno\|codigo> motivo=/);
+  assert.match(texto, /revision=FALLO revisor=<seguridad\|codigo> motivo=/);
+  assert.match(texto, /revision=FALLO solo vale con revisor=seguridad o revisor=codigo/);
+  assert.match(texto, /DISEÑO PENDIENTE: <pantalla> — <pedido>/);
+  assert.ok(!/faltan capturas|Si no puedes tomar la foto/.test(texto), "ni capturas faltantes ni la foto frenan");
+  assert.ok(!/faltan capturas/.test(promptDeRevisor(REVISORES[1], { tarjeta, repo: { clave: "r" }, rama: "x", diff: "" })), "el revisor no pide CAMBIOS por capturas");
+  assert.match(promptDeRevisor(REVISORES[1], { tarjeta, repo: { clave: "r" }, rama: "x", diff: "" }), /sin pedir CAMBIOS por eso/);
+  assert.match(revisionDeLaNube({ revision: "FALLO", revisor: "diseno", motivoRevision: "x" }), /APROBADA con diseño pendiente/);
+  for (const raro of [null, "", "otro"]) assert.match(revisionDeLaNube({ revision: "FALLO", revisor: raro, motivoRevision: "x" }), /NO PASÓ/, `revisor ${raro} sigue frenando`);
+  assert.deepEqual(REVISORES.map((revisor) => [revisor.clave, esBloqueante(revisor)]), [["seguridad", true], ["experiencia", false], ["diseno", false], ["codigo", true]]);
   assert.match(texto, /Los ÚNICOS subagentes permitidos son los 4 de la REVISIÓN/);
-  assert.ok(textoParaLaNube().length < 4200, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  assert.ok(textoParaLaNube().length < 4600, `el bloque de la nube es corto (${textoParaLaNube().length})`);
   // Capturas obligatorias con pantallas (celular y computador) y las líneas CAPTURA: del commit.
   assert.match(textoParaLaNube(), /npx playwright screenshot/);
   assert.match(textoParaLaNube(), /CAPTURA:/);
@@ -2193,7 +2204,7 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
   });
   assert.equal(caido.paso, true);
   assert.equal(caido.informes.codigo.estado, "sin respuesta");
-  // Con pantallas, experiencia o diseño que no responden quedan en CAMBIOS (no aprueban); sin pantallas siguen "no aplica".
+  // Experiencia sin respuesta con pantallas: queda "sin respuesta", no cuenta como CAMBIOS y la revisión pasa.
   const sinRespuestaConPantallas = await revisarConCuatro({
     archivos: ["src/app/cliente/x/page.tsx"],
     revisar: async (revisor) => {
@@ -2203,9 +2214,29 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
     corregir: async () => {},
     vueltas: 0,
   });
-  assert.equal(sinRespuestaConPantallas.paso, false);
-  assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "CAMBIOS");
-  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, ["no respondió: vuelve a revisar en celular (375 px) y computador con las capturas"]);
+  assert.equal(sinRespuestaConPantallas.paso, true);
+  assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "sin respuesta");
+  assert.deepEqual(sinRespuestaConPantallas.disenoPendiente, []);
+  // Diseño en CAMBIOS tras las 2 vueltas: pasa, con disenoPendiente. Código o seguridad en CAMBIOS: no pasa.
+  const conDiseno = await correr(["src/app/page.tsx"], (clave) => (clave === "diseno" ? "CAMBIOS\n- src/app/page.tsx: botón de 40 px" : "APROBADO"));
+  assert.equal(conDiseno.resultado.paso, true);
+  assert.deepEqual(conDiseno.correcciones, ["1:diseno", "2:diseno"], "las 2 vueltas de siempre se hacen");
+  assert.deepEqual(conDiseno.resultado.disenoPendiente, [{ revisor: "diseno", cambios: ["src/app/page.tsx: botón de 40 px"] }]);
+  assert.deepEqual(conDiseno.resultado.pendientes, []);
+  for (const bloqueante of ["codigo", "seguridad"]) {
+    const frena = await correr(["src/app/page.tsx"], (clave) => (clave === bloqueante || clave === "diseno" ? "CAMBIOS\n- src/x.ts: arreglar" : "APROBADO"));
+    assert.equal(frena.resultado.paso, false, bloqueante);
+    assert.deepEqual(frena.resultado.pendientes.map((p) => p.revisor.clave).sort(), [bloqueante, "diseno"].sort());
+  }
+  // disenoPendienteDelCommit lee las líneas del cuerpo del commit "resultado:".
+  assert.deepEqual(
+    disenoPendienteDelCommit("codigo: APROBADO\nDISEÑO PENDIENTE: Cotizador — botón de 40 px en celular\nCAPTURA: celular docs/capturas/ab/cotizador-celular.png\nDISEÑO PENDIENTE: Ajustes — textos largos\nDUEÑO 1: x"),
+    [
+      { pantalla: "Cotizador", pedido: "botón de 40 px en celular", capturas: ["docs/capturas/ab/cotizador-celular.png"] },
+      { pantalla: "Ajustes", pedido: "textos largos", capturas: [] },
+    ],
+  );
+  assert.deepEqual(disenoPendienteDelCommit("sin nada"), []);
   const sinPantallasCaido = await revisarConCuatro({
     archivos: ["src/x.ts"],
     revisar: async (revisor) => {
@@ -2994,6 +3025,7 @@ const ramasDelRemoto = () =>
 
 const CLAVE = "aizen_trab_prueba";
 const tarjetas = new Map();
+const cuerposDeResultado = new Map();
 const llamadas = [];
 let avisosSilenciados = false;
 /** true: la tarjeta de limpieza que crea el CRM falso queda APROBADO (como el real) y entra a la fila; false: no estorba a las demás pruebas. */
@@ -3259,6 +3291,7 @@ const servidor = http.createServer(async (pedido, respuesta) => {
   tarjeta.venceEn = null;
   if (accion === "plan") Object.assign(tarjeta, { plan: reglas.planDeEntrada(cuerpo.plan), resultado: null });
   if (accion === "resultado") {
+    cuerposDeResultado.set(tarjeta.id, cuerpo);
     tarjeta.resultado = reglas.resultadoDeEntrada(cuerpo);
     if (cuerpo.zonaProtegida) tarjeta.zonaProtegida = reglas.unirZonas(tarjeta.zonaProtegida, reglas.zonasDeEntrada(cuerpo.zonaProtegida));
     // Como services/trabajador.ts (1-nov-2026): con `historial` (filas "aprobar"), el sí humano a la tarea y la herencia del sí.
@@ -5834,6 +5867,25 @@ process.exit(real.status ?? 1);
     assert.match(lanzada.prompt, /^- seguridad \(model "sonnet"\)/m);
     assert.match(lanzada.prompt, /^- codigo \(model "sonnet"\)/m);
     assert.match(lanzada.prompt, /git commit --allow-empty -m "revision: R<N> seguridad=/);
+    sinRestos();
+  });
+
+  await prueba("T-1199 revisión en la nube: revision=FALLO revisor=diseno NO va a ERROR y la salida trae disenoPendiente; con revisor=seguridad sigue en ERROR", async () => {
+    despejar();
+    const titulo = "Diseño pendiente de la nube [nube-rev-diseno]";
+    const id = nueva(titulo, "PLAN_APROBADO", { plan: planDe("revdiseno", 9) });
+    const planificador = planificar(nubeConfig());
+    await planificador.llenar();
+    await planificador.esperarTodas();
+    planificador.parar();
+    const t = tarjetas.get(id);
+    assert.notEqual(t.estado, "ERROR", t.resultado?.error?.motivo);
+    assert.equal(t.resultado.paso, true);
+    // La salida de la etapa trae disenoPendiente (el CRM aún no lo guarda: lo consume la parte 3).
+    assert.deepEqual(cuerposDeResultado.get(id).disenoPendiente, [
+      { pantalla: "Cotizador", pedido: "botón de 40 px en celular", capturas: [] },
+      { pantalla: "diseño", pedido: "botón de 40 px en el celular", capturas: [] },
+    ]);
     sinRestos();
   });
 
