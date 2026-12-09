@@ -177,27 +177,6 @@ export function primerNombreDelDueno(nombre: string | null | undefined): string 
   return unaLinea(nombre ?? "").split(" ")[0] ?? "";
 }
 
-/**
- * El WhatsApp de una duda que sigue (la tarjeta no se frena): 5 líneas de persona y, solo si es corto, el link al final.
- * Sin categorías ni «no se planea hasta que respondas». No hay recordatorio: sale una vez (ver avisarDudasQueSiguen).
- */
-export function textoDeLaDudaQueSigue(duda: DudaPorAvisar, nombreDelDueno: string | null | undefined): string {
-  const codigo = codigoDeTarjeta(duda.numero) || "esta tarjeta";
-  const titulo = tituloCorto(duda.titulo) || "Tarjeta";
-  const nombre = primerNombreDelDueno(nombreDelDueno);
-  const sigueCon = unaLinea(duda.sigueCon ?? "").replace(/[.\s]+$/, "");
-  const lineas = [
-    "👩‍💻 *COORDINADOR*",
-    `Hola${nombre ? ` ${nombre}` : ""}, te tengo una duda con la ${codigo} (${titulo}), ¿me ayudas a responder?`,
-    unaLinea(duda.pregunta),
-    sigueCon ? `Mientras tanto sigo con: ${sigueCon}.` : LINEA_SIGUE_POR_OMISION,
-    `Si quieres otra cosa, respóndeme aquí o dile a Claude «responde la ${codigo}: …».`,
-  ];
-  const link = linkDeLaTarjeta(duda.id);
-  if (link.length <= MAXIMO_LINK_DE_LA_DUDA) lineas.push(link);
-  return lineas.join("\n");
-}
-
 /* ─────────────── duda en dos pasos (parte 1: solo los textos, todavía no se envían) ── */
 
 /** Máximo de palabras de la pregunta corta. */

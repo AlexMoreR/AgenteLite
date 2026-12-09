@@ -2497,10 +2497,13 @@ async function responderTarjeta(contexto: ContextoTrabajador, actual: FilaParaTr
 async function preguntarAntesDePlanear(contexto: ContextoTrabajador, actual: FilaParaTrabajar, cuerpo: Record<string, unknown>, ahora: Date) {
   const entrada = preguntaPreviaDeEntrada(cuerpo);
   if (typeof entrada === "string") throw new ErrorDelTrabajador(entrada, 400);
+  // `para`: el usuario de la persona del Equipo a la que va la duda (opcional); solo se usa con `sigueCon`. Un valor que no es texto da 400.
+  if (cuerpo.para !== undefined && cuerpo.para !== null && typeof cuerpo.para !== "string") throw new ErrorDelTrabajador("para tiene que ser un texto: el usuario de una persona del Equipo.", 400);
+  const para = typeof cuerpo.para === "string" ? cuerpo.para.trim().slice(0, 100) : "";
   const estadoAntes = actual.estado;
   // Con `sigueCon` la duda no frena la tarjeta: no cambia el estado ni `intentos`, no cuenta para el tope de rondas y se guarda aparte.
   if (entrada.sigueCon) {
-    const conDuda = resultadoConDudaQueSigue(actual.resultado, { ...entrada, sigueCon: entrada.sigueCon }, ahora);
+    const conDuda = resultadoConDudaQueSigue(actual.resultado, { ...entrada, sigueCon: entrada.sigueCon, ...(para ? { para } : {}) }, ahora);
     return prisma.$transaction(async (tx) => {
       const hecho = await tx.tarjetaTablero.updateMany({
         where: { id: actual.id, estado: estadoAntes, borradoEn: null },

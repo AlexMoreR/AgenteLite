@@ -51,6 +51,10 @@ export const dynamic = "force-dynamic";
               construyó guarda resultado.respuestaDelDueno sin mover el estado; si ya se construyó (EN_CURSO, SUBIENDO, POR_REVISAR, HECHO)
               crea además la tarjeta «Ajustar T-n a tu respuesta» en APROBADO, unida a la original; si la respuesta es solo «sí»/«ok»/«dale»/
               «de acuerdo», solo la anota. 400 si sigueCon no es un texto. Sin `sigueCon` todo sigue como arriba.
+  - preguntar { pregunta, categoria, sigueCon, para }   `para` (opcional, texto) = el usuario de una persona activa del Equipo a la que va la duda;
+              sin `para`, o si no da un número de una persona activa, va al dueño. La duda sale por WhatsApp en dos pasos: un saludo y, si la
+              persona contesta, la pregunta (una sola conversación abierta por persona; una insistencia a las 2 h, nunca de noche). 400 si
+              `para` no es un texto.
   - decision-faltante { categoria, falto, asumio} PLANEANDO | EN_CURSO (29-nov-2026): el agente anota que le faltó una decisión del dueño y qué asumió.
               Deja una fila en el historial de intentos (categoria decision_faltante, NO cuenta para el tope de 2 intentos) y la línea
               «Decisión faltante (<categoria>): faltaba X; asumió Y». No cambia el estado ni el candado. categoria: plata | politica |

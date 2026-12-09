@@ -2960,7 +2960,7 @@ export function resultadoConDudaAvisada(resultado: unknown, duda: Pick<DudaQueSi
   return { ...previo, dudasQueSiguen: nuevas };
 }
 
-/* ─────────────── duda en dos pasos: reglas de tiempo (funciones puras, todavía sin uso en el envío) ── */
+/* ─────────────── duda en dos pasos: reglas de tiempo y de selección (funciones puras) ── */
 
 const HORA_MS = 3_600_000;
 /** Horas entre el saludo y la única insistencia. */
@@ -3007,6 +3007,27 @@ export function debeCerrarse(duda: DudaQueSigue, ahora: Date): boolean {
   const cuando = new Date(ultimo).getTime();
   if (Number.isNaN(cuando)) return false;
   return ahora.getTime() - cuando > HORAS_PARA_CERRAR_LA_DUDA * HORA_MS;
+}
+
+/** Una duda con la persona a la que le toca (su número, o "dueno" si no hay número guardado) y la tarjeta donde está. */
+export type DudaDeUnaPersona<T = string> = { tarjeta: T; duda: DudaQueSigue; persona: string };
+
+/**
+ * Las dudas nuevas a las que les toca el saludo: sin respuesta, sin `avisadaEn` (formato T-1200), sin `saludoEn` ni cierre. Una sola
+ * conversación abierta por persona: si ya tiene una abierta (en cualquier tarjeta) no sale nada, y de las nuevas solo la primera de
+ * cada persona (la siguiente espera). Una abierta que ya cumplió las 24 h se cierra en esta pasada y no estorba. Pura.
+ */
+export function dudasParaSaludar<T>(lista: readonly DudaDeUnaPersona<T>[], ahora: Date): DudaDeUnaPersona<T>[] {
+  const ocupadas = new Set(lista.filter((x) => dudaAbierta(x.duda) && !debeCerrarse(x.duda, ahora)).map((x) => x.persona));
+  const salen: DudaDeUnaPersona<T>[] = [];
+  for (const x of lista) {
+    const d = x.duda;
+    if (d.respondida === true || d.avisadaEn || d.saludoEn || d.cerradaEn || d.contestoEn) continue;
+    if (ocupadas.has(x.persona)) continue;
+    ocupadas.add(x.persona);
+    salen.push(x);
+  }
+  return salen;
 }
 
 /** La duda con un mensaje más en la conversación; se quedan los últimos 20. */
