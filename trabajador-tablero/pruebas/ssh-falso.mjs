@@ -6,7 +6,35 @@ import fs from "node:fs";
 const [destino, remoto] = process.argv.slice(2);
 let entrada = "";
 for await (const pedazo of process.stdin) entrada += pedazo;
-if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${JSON.stringify({ destino, remoto, entrada })}\n`);
+// Lo que llega por stdin de `docker build -` es un tar: en el registro solo va su tamaño.
+const entradaParaElLog = remoto.includes("docker build") ? `<tar ${entrada.length} caracteres>` : entrada;
+if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${JSON.stringify({ destino, remoto, entrada: entradaParaElLog })}\n`);
+
+// 5-dic-2026 (prueba de arranque): hace de servidor de docker. SSH_FALSO_PRUEBA = `arranca` (la imagen responde con el commit)
+// o `muere` (el contenedor se cae y su log trae «Error: Missing env AUTH_SECRET»). Cada comando queda en SSH_FALSO_LOG.
+const escenarioDeArranque = process.env.SSH_FALSO_PRUEBA;
+const archivoDelCommit = `${process.env.SSH_FALSO_LOG ?? "ssh-falso"}.commit`;
+if (escenarioDeArranque && /^(docker|nice|curl)\b/.test(remoto)) {
+  const arranca = escenarioDeArranque === "arranca";
+  if (remoto.includes("docker build")) {
+    fs.writeFileSync(archivoDelCommit, remoto.match(/DEPLOYMENT_ID=([0-9a-f]+)/)?.[1] ?? "");
+    console.log("sha256:imagen-falsa");
+  } else if (remoto.startsWith("docker inspect") && remoto.includes("json .Config.Env")) {
+    console.log(JSON.stringify(["PATH=/usr/local/bin", "DATABASE_URL=postgresql://prod:secreto@db-de-produccion:5432/crm", "DIRECT_URL=postgresql://prod:secreto@db-de-produccion:5432/crm", "AUTH_SECRET=falso-de-produccion", "PORT=3000"]));
+  } else if (remoto.startsWith("docker inspect") && remoto.includes("State.Running")) {
+    console.log(arranca ? "true" : "false");
+  } else if (remoto.startsWith("docker inspect") && remoto.includes("IPAddress")) {
+    console.log("172.30.0.2");
+  } else if (remoto.startsWith("curl")) {
+    const commit = fs.existsSync(archivoDelCommit) ? fs.readFileSync(archivoDelCommit, "utf8") : "";
+    if (arranca) console.log(`{"version":"${commit}"}\n200`);
+    else console.log("000");
+  } else if (remoto.startsWith("docker logs")) {
+    console.log(arranca ? "▲ Next.js\n✓ Ready in 1s" : "> next start\nError: Missing env AUTH_SECRET\n    at validarEntorno (src/env.ts:4:9)");
+  }
+  // docker network create, docker run, pg_isready, docker rm, docker rmi: contestan bien sin decir nada.
+  process.exit(0);
+}
 
 if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_FALLA === "1") {
   // 29-nov-2026: no se puede leer el log de actualizar.sh (la lectura que hace el Coordinador antes de deshacer).

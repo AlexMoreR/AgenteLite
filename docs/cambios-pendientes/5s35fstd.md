@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `prueba_de_arranque`: antes de subir a main, el Coordinador arma la imagen del commit por ssh y la prende en un contenedor de prueba (variables de producción, base Postgres desechable y red interna sin salida); si /api/version no responde con el commit, no sube. Se apaga con `pruebaDeArranque.activo: false` en la config del repo; en aizen1 se completa a mano en config.local.json. Si el servidor no tiene memoria o disco para armar la imagen, la prueba se salta y la subida sigue con un aviso en el resultado.

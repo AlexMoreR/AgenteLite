@@ -192,6 +192,15 @@
       "ensayoProduccion": {
         "tablaGuia": "WhatsAppChannel"
       },
+      "pruebaDeArranque": {
+        "activo": false,
+        "contenedor": "<contenedor>",
+        "construir": "nice -n 19 docker build -q -t {imagen} --build-arg DEPLOYMENT_ID={commit} -",
+        "correr": "docker run -d --name {nombre} --network {red} --memory 1g --env-file /dev/stdin {imagen}",
+        "esperar": { "url": "http://{ip}:{puerto}/<rutaSalud>", "segundos": 300 },
+        "logs": "docker logs --tail 60 {nombre} 2>&1",
+        "limpiar": "docker rm -f {nombre} {nombre}-db; docker network rm {red}; docker rmi {imagen}"
+      },
       "subirSolo": true,
       "zonasQueSubenSolas": [
         "BOT_VENTAS",
@@ -427,6 +436,15 @@
       },
       "subirSolo": true,
       "zonasProtegidas": {},
+      "pruebaDeArranque": {
+        "activo": false,
+        "contenedor": "<contenedor>",
+        "construir": "nice -n 19 docker build -q -t {imagen} --build-arg DEPLOYMENT_ID={commit} -",
+        "correr": "docker run -d --name {nombre} --network {red} --memory 1g --env-file /dev/stdin {imagen}",
+        "esperar": { "url": "http://{ip}:{puerto}/<rutaSalud>", "segundos": 300 },
+        "logs": "docker logs --tail 60 {nombre} 2>&1",
+        "limpiar": "docker rm -f {nombre} {nombre}-db; docker network rm {red}; docker rmi {imagen}"
+      },
       "logsArranque": "docker logs --since 10m --tail 400 CONTENEDOR_GESTION 2>&1",
       "subida": {
         "ciBuscar": [

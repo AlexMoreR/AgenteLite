@@ -272,6 +272,51 @@ const comando = (valor, campo) => {
   return valor;
 };
 
+/** Valida el bloque opcional `pruebaDeArranque` de un repo (comandos de texto, como logsArranque). null si no está. */
+function pruebaDeArranqueDelRepo(bloque, clave, errores) {
+  if (bloque === undefined || bloque === null) return null;
+  if (typeof bloque !== "object" || Array.isArray(bloque)) {
+    errores.push(`repos.${clave}.pruebaDeArranque: un bloque con activo, contenedor, construir, correr, esperar, logs y limpiar.`);
+    return null;
+  }
+  const activo = bloque.activo === true;
+  if (bloque.activo !== undefined && typeof bloque.activo !== "boolean") errores.push(`repos.${clave}.pruebaDeArranque.activo: true o false.`);
+  const texto = (valor, campo, obligatorio) => {
+    if (valor === undefined || valor === null) {
+      if (activo && obligatorio) errores.push(`repos.${clave}.pruebaDeArranque.${campo}: falta (el comando remoto, un texto).`);
+      return null;
+    }
+    if (typeof valor !== "string" || !valor.trim()) {
+      errores.push(`repos.${clave}.pruebaDeArranque.${campo}: un texto que no esté vacío.`);
+      return null;
+    }
+    return valor.trim();
+  };
+  const contenedor = texto(bloque.contenedor, "contenedor", true);
+  if (contenedor && !/^[\w.<>-]+$/.test(contenedor)) errores.push(`repos.${clave}.pruebaDeArranque.contenedor: solo letras, números, punto, guion y guion bajo.`);
+  const esperar = bloque.esperar;
+  if (esperar !== undefined && (!esperar || typeof esperar !== "object" || Array.isArray(esperar))) {
+    errores.push(`repos.${clave}.pruebaDeArranque.esperar: un bloque con url y segundos.`);
+  }
+  const objeto = esperar && typeof esperar === "object" && !Array.isArray(esperar) ? esperar : {};
+  if (objeto.segundos !== undefined && !(Number(objeto.segundos) > 0)) errores.push(`repos.${clave}.pruebaDeArranque.esperar.segundos: un número mayor que 0.`);
+  if (objeto.url !== undefined && (typeof objeto.url !== "string" || !objeto.url.trim())) errores.push(`repos.${clave}.pruebaDeArranque.esperar.url: un texto que no esté vacío.`);
+  return {
+    activo,
+    contenedor,
+    construir: texto(bloque.construir, "construir", true),
+    correr: texto(bloque.correr, "correr", true),
+    logs: texto(bloque.logs, "logs", true),
+    limpiar: texto(bloque.limpiar, "limpiar", true),
+    postgres: texto(bloque.postgres, "postgres", false),
+    esperar: {
+      url: typeof objeto.url === "string" && objeto.url.trim() ? objeto.url.trim() : "http://{ip}:{puerto}/api/version",
+      segundos: Number(objeto.segundos) > 0 ? Number(objeto.segundos) : 300,
+      cadaSegundos: Number(objeto.cadaSegundos) > 0 ? Number(objeto.cadaSegundos) : 5,
+    },
+  };
+}
+
 export function completarConfig(datos, base = process.cwd()) {
   const errores = [];
   const urlCrm = typeof datos.urlCrm === "string" ? datos.urlCrm.replace(/\/+$/, "") : "";
@@ -350,9 +395,13 @@ export function completarConfig(datos, base = process.cwd()) {
     if (repo.logsArranque !== undefined && (typeof repo.logsArranque !== "string" || !repo.logsArranque.trim())) {
       errores.push(`repos.${clave}.logsArranque: el comando remoto que lee los logs del arranque del proyecto, un texto no vacío.`);
     }
+    // La prueba de arranque antes de subir (opcional): { activo, contenedor, construir, correr, esperar: { url, segundos }, logs, limpiar }.
+    // Sin el bloque, o con activo:false, la subida es la de siempre.
+    const pruebaDeArranque = pruebaDeArranqueDelRepo(repo.pruebaDeArranque, clave, errores);
     try {
       repos[clave] = {
         clave,
+        pruebaDeArranque,
         agente: agente && typeof agente === "object" && !Array.isArray(agente) ? { nombre: agente.nombre, lecciones: agente.lecciones, maxEnParalelo: agente.maxEnParalelo } : undefined,
         subirSolo,
         construirEn: repo.construirEn === "aizen1" ? "aizen1" : "nube",

@@ -86,6 +86,7 @@ import { esperarRecursos, faltanRecursos, medirUnaVez } from "./recursos.mjs";
 import { crearSerieDeBuilds, conReintentoPorCandado } from "./candado-de-build.mjs";
 import { PRIORIDAD } from "./cola.mjs";
 import { tamanoDeLaRespuesta } from "./medir.mjs";
+import { ejecutarPorSsh, pruebaDeArranque } from "./prueba-de-arranque.mjs";
 import { carpetaDeIntentos } from "./registro.mjs";
 import { migracionDestructiva } from "./riesgo.mjs";
 import { opcionDeLaPregunta, preguntasAbiertasDelPlan, repoDeLaRecomendada, seguirConLaRecomendada } from "./preguntas-abiertas.mjs";
@@ -3195,6 +3196,8 @@ export async function subir(contexto, tarjeta) {
     // 1-nov-2026 (subida que se puede repetir sin daño): si todo lo de la rama ya está en main (un intento anterior lo subió
     // y se cayó esperando el despliegue, o la sesión lo juntó), no se empuja nada: se espera el despliegue del commit de
     // main que lo contiene, como siempre. Así un reintento no deshace en vacío ni vuelve a compilar lo que ya está arriba.
+    // El commit que ya pasó la prueba de arranque (si el push se rechaza y se reintenta con el mismo commit, no se repite).
+    let arrancoElCommit = null;
     let yaEnMain = await ramaYaEnMain(carpeta, base, { baseDeLaTarjeta: tarjeta.resultado?.base });
     // 24-nov-2026 (parte 3): lo de la rama está en main pero DESHECHO (main tiene después un revert de ese commit): no vale como
     // subido. La carpeta se pone sobre main, se deshace el revert y sigue lo de siempre (verificar, pruebas y push) en aizen1.
@@ -3301,6 +3304,15 @@ export async function subir(contexto, tarjeta) {
 
       reloj.resta();
       commit = (await git(carpeta, ["rev-parse", "HEAD"])).salida.trim();
+      // Prueba de arranque (parte 1 de 4, «que nada se suba sin arrancar»): la imagen de producción de este commit se prende en un
+      // contenedor de prueba. Si no responde, NO se empuja nada a main. Se apaga con repo.pruebaDeArranque.activo = false.
+      if (repo.pruebaDeArranque?.activo && commit !== arrancoElCommit) {
+        contexto.fase?.("subiendo");
+        const prueba = await correrLaPruebaDeArranque(contexto, repo, carpeta, commit, reloj);
+        if (!prueba.ok) throw new ErrorDeEtapa(textoDeLaPruebaDeArranqueFallida(prueba), { categoria: "otra" });
+        arrancoElCommit = commit;
+        pruebas.push(prueba.salto ? prueba.motivo : `✔ prueba de arranque: respondió en ${prueba.segundos} s`);
+      }
       try {
         await pushARamaBase(carpeta, repo.remoto, repo.ramaBase);
         break;
@@ -3758,6 +3770,41 @@ async function causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigila
   } catch {
     return { clase: "desconocida", sencilla: FRASES_DE_LA_CAUSA.desconocida, lineas: [], ultimas: [] };
   }
+}
+
+/** Corre la prueba de arranque por ssh con el candado de pasos pesados (una a la vez). Nunca lanza. */
+async function correrLaPruebaDeArranque(contexto, repo, carpeta, commit, reloj) {
+  const { config, registro } = contexto;
+  if (!config.ssh?.destino) return { ok: false, segundos: 0, lineasLog: [], motivo: "La prueba de arranque está activa pero falta la sección ssh en la configuración del Coordinador." };
+  const ejecutar = ejecutarPorSsh(config.ssh, { senal: contexto.senal });
+  const correrla = () => pruebaDeArranque({ repo, commit, carpeta, ejecutar });
+  try {
+    const prueba = await conTurno(contexto, reloj, PRIORIDAD.subir, "la prueba de arranque", correrla);
+    registro.info(`prueba de arranque de ${commit.slice(0, 10)}: ${prueba.ok ? (prueba.salto ? "saltada" : `respondió en ${prueba.segundos} s`) : "falló"}`);
+    return prueba;
+  } catch (error) {
+    if (error instanceof ErrorDeEtapa) throw error;
+    return { ok: false, segundos: 0, lineasLog: [], motivo: `La prueba de arranque se rompió: ${String(error?.message ?? error).split("\n")[0]}` };
+  }
+}
+
+/** El error de una prueba de arranque que falló: las últimas líneas de su log y la causa en sencillo (causaDeLaSubidaFallida). */
+function textoDeLaPruebaDeArranqueFallida(prueba) {
+  let causa;
+  try {
+    causa = causaDeLaSubidaFallida({ motivo: prueba.motivo ?? "", logs: (prueba.lineasLog ?? []).join("\n") }).sencilla;
+  } catch {
+    causa = FRASES_DE_LA_CAUSA.desconocida;
+  }
+  return [
+    "La prueba de arranque falló.",
+    prueba.motivo ? `Detalle técnico: ${enUnaLinea(prueba.motivo, 300)}` : null,
+    "Últimas líneas del log de la prueba de arranque:",
+    (prueba.lineasLog ?? []).length ? prueba.lineasLog.map((linea) => recortar(linea, 300)).join("\n") : "(sin líneas de log)",
+    `Causa (en sencillo): ${causa}`,
+  ]
+    .filter((linea) => linea !== null)
+    .join("\n");
 }
 
 /**
