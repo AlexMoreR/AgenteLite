@@ -26,7 +26,8 @@ import { aprobarPlanesListosQueEsperan, aprobarSolasLasPendientes } from "@/feat
 import { prepararFeaturesDeTodos } from "@/features/tableros-inteligentes/services/preparar-features";
 import { sincronizarCerebroDeTodos } from "@/features/cerebro/services/sincronizar-negocio";
 import { revisarAlertaDeConexion } from "@/features/cerebro/services/alerta-de-conexion";
-import { revisarAvisosAlDueno } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { revisarAvisosAlDueno, revisarSesionesMuertasDeTodos } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { liberarCandadosSinLatido } from "@/features/tableros-inteligentes/services/trabajador";
 import { anotarVersionQueCorre, enviarResumenDiarioAlDueno } from "@/features/tableros-inteligentes/services/resumen-diario";
 import { revisarAvisosDeTerminadas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
@@ -317,6 +318,16 @@ async function handleCron(request: Request) {
     Sin nada pendiente son un par de lecturas; en segundo plano.
   */
   after(async () => {
+    try {
+      // Candados sin latido (9-dic-2026): la tarjeta de una sesión que murió (10 min sin latido) vuelve sola a la fila, sin
+      // ERROR ni intento gastado, aunque el Coordinador no pida nada (/tomar). Después, el aviso a Alexander desde la 3.ª muerte seguida.
+      await conCandado("tablero-candados-sin-latido", async () => {
+        await liberarCandadosSinLatido();
+        await revisarSesionesMuertasDeTodos();
+      });
+    } catch (error) {
+      console.error("[cron/follows] candados sin latido del tablero error", error);
+    }
     try {
       // Features solas (24-nov-2026): prepara lo que cuelga de Features (Idea -> Tarea, repo por el texto, partir en dos o
       // preguntar) y lo pasa a la aprobación de siempre. Interruptor tablero:features-solas:<negocio> (prendido sin fila).

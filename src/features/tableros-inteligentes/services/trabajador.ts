@@ -38,6 +38,8 @@ import {
   decisionDeRecogerDeEntrada,
   dependenciaHaceCiclo,
   esperasSeguidas,
+  candadoSinLatido,
+  MINUTOS_SIN_LATIDO,
   hechaAManoSinSubida,
   idCortoDeTarjeta,
   choquesSeguidos,
@@ -163,6 +165,7 @@ import {
   SQL_SUELTAS_DEL_COORDINADOR_A_FEATURES,
   SQL_CANDADO_DEL_NEGOCIO,
   SQL_CANDIDATAS,
+  SQL_LIBERAR_SIN_LATIDO,
   SQL_CANDIDATAS_EN_AREA,
   SQL_ES_PARTE,
   SQL_MADRES_PARTIDAS,
@@ -200,7 +203,7 @@ import { dondeTableroVivo } from "./tableros-archivados";
   - /:id/cambiar-repo { repo?, causa, origen } (27-nov-2026): el plan nombra archivos del otro repo. Con `repo` (gestion o aizencrm;
     otro, 400) se lo cambia; PLANEANDO o EN_CURSO -> APROBADO para planearla de nuevo, sin ERROR y sin reparación. Deja un intento
     "repo_equivocado" que SÍ cuenta como intento real (28-nov-2026) y su línea en el historial. 409 con TOPE_DE_CAMBIOS_DE_REPO cambios.
-  - /:id/latido corre el vencimiento (de a 5 min, hasta el tope de la etapa: 20 / 90 / 45 min; construyendo en la
+  - /:id/latido corre el vencimiento (de a 10 min, hasta el tope de la etapa: 20 / 90 / 45 min; construyendo en la
     nube, 180 min; en el orquestador, 24 h). Construyendo trae { lugar, sesion }: se guarda en resultado.construccion (25-oct-2026).
   - /:id/subida acepta también resumenTres { hizo, ahora, revisar } (las 3 líneas del agente; se recortan y se descartan si vienen vacías).
   - /:id/plan, /resultado, /subida y /error la mueven de estado (reglas-trabajador.ts). /resultado
@@ -424,6 +427,7 @@ const SELECT_PARA_TRABAJAR = {
   reparaciones: true,
   trabajoIniciadoEn: true,
   trabajoVenceEn: true,
+  ultimoLatidoEn: true,
   actualizadoEn: true,
   tablero: { select: { nombre: true } },
 } as const;
@@ -525,11 +529,65 @@ function paraElTrabajador(fila: FilaParaTrabajar, intentos: DatosDeIntentos, anc
     riesgoMotivo: fila.riesgoMotivo,
     intentos: fila.intentos,
     venceEn: fila.trabajoVenceEn ? fila.trabajoVenceEn.toISOString() : null,
+    // La hora en que la tomó esta sesión: el latido la devuelve (`tomadaEn`) y así otra sesión no se hace pasar por la dueña.
+    tomadaEn: fila.trabajoIniciadoEn ? fila.trabajoIniciadoEn.toISOString() : null,
     link: linkDeLaTarjeta(fila.id),
   };
 }
 
 export type TarjetaParaTrabajar = ReturnType<typeof paraElTrabajador>;
+
+/**
+ * Suelta los candados SIN LATIDO de un negocio (9-dic-2026), dentro de una transacción que ya tiene el candado del negocio:
+ * las que tenía una sesión que murió (MINUTOS_SIN_LATIDO sin señal, antes del tope de su etapa) vuelven a la fila sin ERROR,
+ * sin gastar el intento y sin contar como espera seguida (IntentoTarjeta sesion_muerta, "no cuenta"). Anota la línea en el historial.
+ */
+async function liberarSinLatidoEnTx(tx: Tx, contexto: ContextoTrabajador, ahora: Date) {
+  const iso = ahora.toISOString();
+  const filas = await tx.$queryRawUnsafe<{ id: string; tableroId: string; antes: string; estado: string; seguidas: number }[]>(
+    SQL_LIBERAR_SIN_LATIDO,
+    contexto.workspaceId,
+    iso,
+    iso,
+  );
+  for (const fila of filas) {
+    await anotarTrabajador(
+      tx,
+      contexto,
+      fila.id,
+      { estado: fila.antes },
+      { estado: fila.estado, nota: `sesión muerta: sin latido hace ${MINUTOS_SIN_LATIDO} min; vuelve a la fila (no cuenta)` },
+    );
+  }
+  await tocarTableros(tx, filas.map((fila) => fila.tableroId), ahora);
+  return filas;
+}
+
+/** Quien queda en el historial cuando el que suelta el candado es el reloj del CRM y no el Coordinador. */
+const CONTEXTO_DEL_RELOJ = (workspaceId: string): ContextoTrabajador => ({ claveId: "reloj-del-crm", workspaceId, nombre: "reloj del CRM" });
+
+/**
+ * El reloj de cada minuto (api/cron/follows): suelta los candados sin latido de TODOS los negocios con tableros, sin esperar a que
+ * el Coordinador pida una tarea (/tomar). Por negocio, una transacción con el mismo candado atómico de /tomar. Un negocio que
+ * falla no frena a los demás. Devuelve las tarjetas que soltó.
+ */
+export async function liberarCandadosSinLatido(ahora = new Date()) {
+  const negocios = await prisma.tableroInteligente.findMany({ distinct: ["workspaceId"], select: { workspaceId: true } });
+  const soltadas: { id: string; workspaceId: string; antes: string; estado: string; seguidas: number }[] = [];
+  for (const { workspaceId } of negocios) {
+    try {
+      const contexto = CONTEXTO_DEL_RELOJ(workspaceId);
+      const filas = await prisma.$transaction(async (tx) => {
+        await tx.$queryRawUnsafe(SQL_CANDADO_DEL_NEGOCIO, workspaceId);
+        return liberarSinLatidoEnTx(tx, contexto, ahora);
+      }, PLAZO_CON_CANDADO_DEL_NEGOCIO);
+      for (const fila of filas) soltadas.push({ id: fila.id, workspaceId, antes: fila.antes, estado: fila.estado, seguidas: fila.seguidas });
+    } catch (error) {
+      console.warn("[trabajador/sin-latido] no se pudo soltar los candados de un negocio", error instanceof Error ? error.message : String(error));
+    }
+  }
+  return soltadas;
+}
 
 /**
  * El plazo de las transacciones que esperan el candado del negocio (/tomar y /arranque). Prisma trae 5 s por defecto, y
@@ -551,6 +609,9 @@ export async function tomarTarjeta(contexto: ContextoTrabajador, pedido: PedidoD
   const vence = new Date(ahora.getTime() + MINUTOS_DE_GRACIA_DEL_LATIDO * 60_000).toISOString();
   const resultado = await prisma.$transaction(async (tx) => {
     await tx.$queryRawUnsafe(SQL_CANDADO_DEL_NEGOCIO, contexto.workspaceId);
+
+    // Primero las de una sesión muerta (sin latido hace MINUTOS_SIN_LATIDO): vuelven a la fila sin error ni intento gastado.
+    const sinLatido = await liberarSinLatidoEnTx(tx, contexto, ahora);
 
     // Las vencidas sin latido vuelven a la fila (sueltas; una SUBIENDO, a SUBIENDO pendiente) o, si se pasaron del tope
     // o esperaron mucho, pasan a ERROR (con su fila en IntentoTarjeta).
@@ -610,7 +671,7 @@ export async function tomarTarjeta(contexto: ContextoTrabajador, pedido: PedidoD
     );
     const avisos = {
       vencidas: vencidas.map((fila) => fila.id),
-      sueltas: sueltas.map((fila) => fila.id),
+      sueltas: [...sinLatido.map((fila) => fila.id), ...sueltas.map((fila) => fila.id)],
       huerfanas: huerfanas.map((fila) => fila.id),
       madresCerradas,
     };
@@ -1086,6 +1147,17 @@ export async function accionDelTrabajador(
     if (!etapa || !actual.trabajoVenceEn || actual.trabajoVenceEn.getTime() <= ahora.getTime() || !actual.trabajoIniciadoEn) {
       throw new ErrorDelTrabajador("El candado de esta tarjeta ya venció: no sigas (el próximo /tomar la pasa a ERROR).", 409);
     }
+    // Un latido tarde (la sesión ya pasó MINUTOS_SIN_LATIDO sin latir) se rechaza: el reloj del CRM la va a soltar y la sesión se corta.
+    if (candadoSinLatido(actual, ahora)) {
+      throw new ErrorDelTrabajador("Esta sesión llevaba demasiado tiempo sin latir: la tarjeta vuelve a la fila. Corta la sesión.", 409);
+    }
+    // Con `tomadaEn` (la hora que devolvió /tomar) se comprueba que la tarjeta sigue siendo de esta sesión y no de otra que la tomó después.
+    if (cuerpo.tomadaEn !== undefined && cuerpo.tomadaEn !== null) {
+      const dicha = typeof cuerpo.tomadaEn === "string" ? Date.parse(cuerpo.tomadaEn) : NaN;
+      if (!Number.isFinite(dicha) || dicha !== actual.trabajoIniciadoEn.getTime()) {
+        throw new ErrorDelTrabajador("Otra sesión tiene esta tarjeta: corta esta.", 409);
+      }
+    }
     // Construyendo, el latido dice dónde (aizen1, nube u orquestador) y el link de la sesión de la nube. En la nube el tope
     // es de 180 min (no 90) y en el orquestador de 24 h, y la tarjeta muestra "La está construyendo Claude en la nube… Ver la sesión".
     const { lugar, linkSesion } = latidoDeEntrada(cuerpo);
@@ -1093,14 +1165,23 @@ export async function accionDelTrabajador(
     const previo = resultadoComoObjeto(actual.resultado);
     const construccionAntes = resultadoComoObjeto(previo.construccion);
     const cambiaConstruccion = etapa === "construir" && lugar !== null && (construccionAntes.lugar !== lugar || (construccionAntes.linkSesion ?? null) !== linkSesion);
+    const limiteSinLatido = new Date(ahora.getTime() - MINUTOS_SIN_LATIDO * 60_000);
+    // Atómico: sigue con el mismo candado (misma toma), sin vencer y con señal en los últimos MINUTOS_SIN_LATIDO (la misma regla del reloj).
     const hecho = await prisma.tarjetaTablero.updateMany({
-      where: { id: actual.id, estado: actual.estado, trabajoVenceEn: { gt: ahora } },
+      where: {
+        id: actual.id,
+        estado: actual.estado,
+        trabajoVenceEn: { gt: ahora },
+        trabajoIniciadoEn: actual.trabajoIniciadoEn,
+        OR: [{ ultimoLatidoEn: { gt: limiteSinLatido } }, { trabajoIniciadoEn: { gt: limiteSinLatido } }],
+      },
       data: {
         trabajoVenceEn: venceEn,
+        ultimoLatidoEn: ahora,
         ...(cambiaConstruccion ? { resultado: { ...previo, construccion: { lugar, linkSesion } } as Prisma.InputJsonValue } : {}),
       },
     });
-    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto (ya no es de esta sesión).", 409);
     // Lo único visible que cambia un latido: dónde se construye y el link de la sesión (una o dos veces por tarjeta).
     if (cambiaConstruccion) await prisma.tableroInteligente.updateMany({ where: { id: actual.tableroId }, data: { actualizadoEn: ahora } });
     return { ok: true, venceEn: venceEn.toISOString(), topeAlcanzado: venceEn.getTime() < ahora.getTime() + MINUTOS_DE_GRACIA_DEL_LATIDO * 60_000 };
@@ -1553,8 +1634,10 @@ export async function accionDelTrabajador(
         // Las 3 líneas del agente (qué se hizo, qué se ve ahora, qué revisar juntos); sin ellas, la subida queda como antes.
         ...(resumenTres ? { resumenTres } : {}),
       };
-      const { error: _errorViejo, ...sinError } = previo;
+      // Terminó la etapa bien: las muertes seguidas de la sesión vuelven a 0 (resultado.sesionesMuertas.seguidas).
+      const { error: _errorViejo, sesionesMuertas: _muertes, ...sinError } = previo;
       void _errorViejo;
+      void _muertes;
       datos.resultado = { ...sinError, subida } as Prisma.InputJsonValue;
       despues.subida = subida;
       // Las zonas que suben solas (bot, Meta Ads, libro V3) se vigilan 30 min: el Coordinador manda lo que vio.

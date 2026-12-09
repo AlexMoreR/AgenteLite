@@ -45,8 +45,9 @@ import {
   type TarjetaEnFila,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, esperaPreguntaPrevia, preguntaPreviaQueEspera, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, MUERTES_PARA_AVISAR, debeAvisarSesionesMuertas, textoDelAvisoDeSesionMuerta, esperaPreguntaPrevia, preguntaPreviaQueEspera, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
+import { codigoDeTarjeta } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
 import { linkDeHoy, linkDeLaTarjeta, linkDelCoordinador, pendientesDelDueno, todoElNegocio } from "./tableros";
@@ -1492,4 +1493,71 @@ export async function avisosParaLaPantalla(workspaceId: string) {
     telefonoDeSistemasGuardado(workspaceId),
   ]);
   return { activo, telefono, ultimos: estado.historial, sistemas: { activo: sistemasActivo, telefono: sistemasTelefono } };
+}
+
+/* ─────────────────────────────────────────────── las sesiones que se mueren (9-dic-2026) ── */
+
+/** Dónde se guarda la hora del último aviso de sesión muerta de un negocio (AppSetting). */
+export const claveAvisoDeSesionMuerta = (workspaceId: string) => `tablero:avisos-dueno:sesion-muerta:${workspaceId}`;
+
+/**
+ * Cuando una tarjeta lleva MUERTES_PARA_AVISAR o más muertes seguidas (la sesión del Coordinador se muere y el reloj del CRM la
+ * suelta), le avisa a Alexander por WhatsApp con el título y el motivo. Máximo 1 aviso cada 2 horas por negocio (la hora del
+ * último queda en AppSetting), nunca en el silencio de la noche y solo con los avisos prendidos. Deja también la alerta en la página.
+ * Devuelve cuántos WhatsApp salieron (0 o 1). Nunca lanza: lo llama el reloj de cada minuto.
+ */
+export async function revisarSesionesMuertas(workspaceId: string, ahora: Date): Promise<number> {
+  try {
+    const tarjetas = await prisma.$queryRawUnsafe<{ id: string; numero: number | null; titulo: string; seguidas: number }[]>(
+      `SELECT c."id", c."numero", c."titulo", (c."resultado"->'sesionesMuertas'->>'seguidas')::int AS "seguidas"
+       FROM "TarjetaTablero" c
+       JOIN "TableroInteligente" b ON b."id" = c."tableroId"
+       WHERE b."workspaceId" = $1
+         AND c."borradoEn" IS NULL
+         AND c."estado" NOT IN ('HECHO', 'FALLIDO', 'ERROR')
+         AND (c."resultado"->'sesionesMuertas'->>'seguidas')::int >= $2::int
+       ORDER BY 4 DESC, c."actualizadoEn" DESC`,
+      workspaceId,
+      MUERTES_PARA_AVISAR,
+    );
+    const peor = tarjetas[0];
+    if (!peor) return 0;
+    const ajuste = await prisma.appSetting.findUnique({ where: { key: claveAvisoDeSesionMuerta(workspaceId) }, select: { value: true } });
+    if (!debeAvisarSesionesMuertas(peor.seguidas, ajuste?.value ?? null, ahora)) return 0;
+    if (!(await avisosPrendidos(workspaceId))) return 0;
+    const texto = textoDelAvisoDeSesionMuerta({
+      codigo: codigoDeTarjeta(peor.numero) || "Una tarjeta",
+      titulo: peor.titulo,
+      seguidas: peor.seguidas,
+      otras: tarjetas.length - 1,
+    });
+    await registrarAlerta({
+      workspaceId,
+      clave: `coordinador:sesion-muerta:${peor.id}`,
+      prioridad: "ALTA",
+      titulo: `Sesión muerta ${peor.seguidas} veces: ${tituloCorto(peor.titulo, 120)}`,
+      detalle: texto,
+      origen: ORIGEN_COORDINADOR,
+      refrescar: false,
+    });
+    const envio = await enviarAlDueno(workspaceId, texto);
+    const avisos = await leerEstadoDeAvisos(workspaceId);
+    anotarEnHistorial(avisos, { cuando: ahora.toISOString(), tipo: "sesion_muerta", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
+    await guardarEstadoDeAvisos(workspaceId, avisos);
+    // La hora solo se guarda si salió: si falló, la vuelta del próximo minuto lo reintenta (el tope de 2 h es de avisos que salieron).
+    if (!envio.salio) return 0;
+    await guardarAjuste(claveAvisoDeSesionMuerta(workspaceId), ahora.toISOString());
+    return 1;
+  } catch (error) {
+    console.warn("[avisos-al-dueno] sesiones muertas:", error instanceof Error ? error.message : String(error));
+    return 0;
+  }
+}
+
+/** Lo mismo para todos los negocios con tableros (lo que llama el reloj de cada minuto, después de soltar los candados sin latido). */
+export async function revisarSesionesMuertasDeTodos(ahora: Date = new Date()): Promise<{ enviados: number }> {
+  const negocios = await prisma.tableroInteligente.findMany({ distinct: ["workspaceId"], select: { workspaceId: true } });
+  let enviados = 0;
+  for (const { workspaceId } of negocios) enviados += await revisarSesionesMuertas(workspaceId, ahora);
+  return { enviados };
 }

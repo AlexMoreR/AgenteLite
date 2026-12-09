@@ -1144,15 +1144,15 @@ prueba("tomar en paralelo: maxParalelo 1 si no viene (trabajador viejo), tope 12
   assert.equal(trabajo.opcionesDeTomar({ excluir: "a" }).excluir.length, 0);
 });
 
-prueba("candado: cada latido da 5 min más, nunca más allá del tope de la etapa (20 / 90 / 45 min)", () => {
+prueba("candado: cada latido da 10 min más, nunca más allá del tope de la etapa (20 / 90 / 80 min)", () => {
   assert.deepEqual({ ...trabajo.MINUTOS_POR_ETAPA }, { planear: 20, construir: 90, subir: 80 });
   const inicio = new Date("2026-10-20T15:00:00Z");
   const min = (n) => new Date(inicio.getTime() + n * 60_000);
-  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, inicio).toISOString(), min(5).toISOString());
-  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(40)).toISOString(), min(45).toISOString());
+  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, inicio).toISOString(), min(10).toISOString());
+  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(40)).toISOString(), min(50).toISOString());
   assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(88)).toISOString(), min(90).toISOString(), "tope");
   assert.equal(trabajo.vencimientoDelCandado("planear", inicio, min(19)).toISOString(), min(20).toISOString(), "tope plan");
-  assert.equal(trabajo.vencimientoDelCandado("subir", inicio, min(44)).toISOString(), min(49).toISOString(), "tope subir (80 min: incluye la vigilancia de 30)");
+  assert.equal(trabajo.vencimientoDelCandado("subir", inicio, min(44)).toISOString(), min(54).toISOString(), "tope subir (80 min: incluye la vigilancia de 30)");
   assert.equal(trabajo.vencimientoDelCandado("subir", inicio, min(79)).toISOString(), min(80).toISOString(), "tope subir");
 });
 
@@ -1166,7 +1166,7 @@ prueba("construir en la nube (25-oct-2026): 180 min solo cuando el latido dice n
   const inicio = new Date("2026-10-25T15:00:00Z");
   const min = (n) => new Date(inicio.getTime() + n * 60_000);
   assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(88), "aizen1").toISOString(), min(90).toISOString(), "aizen1: 90");
-  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(88), "nube").toISOString(), min(93).toISOString(), "nube: sigue dando 5 min");
+  assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(88), "nube").toISOString(), min(98).toISOString(), "nube: sigue dando 10 min");
   assert.equal(trabajo.vencimientoDelCandado("construir", inicio, min(178), "nube").toISOString(), min(180).toISOString(), "tope de 180");
   assert.equal(trabajo.vencimientoDelCandado("planear", inicio, min(19), "nube").toISOString(), min(20).toISOString());
 });
