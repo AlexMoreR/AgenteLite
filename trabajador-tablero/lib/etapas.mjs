@@ -895,17 +895,38 @@ function instruccionDeOtroRepo(repo) {
 export function bloqueDeLoQueAsumi(asumido) {
   const lista = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
   if (!lista.length) return "";
-  const encabezado = lista.every((decision) => decision.sinPreguntar)
-    ? "Estas decisiones del dueño no están escritas y no se le preguntan (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:"
-    : "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:";
-  return [
-    encabezado,
-    ...lista.map((decision) =>
-      decision.anterior
-        ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
-        : `- (${decision.categoria}) ${decision.pregunta}`,
-    ),
-  ].join("\n");
+  // 9-dic-2026: lo que ya se le avisó al dueño por WhatsApp con su opción (`sigueCon`): se planea con esa opción y queda en «Lo que asumí».
+  const avisadas = lista.filter((decision) => decision.sigueCon);
+  const otras = lista.filter((decision) => !decision.sigueCon);
+  const bloques = [];
+  if (avisadas.length) {
+    bloques.push(
+      [
+        "Estas decisiones del dueño no están escritas. Ya se le avisaron por WhatsApp y la tarjeta NO espera su respuesta: no se las preguntes. Planea con la opción que va después de «sigue con» y escribe en el plan una sección \"Lo que asumí:\" con cada una y esa opción, para que el dueño la pueda corregir:",
+        ...avisadas.map((decision) =>
+          decision.anterior
+            ? `- (${decision.categoria}) ${decision.pregunta} — sigue con: ${decision.sigueCon}; el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
+            : `- (${decision.categoria}) ${decision.pregunta} — sigue con: ${decision.sigueCon}`,
+        ),
+      ].join("\n"),
+    );
+  }
+  if (otras.length) {
+    const encabezado = otras.every((decision) => decision.sinPreguntar)
+      ? "Estas decisiones del dueño no están escritas y no se le preguntan (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:"
+      : "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:";
+    bloques.push(
+      [
+        encabezado,
+        ...otras.map((decision) =>
+          decision.anterior
+            ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
+            : `- (${decision.categoria}) ${decision.pregunta}`,
+        ),
+      ].join("\n"),
+    );
+  }
+  return bloques.join("\n\n");
 }
 
 export function promptDelPlan(tarjeta, repo, motor = "claude", { lecciones = "", incidentes = "" } = {}) {
@@ -1717,7 +1738,7 @@ export async function planear(contexto, tarjetaOriginal) {
   const { tarjeta, repoCambiado } = await corregirRepoAntesDePlanear(contexto, tarjetaOriginal);
   // Preguntar antes de planear (29-nov-2026): si al dueño le falta una decisión, se le pregunta y no se abre la sesión del plan.
   const previa = await revisarDecisionesAntesDePlanear(contexto, tarjeta);
-  if (previa.esperandoRespuesta) return repoCambiado ? { ...previa, repoCambiado } : previa;
+  // La duda ya se avisó con su opción (sigueCon): el plan la lleva en «Lo que asumí» y no espera respuesta.
   const salida = await planearEnElRepo(contexto, previa.asumido?.length ? { ...tarjeta, decisionesAsumidas: previa.asumido } : tarjeta);
   return repoCambiado ? { ...salida, repoCambiado } : salida;
 }
@@ -1856,34 +1877,42 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
         registro?.info?.(`"${tarjeta.titulo}": ya hizo ${rondasHechas} ronda(s) de preguntas; se planea y se deja escrito que el intento anterior asumió «${pendiente.asumio}» y falló`);
         return { asumido: [asumidoPorElPendiente(pendiente)] };
       }
+      // 9-dic-2026: la duda ya no frena la tarjeta: se le avisa al dueño y se planea con la opción más prudente (no la que falló).
+      const sigueCon = `la opción más prudente (no «${enUnaLinea(pendiente.asumio, 120) || "lo que asumió el intento anterior"}», que ya falló)`;
+      const comoAsumido = { ...asumidoPorElPendiente(pendiente), sigueCon };
       try {
-        await crm.preguntar(tarjeta.id, { pregunta: pendiente.falto, categoria: pendiente.categoria });
+        await crm.preguntar(tarjeta.id, { pregunta: pendiente.falto, categoria: pendiente.categoria, sigueCon });
       } catch (error) {
-        registro?.aviso?.(`no se pudo preguntar la decisión faltante de "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+        registro?.aviso?.(`no se pudo avisar la decisión faltante de "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
         // 409 (el CRM ya contó las 3 rondas): se planea dejando escrito lo que el intento anterior asumió y falló.
         return { asumido: error?.status === 409 ? [asumidoPorElPendiente(pendiente)] : [] };
       }
-      registro?.info?.(`"${tarjeta.titulo}": faltó una decisión (${pendiente.categoria}) y el dueño no ha respondido; se le preguntó (ronda ${rondasHechas + 1}) y no se planea todavía`);
-      return { esperandoRespuesta: true, pregunta: pendiente.falto, ronda: rondasHechas + 1 };
+      registro?.info?.(`"${tarjeta.titulo}": faltó una decisión (${pendiente.categoria}) y el dueño no ha respondido; se le avisó y se planea con la opción más prudente`);
+      return { asumido: [comoAsumido], avisada: { pregunta: pendiente.falto, categoria: pendiente.categoria, sigueCon } };
     }
     if (texto === null) return { asumido: [] };
 
     const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
-    if (decision.accion !== "preguntar") {
+    if (decision.accion !== "avisar_y_seguir") {
       if (decision.asumido.length) {
         const porque = decision.asumido.every((una) => una.sinPreguntar) ? "son decisiones que no se le preguntan al dueño" : `ya hizo ${rondasHechas} ronda(s) de preguntas`;
         registro?.info?.(`"${tarjeta.titulo}": ${porque}; se planea y se deja escrito lo que se asume (${decision.asumido.length})`);
       }
       return { asumido: decision.asumido };
     }
+    // 9-dic-2026: UNA llamada a /preguntar con `sigueCon`: el dueño recibe la duda por WhatsApp y la tarjeta sigue planeando con esa opción.
+    const aviso = { pregunta: decision.pregunta, categoria: decision.categoria, sigueCon: decision.sigueCon };
     try {
-      await crm.preguntar(tarjeta.id, { pregunta: decision.pregunta, categoria: decision.categoria });
+      await crm.preguntar(tarjeta.id, aviso);
     } catch (error) {
-      registro?.aviso?.(`no se pudo preguntar antes de planear "${tarjeta.titulo}" (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
-      return { asumido: [] };
+      registro?.aviso?.(`no se pudo avisar la duda de "${tarjeta.titulo}" antes de planear (${error?.status ?? "?"}: ${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
+      return { asumido: decision.asumido };
     }
-    registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${decision.categoria}); se le preguntó al dueño (ronda ${decision.ronda}) y no se planea todavía`);
-    return { esperandoRespuesta: true, pregunta: decision.pregunta, ronda: decision.ronda };
+    registro?.info?.(`"${tarjeta.titulo}": le falta una decisión (${decision.categoria}); se le avisó al dueño y se planea con «${enUnaLinea(decision.sigueCon, 120)}»`);
+    return {
+      asumido: [{ categoria: decision.categoria, importancia: 3, pregunta: decision.pregunta, sigueCon: decision.sigueCon }, ...decision.asumido],
+      avisada: aviso,
+    };
   } catch (error) {
     if (contexto.senal?.aborted) throw error;
     registro?.aviso?.(`no se pudo revisar las decisiones de "${tarjeta?.titulo}" antes de planear (${String(error?.message ?? error).split("\n")[0]}): se planea como siempre`);
@@ -1952,7 +1981,7 @@ async function planearEnElRepo(contexto, tarjeta) {
     const plan = `${texto.replace(MARCA_DEL_PLAN, "").trimEnd()}\n\n${firmaDelPlan(motor, modelo)}`;
     // Lo pedido vive en el otro repo (27-nov-2026): OTRO_REPO, un NECESITO de "pasar la tarjeta a Gestion", la recomendada de una
     // pregunta abierta o "solo existe en el repo Gestion". El bucle llama /cambiar-repo y NO manda el plan ni el aviso «necesita».
-    // Lo de siempre (plan, necesita, informa) viaja igual: si el CRM no deja cambiar el repo (404 o 409) sigue el camino de hoy.
+    // Lo de siempre (plan, necesita, dudaQueSigue) viaja igual: si el CRM no deja cambiar el repo (404 o 409) sigue el camino de hoy.
     const otroRepo = otroRepoDelPlan(texto, tarjeta.repo);
     if (otroRepo) contexto.registro?.info?.(`el plan dice que lo pedido vive en ${otroRepo.repo}: ${otroRepo.motivo}`);
     const conOtroRepo = otroRepo ? { otroRepo } : {};
@@ -1962,11 +1991,12 @@ async function planearEnElRepo(contexto, tarjeta) {
     if (necesita) return { plan: `APROBAR PLAN: ESPERA TU SÍ — el agente necesita ${necesita.tipo}: ${necesita.detalle}\n\n${plan}`, motor, modelo, necesita, ...conOtroRepo };
     // Preguntas abiertas (2-nov-2026, un solo sí de verdad): ya no esperan el sí del dueño. Por cada pregunta se sigue con su
     // opción recomendada (o la primera escrita); la nota va arriba del plan (queda en el historial de la tarjeta y quien
-    // construye la lee) y el bucle manda UN aviso de una línea que solo informa (`informa`, no `necesita`).
+    // construye la lee) y el bucle hace UNA llamada a /preguntar con `sigueCon` (`dudaQueSigue`: la primera pregunta con su recomendada,
+    // 9-dic-2026): el dueño recibe la duda por WhatsApp y la tarjeta no espera.
     const resueltas = seguirConLaRecomendada(plan, tarjeta.titulo);
     if (resueltas) {
       contexto.registro?.info?.(`el plan tenía ${resueltas.elegidas.length} pregunta(s) abierta(s): ${enUnaLinea(resueltas.nota, 300)}`);
-      return { plan: `${resueltas.nota}\n\n${plan}`, motor, modelo, informa: resueltas.aviso, ...conOtroRepo };
+      return { plan: `${resueltas.nota}\n\n${plan}`, motor, modelo, dudaQueSigue: resueltas.duda, ...conOtroRepo };
     }
     return { plan, motor, modelo, ...conOtroRepo };
   } finally {

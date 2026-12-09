@@ -273,9 +273,11 @@ if (prompt.startsWith("Eres el revisor previo del Coordinador")) {
   // Reintento (30-nov-2026): [faltaba-plata] contesta FALTABA de plata; [faltaba-otra] una categoría que no cuenta (se descarta).
   else if (tituloPrevio.includes("[faltaba-plata]")) console.log("FALTABA: plata | ¿Cuánto es el abono mínimo? | asumió un abono de 30 %");
   else if (tituloPrevio.includes("[faltaba-otra]")) console.log("FALTABA: tecnica | ¿Qué base usar? | asumió Postgres");
+  // 9-dic-2026: la línea nueva trae el 4.º campo (qué hago mientras tanto); [falta-plata-vieja] contesta la línea vieja, de 3 campos.
+  else if (tituloPrevio.includes("[falta-plata-vieja]")) console.log("FALTA: plata | 3 | ¿Cuánto es el abono mínimo?");
   else if (tituloPrevio.includes("[falta-plata]")) {
     if (prompt.includes("DECISION-ESCRITA")) console.log("YA_DECIDIDO: plata | docs/asesor/precios.md");
-    else console.log("FALTA: plata | 3 | ¿Cuánto es el abono mínimo?");
+    else console.log("FALTA: plata | 3 | ¿Cuánto es el abono mínimo? | 30 % del valor");
   } else console.log("NADA_FALTA");
   process.exit(0);
 }

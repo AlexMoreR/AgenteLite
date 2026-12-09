@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `preguntas_del_coordinador`: desde el 9-dic-2026 ninguna duda frena la tarjeta (tampoco plata ni política): el Coordinador le avisa al dueño por WhatsApp (`/preguntar` con `sigueCon`) y sigue planeando con la opción recomendada, que queda bajo «Lo que asumí». Si el dueño contesta después, el CRM crea «Ajustar T-n a tu respuesta». Ya no existe el estado «Esperando respuesta» por preguntas previas ni el aviso «Solo para que sepas…».

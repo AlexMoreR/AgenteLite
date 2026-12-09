@@ -2,7 +2,7 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno } from "../lib/decisiones-del-dueno.mjs";
 import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
@@ -19,10 +19,10 @@ prueba("sin decisiones que falten, se planea", () => {
   assert.deepEqual(r.asumido, []);
 });
 
-prueba("con una de plata que falta, se pregunta con una sola pregunta de una línea", () => {
+prueba("con una de plata que falta, se avisa y se sigue con una sola pregunta de una línea", () => {
   const larga = "¿Cuánto se abona?" + " muy largo".repeat(60);
   const r = decidir(`FALTA: plata | 3 | ${larga}\nsegunda línea suelta`);
-  assert.equal(r.accion, "preguntar");
+  assert.equal(r.accion, "avisar_y_seguir");
   assert.equal(r.categoria, "plata");
   assert.equal(r.ronda, 1);
   assert.ok(!r.pregunta.includes("\n") && r.pregunta.length > 10);
@@ -39,7 +39,7 @@ prueba("si la categoría ya está escrita en un manual, no se pregunta", () => {
 
 prueba("con varias que faltan, solo se pregunta la más importante", () => {
   const r = decidir("FALTA: clienta | 1 | ¿Qué ve la clienta?\nFALTA: politica | 3 | ¿Se devuelve el abono?\nFALTA: plata | 2 | ¿Qué precio?");
-  assert.equal(r.accion, "preguntar");
+  assert.equal(r.accion, "avisar_y_seguir");
   assert.equal(r.categoria, "politica");
   assert.equal(r.pregunta, "¿Se devuelve el abono?");
 });
@@ -54,7 +54,7 @@ prueba("a la 3.ª ronda se planea y trae lo asumido", () => {
 
 prueba("una categoría que no es de la lista, una importancia rara o una pregunta vacía se descartan", () => {
   const leida = leerRevisionPrevia("FALTA: color | 3 | ¿De qué color?\nFALTA: plata | 9 | ¿Cuánto?\nFALTA: plata | 2 |   \nFALTA: Caso raro | 2 | ¿Y si no paga?");
-  assert.deepEqual(leida.faltan, [{ categoria: "caso_raro", importancia: 2, pregunta: "¿Y si no paga?" }]);
+  assert.deepEqual(leida.faltan, [{ categoria: "caso_raro", importancia: 2, pregunta: "¿Y si no paga?", sigueCon: OPCION_POR_DEFECTO }]);
   assert.equal(decidir("FALTA: color | 3 | ¿De qué color?").accion, "planear");
 });
 
@@ -62,11 +62,11 @@ prueba("si el dueño ya contestó esa pregunta, no se repite", () => {
   const texto = "FALTA: plata | 3 | ¿Cuánto es el abono?";
   assert.equal(decidir(texto, { respuestaDelDueno: { pregunta: "¿cuánto es el ABONO?", texto: "50%" } }).accion, "planear");
   assert.equal(decidir(texto, { respuestaDelDueno: [{ pregunta: "otra cosa", texto: "x" }, { pregunta: "¿Cuánto es el abono?", texto: "50%" }] }).accion, "planear");
-  assert.equal(decidir(texto, { respuestaDelDueno: { pregunta: "otra cosa", texto: "x" } }).accion, "preguntar");
+  assert.equal(decidir(texto, { respuestaDelDueno: { pregunta: "otra cosa", texto: "x" } }).accion, "avisar_y_seguir");
 });
 
 prueba("si faltan y NADA_FALTA vienen juntas, valen las faltas", () => {
-  assert.equal(decidir("NADA_FALTA\nFALTA: politica | 1 | ¿Se devuelve?").accion, "preguntar");
+  assert.equal(decidir("NADA_FALTA\nFALTA: politica | 1 | ¿Se devuelve?").accion, "avisar_y_seguir");
 });
 
 prueba("menos preguntas: caso raro y clienta no frenan, se planean y quedan como supuesto", () => {
@@ -84,7 +84,7 @@ prueba("menos preguntas: caso raro y clienta no frenan, se planean y quedan como
 prueba("menos preguntas: la de la clienta que toca precios, envíos, garantía o promesas sí se pregunta", () => {
   for (const pregunta of ["¿Qué precio ve la clienta?", "¿Le decimos cuándo llega el envío?", "¿Qué garantía le damos?", "¿Le prometemos entrega en 2 días?"]) {
     const r = decidir(`FALTA: clienta | 2 | ${pregunta}`);
-    assert.equal(r.accion, "preguntar", pregunta);
+    assert.equal(r.accion, "avisar_y_seguir", pregunta);
     assert.equal(r.categoria, "clienta");
   }
   assert.equal(seLePreguntaAlDueno({ categoria: "clienta", pregunta: "¿De qué color es el botón?" }), false);
@@ -95,16 +95,38 @@ prueba("menos preguntas: la de la clienta que toca precios, envíos, garantía o
 
 prueba("menos preguntas: con una de caso raro más importante y una de plata, se pregunta la de plata", () => {
   const r = decidir("FALTA: caso_raro | 3 | ¿Y si no paga?\nFALTA: plata | 1 | ¿Cuánto es el abono?");
-  assert.equal(r.accion, "preguntar");
+  assert.equal(r.accion, "avisar_y_seguir");
   assert.equal(r.categoria, "plata");
   assert.equal(r.pregunta, "¿Cuánto es el abono?");
+});
+
+prueba("9-dic: lee el formato nuevo (4 campos) y el viejo (3 campos, la opción es «lo que dice el plan»)", () => {
+  const nuevo = leerRevisionPrevia("FALTA: plata | 3 | ¿Cuánto es el abono mínimo? | 30 % del valor, el más bajo que ya se cobra");
+  assert.deepEqual(nuevo.faltan, [{ categoria: "plata", importancia: 3, pregunta: "¿Cuánto es el abono mínimo?", sigueCon: "30 % del valor, el más bajo que ya se cobra" }]);
+  const viejo = leerRevisionPrevia("FALTA: politica | 2 | ¿Se devuelve el abono?");
+  assert.deepEqual(viejo.faltan, [{ categoria: "politica", importancia: 2, pregunta: "¿Se devuelve el abono?", sigueCon: "lo que dice el plan" }]);
+  assert.equal(OPCION_POR_DEFECTO, "lo que dice el plan");
+  // Un 4.º campo vacío también cae en «lo que dice el plan» (el CRM trataría un sigueCon vacío como pregunta que frena).
+  assert.equal(leerRevisionPrevia("FALTA: plata | 3 | ¿Cuánto? |   ").faltan[0].sigueCon, "lo que dice el plan");
+  // Resultado: ya no es «preguntar» sino «avisar y seguir», con la pregunta más importante y su opción.
+  const r = decidir("FALTA: clienta | 1 | ¿Qué precio ve la clienta? | el de la lista\nFALTA: plata | 3 | ¿Cuánto es el abono? | 50 %\nFALTA: politica | 2 | ¿Se devuelve?");
+  assert.equal(r.accion, "avisar_y_seguir");
+  assert.deepEqual([r.categoria, r.pregunta, r.sigueCon], ["plata", "¿Cuánto es el abono?", "50 %"]);
+  // Las demás dudas viajan como supuesto para quedar en «Lo que asumí».
+  assert.deepEqual(r.asumido.map((una) => una.categoria), ["politica", "clienta"]);
+  assert.equal(decidir("FALTA: plata | 3 | ¿Cuánto?").sigueCon, "lo que dice el plan");
+  // La opción entra al bloque «Lo que asumí» del prompt del plan.
+  const bloque = bloqueDeLoQueAsumi([{ categoria: "plata", pregunta: "¿Cuánto es el abono?", sigueCon: "50 %" }]);
+  assert.match(bloque, /Lo que asumí/);
+  assert.match(bloque, /¿Cuánto es el abono\? — sigue con: 50 %/);
+  assert.match(bloque, /NO espera su respuesta/);
 });
 
 prueba("el prompt trae las categorías, la tarjeta, los manuales y los tres formatos", () => {
   const prompt = promptDeRevisionPrevia({ tarjeta: { titulo: "Cambiar abono", detalle: "Detalle ÚNICO 123" }, manuales: ["Manual ÚNICO 456"] });
   for (const clave of Object.keys(CATEGORIAS_DE_DECISION)) assert.ok(prompt.includes(clave), clave);
   assert.deepEqual(Object.keys(CATEGORIAS_DE_DECISION), ["plata", "politica", "caso_raro", "clienta"]);
-  for (const parte of ["Detalle ÚNICO 123", "Manual ÚNICO 456", "FALTA:", "YA_DECIDIDO:", "NADA_FALTA"]) assert.ok(prompt.includes(parte), parte);
+  for (const parte of ["Detalle ÚNICO 123", "Manual ÚNICO 456", "FALTA: <categoria> | <importancia 1-3> | <pregunta en una línea, en palabras sencillas> | <qué hago mientras tanto", "YA_DECIDIDO:", "NADA_FALTA"]) assert.ok(prompt.includes(parte), parte);
 });
 
 prueba('el modelo de la revisión previa es "sonnet" y nadie lo cambia', () => {

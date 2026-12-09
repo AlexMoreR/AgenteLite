@@ -173,8 +173,10 @@ export function seguirConLaRecomendada(plan, titulo = "") {
   const corta = (texto, n) => (texto.length > n ? `${texto.slice(0, n - 1)}…` : texto);
   const queSegui = primera.opcion ? `seguí con ${primera.origen === "recomendada" ? "la opción recomendada" : "la primera opción"}: ${corta(primera.opcion, 120)}` : "seguí con lo que dice el plan";
   const mas = elegidas.length > 1 ? ` (y ${elegidas.length - 1} pregunta(s) más, en la tarjeta)` : "";
+  // La duda que se le avisa al dueño (9-dic-2026): la PRIMERA pregunta abierta con su «Recomendada: …» (o la primera opción; sin opciones, el plan).
+  const duda = { pregunta: primera.pregunta, categoria: "caso_raro", sigueCon: primera.opcion ?? "lo que dice el plan" };
   const aviso = `Solo para que sepas: el plan de "${corta(String(titulo ?? "").replace(/\s+/g, " ").trim(), 100)}" tenía una pregunta abierta y ${queSegui}${mas}. No tienes que responder.`;
-  return { elegidas, nota, aviso, decisiones };
+  return { elegidas, nota, aviso, decisiones, duda };
 }
 
 // CAMBIO DE REPO DESDE EL PLAN (27-nov-2026, parte 3 de «nunca construir en el repo equivocado»): el plan de una tarjeta de

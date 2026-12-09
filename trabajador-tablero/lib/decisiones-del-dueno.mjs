@@ -15,6 +15,10 @@ export const CATEGORIAS_DE_DECISION = {
 export const TOPE_DE_RONDAS = 3;
 /** Letras máximas de una pregunta (8-dic-2026: eran 200 y el dueño recibía la pregunta cortada; el CRM guarda hasta 2000). */
 export const TOPE_DE_LETRAS_DE_LA_PREGUNTA = 2000;
+/** Letras máximas de «qué hago mientras tanto» (el CRM guarda hasta 500 en `sigueCon`). */
+const TOPE_DE_LETRAS_DE_LA_OPCION = 500;
+/** Lo que se sigue cuando la duda no trae opción propia (línea vieja de 3 campos, o plan sin «Recomendada»). */
+export const OPCION_POR_DEFECTO = "lo que dice el plan";
 /** Letras máximas de «dónde está escrito» en un YA_DECIDIDO. */
 const TOPE_DE_LETRAS_DE_DONDE = 200;
 
@@ -70,15 +74,20 @@ export function promptDeRevisionPrevia({ tarjeta, manuales, reintento } = {}) {
     escritos || "(nada)",
     "",
     "Contesta SOLO con líneas de estos tipos, sin más texto:",
-    "FALTA: <categoria> | <importancia 1-3> | <pregunta en una línea, en palabras sencillas>",
+    "FALTA: <categoria> | <importancia 1-3> | <pregunta en una línea, en palabras sencillas> | <qué hago mientras tanto: la opción que recomiendas, en una línea>",
     "YA_DECIDIDO: <categoria> | <dónde está escrito>",
     "NADA_FALTA",
+    "La tarjeta NO se frena por la duda: el dueño recibe tu pregunta por WhatsApp y el plan sigue con tu opción del 4.º campo. Recomienda la opción más prudente.",
     "Importancia 3 = lo más importante. Si la decisión ya está en los manuales, usa YA_DECIDIDO. Si no falta nada, solo NADA_FALTA.",
     ...bloqueDelReintento(reintento),
   ].join("\n");
 }
 
-/** Lo que contestó Sonnet -> { faltan: [{ categoria, importancia, pregunta }], yaDecididas: [{ categoria, donde }] }. */
+/**
+ * Lo que contestó Sonnet -> { faltan: [{ categoria, importancia, pregunta, sigueCon }], yaDecididas: [{ categoria, donde }] }.
+ * Línea nueva (9-dic-2026): `FALTA: cat | importancia | pregunta | qué hago mientras tanto`. La línea vieja, sin el 4.º campo, también se
+ * lee y entonces `sigueCon` es OPCION_POR_DEFECTO («lo que dice el plan»).
+ */
 export function leerRevisionPrevia(texto) {
   const faltan = [];
   const yaDecididas = [];
@@ -89,9 +98,13 @@ export function leerRevisionPrevia(texto) {
       const [categoriaCruda, importanciaCruda, ...resto] = falta[1].split("|");
       const categoria = categoriaDe(categoriaCruda);
       const importancia = Number(String(importanciaCruda ?? "").trim());
-      const pregunta = resto.join("|").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA).trim();
+      // Con 2 campos o más después de la importancia, el último es «qué hago mientras tanto»; con uno solo es la línea vieja.
+      const cruda = resto.length >= 2 ? resto.slice(0, -1) : resto;
+      const opcion = resto.length >= 2 ? resto.at(-1) : "";
+      const pregunta = cruda.join("|").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA).trim();
       if (!categoria || ![1, 2, 3].includes(importancia) || !pregunta) continue;
-      faltan.push({ categoria, importancia, pregunta });
+      const sigueCon = String(opcion).replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_OPCION).trim() || OPCION_POR_DEFECTO;
+      faltan.push({ categoria, importancia, pregunta, sigueCon });
     } else if (decidido) {
       const [categoriaCruda, ...resto] = decidido[1].split("|");
       const categoria = categoriaDe(categoriaCruda);
@@ -109,11 +122,13 @@ function respuestasDe(valor) {
 }
 
 /**
- * ¿Se pregunta o se planea? -> { accion: 'planear' | 'preguntar', pregunta?, categoria?, ronda?, asumido: [] }.
- * `revision`: lo que devuelve leerRevisionPrevia (o el texto crudo de Sonnet). `rondasHechas`: preguntas ya hechas a esta tarjeta.
+ * ¿Se avisa la duda o se planea sin más? -> { accion: 'planear' | 'avisar_y_seguir', pregunta?, categoria?, sigueCon?, ronda?, asumido: [] }.
+ * 9-dic-2026: la duda ya NO frena la tarjeta (reemplaza la regla del 8-dic: tampoco frenan plata ni política). 'avisar_y_seguir' trae la
+ * pregunta más importante y su opción (`sigueCon`): el Coordinador se la manda al dueño y sigue planeando con esa opción.
+ * `revision`: lo que devuelve leerRevisionPrevia (o el texto crudo de Sonnet). `rondasHechas`: avisos que ya frenaron esta tarjeta.
  * Empate de importancia: gana el orden de CATEGORIAS_DE_DECISION y después la que vino primero.
- * Solo se pregunta lo que pide seLePreguntaAlDueno (plata, política y la clienta con precios, envíos, garantía o promesas); si nada
- * de lo que falta lo pide, se planea y todo va en `asumido` con `sinPreguntar: true`.
+ * Solo se avisa lo que pide seLePreguntaAlDueno (plata, política y la clienta con precios, envíos, garantía o promesas); lo demás se
+ * asume en silencio (`sinPreguntar: true`). Las demás dudas pendientes viajan en `asumido` para quedar escritas en «Lo que asumí».
  */
 export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDelDueno } = {}) {
   const leida = typeof revision === "string" ? leerRevisionPrevia(revision) : revision;
@@ -134,16 +149,26 @@ export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDel
   );
 
   const rondas = Number.isFinite(Number(rondasHechas)) ? Number(rondasHechas) : 0;
+  // Solo la duda que de verdad se avisa lleva `sigueCon` (en etapas.mjs); las demás son supuestos sin aviso.
   const comoSupuesto = ({ categoria, importancia, pregunta }) => ({ categoria, importancia, pregunta });
   if (rondas >= TOPE_DE_RONDAS) {
     return { accion: "planear", asumido: ordenadas.map(comoSupuesto) };
   }
-  // Menos preguntas (8-dic-2026): caso raro y clienta (salvo precios, envíos, garantía o promesas) no frenan: se asumen.
-  const aPreguntar = ordenadas.filter((falta) => seLePreguntaAlDueno(falta));
-  if (aPreguntar.length === 0) {
+  const aAvisar = ordenadas.filter((falta) => seLePreguntaAlDueno(falta));
+  if (aAvisar.length === 0) {
     return { accion: "planear", asumido: ordenadas.map((falta) => ({ ...comoSupuesto(falta), sinPreguntar: true })) };
   }
-  return { accion: "preguntar", pregunta: aPreguntar[0].pregunta, categoria: aPreguntar[0].categoria, ronda: rondas + 1, asumido: [] };
+  const primera = aAvisar[0];
+  // Las demás dudas no se avisan en esta pasada: quedan como supuesto y el plan las escribe en «Lo que asumí».
+  const resto = ordenadas.filter((falta) => falta !== primera).map((falta) => ({ ...comoSupuesto(falta), ...(seLePreguntaAlDueno(falta) ? {} : { sinPreguntar: true }) }));
+  return {
+    accion: "avisar_y_seguir",
+    pregunta: primera.pregunta,
+    categoria: primera.categoria,
+    sigueCon: primera.sigueCon || OPCION_POR_DEFECTO,
+    ronda: rondas + 1,
+    asumido: resto,
+  };
 }
 
 // ---- Parte 3 (30-nov-2026): en el reintento se detecta la decisión faltante que causó la falla --------------------------------------------

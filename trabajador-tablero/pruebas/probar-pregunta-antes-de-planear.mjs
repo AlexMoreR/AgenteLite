@@ -1,5 +1,5 @@
 // Pruebas de «preguntar antes de planear» (29-nov-2026, parte 4): planear() lee los manuales, corre UNA revisión corta con Sonnet y,
-// si al dueño le falta una decisión, llama crm.preguntar y NO abre la sesión del plan. Repo git temporal, CRM falso y claude falso.
+// si al dueño le falta una decisión, llama crm.preguntar con `sigueCon` (9-dic-2026: la duda no frena la tarjeta) y SIGUE planeando. Repo git temporal, CRM falso y claude falso.
 //   node trabajador-tablero/pruebas/probar-pregunta-antes-de-planear.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -87,14 +87,23 @@ async function prueba(nombre, fn) {
 }
 
 try {
-  await prueba("con una decisión de plata que falta: no se planea y se llama a preguntar", async () => {
+  await prueba("con `FALTA: plata | 3 | ¿…? | X`: llama a preguntar con sigueCon «X», manda el plan y pone «X» bajo «Lo que asumí»", async () => {
     const { preguntas, crm } = crmFalso();
     const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]"), crm);
-    assert.equal(r.salida.esperandoRespuesta, true);
-    assert.equal(r.salida.ronda, 1);
-    assert.equal(r.salida.plan, undefined);
-    assert.equal(r.plan.length, 0, "no se abrió la sesión del plan");
-    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+    assert.notEqual(r.salida.esperandoRespuesta, true, "ya no devuelve «Esperando respuesta»");
+    assert.match(r.salida.plan, /PLAN para "Subir el abono/, "manda el plan");
+    assert.equal(r.plan.length, 1, "se abrió la sesión del plan");
+    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata", sigueCon: "30 % del valor" }]]);
+    const prompt = r.plan[0].prompt;
+    assert.ok(prompt.includes("Lo que asumí"));
+    assert.ok(prompt.includes("¿Cuánto es el abono mínimo? — sigue con: 30 % del valor"), "la opción entra al prompt del plan");
+  });
+
+  await prueba("con la línea vieja (sin 4.º campo): sigueCon es «lo que dice el plan» y no se frena", async () => {
+    const { preguntas, crm } = crmFalso();
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata-vieja]"), crm);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.deepEqual(preguntas.map(([, datos]) => datos.sigueCon), ["lo que dice el plan"]);
   });
 
   await prueba("la revisión usa Sonnet, en modo plan y sin herramientas de edición", async () => {
@@ -145,13 +154,15 @@ try {
     assert.equal(r.plan.length, 1);
     assert.ok(r.plan[0].prompt.includes("Lo que asumí"));
     assert.ok(r.plan[0].prompt.includes("¿Cuánto es el abono mínimo?"));
+    assert.ok(!r.plan[0].prompt.includes("Ya se le avisaron por WhatsApp"), "con 3 rondas no se avisa");
   });
 
-  await prueba("ronda 2: se pregunta con ronda 2 cuando ya hubo una", async () => {
-    const { crm } = crmFalso();
+  await prueba("con una ronda vieja ya contestada: igual se avisa la duda nueva y se sigue", async () => {
+    const { preguntas, crm } = crmFalso();
     const viejas = [{ pregunta: "otra pregunta", categoria: "politica", ronda: 1, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }];
     const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]", { resultado: { preguntasPrevias: viejas } }), crm);
-    assert.equal(r.salida.ronda, 2);
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(preguntas.length, 1);
   });
 
   await prueba("si la revisión falla o no se entiende: se planea como hoy y queda una línea en el registro", async () => {
@@ -164,7 +175,7 @@ try {
     }
   });
 
-  await prueba("si el CRM contesta 409 o 404 al preguntar, se planea como hoy", async () => {
+  await prueba("si el CRM contesta 409 o 404 al avisar la duda, se planea como hoy", async () => {
     for (const status of [409, 404]) {
       const { crm } = crmFalso(() => {
         throw Object.assign(new Error(`El CRM contestó ${status}.`), { status });
@@ -190,13 +201,16 @@ try {
       ...Object.fromEntries(Object.entries(extra).filter(([clave]) => clave !== "resultado")),
     });
 
-  await prueba("falla previa + FALTABA: llama a crm.decisionFaltante y a crm.preguntar, anota la bitácora y no abre el plan", async () => {
+  await prueba("falla previa + FALTABA: llama a crm.decisionFaltante y a crm.preguntar (sigueCon), anota la bitácora y sigue planeando", async () => {
     const { preguntas, decisiones, crm } = crmFalso();
     const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]"), crm);
-    assert.equal(r.salida.esperandoRespuesta, true);
-    assert.equal(r.plan.length, 0, "no se abrió la sesión del plan");
+    assert.notEqual(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 1, "se planea con la opción más prudente");
     assert.deepEqual(decisiones, [["cmyjn7ul5gr111111111111", { categoria: "plata", falto: "¿Cuánto es el abono mínimo?", asumio: "asumió un abono de 30 %" }]]);
-    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+    assert.equal(preguntas.length, 1);
+    assert.deepEqual([preguntas[0][1].pregunta, preguntas[0][1].categoria], ["¿Cuánto es el abono mínimo?", "plata"]);
+    assert.match(preguntas[0][1].sigueCon, /la opción más prudente.*asumió un abono de 30 %/);
+    assert.ok(r.plan[0].prompt.includes("no lo vuelvas a asumir"));
     // El prompt de la revisión lleva la causa de la falla y los supuestos del plan anterior.
     assert.ok(r.previas[0].prompt.includes("El cliente vio un abono equivocado"));
     assert.ok(r.previas[0].prompt.includes("El abono mínimo es 30 %"));
@@ -211,14 +225,16 @@ try {
     assert.equal(preguntas.length, 0);
   });
 
-  await prueba("Sonnet falla pero hay una decisión pendiente sin respuesta: aun así se pregunta", async () => {
+  await prueba("Sonnet falla pero hay una decisión pendiente sin respuesta: aun así se avisa y se sigue", async () => {
     const { preguntas, decisiones, crm } = crmFalso();
     const intento = { numero: 2, etapa: "construir", categoria: "decision_faltante", causa: "Decisión faltante (plata): faltaba ¿Cuánto es el abono mínimo?; asumió 30 %", accion: "esperar", cuentaComoIntento: false };
     const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [revision-falla]", { ultimosIntentos: [intento] }), crm);
-    assert.equal(r.salida.esperandoRespuesta, true);
-    assert.equal(r.plan.length, 0);
+    assert.notEqual(r.salida.esperandoRespuesta, true);
+    assert.equal(r.plan.length, 1);
     assert.equal(decisiones.length, 0, "ya estaba anotada");
-    assert.deepEqual(preguntas, [["cmyjn7ul5gr111111111111", { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata" }]]);
+    assert.equal(preguntas.length, 1);
+    assert.equal(preguntas[0][1].pregunta, "¿Cuánto es el abono mínimo?");
+    assert.ok(preguntas[0][1].sigueCon);
   });
 
   await prueba("menos preguntas (8-dic-2026): una decisión pendiente de caso raro no se pregunta; se planea y queda en «Lo que asumí»", async () => {
@@ -262,11 +278,11 @@ try {
 
   const intentoPendiente = { numero: 2, etapa: "construir", categoria: "decision_faltante", causa: "Decisión faltante (plata): faltaba ¿Cuánto es el abono mínimo?; asumió 30 %", accion: "esperar", cuentaComoIntento: false };
 
-  await prueba("con Claude en pausa (planea Codex): una decisión pendiente sin respuesta igual se pregunta, sin llamar a Claude", async () => {
+  await prueba("con Claude en pausa (planea Codex): una decisión pendiente sin respuesta igual se avisa, sin llamar a Claude para la revisión", async () => {
     const { preguntas, crm } = crmFalso();
-    const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono", { ultimosIntentos: [intentoPendiente] }), crm, { motorDe: () => "codex" });
-    assert.equal(r.salida.esperandoRespuesta, true);
-    assert.equal(r.previas.length, 0);
+    // Ya no se frena: después de avisar sigue el plan con Codex (que en la prueba no está instalado: falla ahí, no antes).
+    await assert.rejects(correr(REPO_SIN_MANUALES, conFalla("Subir el abono", { ultimosIntentos: [intentoPendiente] }), crm, { motorDe: () => "codex" }), /codex/i);
+    assert.equal(llamadas().filter((c) => c.prompt.startsWith("Eres el revisor previo del Coordinador")).length, 0, "no se llamó a Claude para la revisión");
     assert.equal(preguntas.length, 1);
   });
 
@@ -279,15 +295,15 @@ try {
     assert.ok(r.plan[0].prompt.includes("no lo vuelvas a asumir") && r.plan[0].prompt.includes("30 %"));
   });
 
-  await prueba("si el CRM da 404 al anotar: solo queda en la bitácora local y se pregunta igual", async () => {
+  await prueba("si el CRM da 404 al anotar: solo queda en la bitácora local y se avisa igual", async () => {
     const { preguntas, crm } = crmFalso(undefined, { ok: false, status: 404 });
     const r = await correr(REPO_SIN_MANUALES, conFalla("Subir el abono [faltaba-plata]"), crm);
-    assert.equal(r.salida.esperandoRespuesta, true);
+    assert.notEqual(r.salida.esperandoRespuesta, true);
     assert.equal(preguntas.length, 1);
     assert.ok(r.registro.avisos.some((a) => /404/.test(a)));
   });
 
-  await prueba("en el bucle: devuelve «Esperando respuesta», sin plan, sin /error y sin contar intento", async () => {
+  await prueba("en el bucle: la duda se avisa con sigueCon y la tarjeta NO queda en «Esperando respuesta»: se guarda el plan, sin /error", async () => {
     const llamadasAlCrm = [];
     const crm = new Proxy(
       {},
@@ -305,9 +321,21 @@ try {
     fs.rmSync(LOG, { force: true });
     process.env.CLAUDE_FALSO_LOG = LOG;
     const salida = await procesar({ crm, config: configDe(REPO_SIN_MANUALES), registro: registroFalso() }, tarjetaCon("Subir el abono [falta-plata]"), "planear");
-    assert.deepEqual({ ok: salida.ok, estado: salida.estado, esperando: salida.esperando }, { ok: true, estado: "APROBADO", esperando: "Esperando respuesta" });
-    assert.ok(llamadasAlCrm.includes("preguntar"));
-    assert.ok(!llamadasAlCrm.includes("plan") && !llamadasAlCrm.includes("error") && !llamadasAlCrm.includes("reparar"), llamadasAlCrm.join(","));
+    assert.notEqual(salida.esperando, "Esperando respuesta");
+    assert.equal(llamadasAlCrm.filter((nombre) => nombre === "preguntar").length, 1, "una sola llamada a /preguntar");
+    assert.ok(llamadasAlCrm.includes("plan"), "el plan se manda");
+    assert.ok(!llamadasAlCrm.includes("error") && !llamadasAlCrm.includes("reparar"), llamadasAlCrm.join(","));
+  });
+
+  await prueba("crm.preguntar manda sigueCon (y descarta uno vacío, que el CRM tomaría como pregunta que frena)", async () => {
+    const pedidos = [];
+    const crm = crearCrm(
+      { urlCrm: "https://crm.ejemplo.com", claveTrabajador: "aizen_trab_x" },
+      { fetch: async (url, opciones) => (pedidos.push(JSON.parse(opciones.body)), { ok: true, status: 200, json: async () => ({ ok: true }) }) },
+    );
+    await crm.preguntar("abc", { pregunta: "¿Cuánto?", categoria: "plata", sigueCon: "  30 %\n del valor " });
+    await crm.preguntar("abc", { pregunta: "¿Cuánto?", categoria: "plata", sigueCon: "   " });
+    assert.deepEqual(pedidos, [{ pregunta: "¿Cuánto?", categoria: "plata", sigueCon: "30 % del valor" }, { pregunta: "¿Cuánto?", categoria: "plata" }]);
   });
 
   await prueba("crm.preguntar llama a POST /api/trabajador/tablero/<id>/preguntar con la pregunta y la categoría", async () => {
