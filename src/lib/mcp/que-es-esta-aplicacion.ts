@@ -27,6 +27,7 @@ import { horaDeBogotaTexto } from "@/features/tableros-inteligentes/services/reg
 import { recogidaDelResultado } from "@/features/tableros-inteligentes/services/reglas-trabajador";
 import { dondeTableroVivo } from "@/features/tableros-inteligentes/services/tableros-archivados";
 import { avisosDeAprobacionPrendidos, avisosPrendidos, leerAvisosDeLaFila, leerEstadoDeAvisos, sistemasPrendido, telefonoDeSistemasGuardado, telefonoGuardado } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { resumenDeAvisoAlQuePidio } from "@/features/tableros-inteligentes/services/aviso-al-que-pidio";
 import { resumenDeAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { MOTIVO_TERMINADA, terminadasPrendidas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { tieneAccesoAlDrive } from "@/features/cerebro/services/conexion";
@@ -632,6 +633,15 @@ async function estadoDeAvisosAlEquipo(workspaceId: string) {
     : `APAGADA: interruptor tablero:avisos-equipo:<negocio> apagado (empieza apagado), no sale nada${cola}${fallo}`;
 }
 
+/** Aviso de listo o de problema a quien pidió el arreglo (parte 2): interruptor, avisos pendientes y el último enviado. */
+async function estadoDeAvisoAlQuePidio(workspaceId: string) {
+  const { activo, pendientes, ultimo } = await resumenDeAvisoAlQuePidio(workspaceId);
+  const cola = `; ${pendientes} aviso(s) pendiente(s)${ultimo?.enviadoEn ? `; último enviado: ${ultimo.motivo} del ${ultimo.enviadoEn.toISOString().slice(0, 16).replace("T", " ")} UTC` : "; todavía no ha salido ninguno"}`;
+  return activo
+    ? `PRENDIDA: el reloj revisa cada minuto y, cuando una tarjeta pedida por alguien queda lista en producción (o tiene un problema), se lo avisa por la línea Admin a esa persona (solo a personas activas del Equipo con número; AGENTE y ALEXANDER van al número de Alexander), con recordatorios a las 24 h y 72 h y silencio de 9 p. m. a 7 a. m.${cola}`
+    : `APAGADA: interruptor tablero:aviso-al-que-pidio:<negocio> apagado (empieza apagado), no sale nada${cola}`;
+}
+
 /** Aviso de cada tarea terminada (sin WhatsApp desde el 6-nov-2026): interruptores, último WhatsApp que salió y FALLIDO viejos. */
 /** La alarma de cupos sin usar (31-oct-2026): la manda el Coordinador y el CRM la pasa solo al WhatsApp de Emanuel. */
 async function estadoDeLaAlarmaDeCupos(workspaceId: string) {
@@ -991,6 +1001,7 @@ async function automatizaciones(
     // 8-dic-2026: la pregunta antes de planear por WhatsApp, su recordatorio cada 2 h y las tarjetas con más de 1 h en la fila.
     avisos_de_la_fila_tablero: await estadoDeAvisosDeLaFila(workspaceId).catch(() => "no se pudo leer"),
     avisos_al_equipo_tablero: await estadoDeAvisosAlEquipo(workspaceId).catch(() => "no se pudo leer"),
+    aviso_al_que_pidio: await estadoDeAvisoAlQuePidio(workspaceId).catch(() => "no se pudo leer"),
     avisos_de_terminadas_tablero: await estadoDeAvisosDeTerminadas(workspaceId).catch(() => "no se pudo leer"),
     alarma_cupos_sin_usar_tablero: await estadoDeLaAlarmaDeCupos(workspaceId).catch(() => "no se pudo leer"),
     // 27-nov-2026: la meta de tareas trabajando a la vez y, si está por debajo, desde qué hora (lo guarda la revisión de cada minuto).

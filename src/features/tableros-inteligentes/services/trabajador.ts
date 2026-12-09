@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { archivarAlTerminar } from "./archivadas";
-import { codigoDeTarjeta, esEstado, type EstadoTarjetaTablero } from "./reglas";
+import { codigoDeTarjeta, esEstado, PEDIDA_POR_AGENTE, type EstadoTarjetaTablero } from "./reglas";
 import {
   AL_TOMAR,
   ETAPA_DEL_ESTADO,
@@ -1728,7 +1728,7 @@ async function partirTarjeta(
   return prisma.$transaction(async (tx) => {
     const madre = await tx.tarjetaTablero.findFirst({
       where: { id: actual.id, estado: actual.estado, borradoEn: null },
-      select: { tipoId: true, area: true, padreId: true, creadoPor: true, orden: true, resultado: true },
+      select: { tipoId: true, area: true, padreId: true, creadoPor: true, orden: true, resultado: true, pedidaPor: true, pedidaPorNombre: true },
     });
     if (!madre) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
     // ¿Su tipo deja que una tarjeta del mismo tipo cuelgue de ella? Si no, las hijas cuelgan del padre de la madre.
@@ -1772,6 +1772,9 @@ async function partirTarjeta(
           riesgoMotivo: actual.riesgoMotivo,
           riesgoPor: actual.riesgoPor,
           creadoPor: madre.creadoPor,
+          // La parte hereda a quien pidió la tarjeta que se partió (si no tenía, la pidió el Agente).
+          pedidaPor: madre.pedidaPor ?? PEDIDA_POR_AGENTE,
+          pedidaPorNombre: madre.pedidaPor ? madre.pedidaPorNombre : "Agente",
         },
         select: { id: true, titulo: true },
       });
@@ -1964,7 +1967,7 @@ async function pedirLimpieza(contexto: ContextoTrabajador, actual: FilaParaTraba
       .join("\n")
       .slice(0, 20_000);
     const nueva = await tx.tarjetaTablero.create({
-      data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo, creadoPor: origen.creadoPor },
+      data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo, creadoPor: origen.creadoPor, pedidaPor: PEDIDA_POR_AGENTE, pedidaPorNombre: "Agente" },
       select: { id: true },
     });
     await tx.historialTarjeta.create({
@@ -2056,7 +2059,7 @@ async function pedirMejorarDiseno(contexto: ContextoTrabajador, actual: FilaPara
       .join("\n")
       .slice(0, 20_000);
     const nueva = await tx.tarjetaTablero.create({
-      data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor },
+      data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor, pedidaPor: PEDIDA_POR_AGENTE, pedidaPorNombre: "Agente" },
       select: { id: true },
     });
     await tx.historialTarjeta.create({
@@ -2170,7 +2173,7 @@ async function pedirCausaExterna(contexto: ContextoTrabajador, actual: FilaParaT
           ancestrosDeLaOriginal: [],
         });
         const nueva = await tx.tarjetaTablero.create({
-          data: { tableroId: actual.tableroId, titulo: causa.titulo, detalle: detalleNuevo, area: madre.area, estado: "APROBADO", orden: madre.orden + 1, tipoId: madre.tipoId, padreId, repo, creadoPor: madre.creadoPor },
+          data: { tableroId: actual.tableroId, titulo: causa.titulo, detalle: detalleNuevo, area: madre.area, estado: "APROBADO", orden: madre.orden + 1, tipoId: madre.tipoId, padreId, repo, creadoPor: madre.creadoPor, pedidaPor: PEDIDA_POR_AGENTE, pedidaPorNombre: "Agente" },
           select: { id: true, titulo: true, estado: true },
         });
         await tx.historialTarjeta.create({
@@ -2585,7 +2588,7 @@ async function responderDudaQueSigue(
         .slice(0, 20_000);
       const padreId = padreDeTarjetaDelCoordinador({ caso: "limpieza", tableroId: actual.tableroId, idDeLaOriginal: actual.id, padreDeLaOriginal: origen.padreId, ancestrosDeLaOriginal: [] });
       const nueva = await tx.tarjetaTablero.create({
-        data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor },
+        data: { tableroId: actual.tableroId, titulo, detalle, area: origen.area, estado: "APROBADO", orden: origen.orden + 1, tipoId: origen.tipoId, padreId, repo: actual.repo, creadoPor: origen.creadoPor, pedidaPor: PEDIDA_POR_AGENTE, pedidaPorNombre: "Agente" },
         select: { id: true, titulo: true },
       });
       ajuste = nueva;
