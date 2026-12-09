@@ -31,6 +31,7 @@ const ETIQUETA_DEL_AVISO: Record<string, { texto: string; variante: "secondary" 
 
 const BOTON = "h-11 md:h-8"; // 44 px en el celular
 const CAMPO = "h-11 md:h-8";
+const SELECTOR = "[&_select]:h-11"; // el alto va en el <select> de dentro
 
 function etiquetaDe(recordatorio: RecordatorioDeMiDia) {
   return recordatorio.hecho ? { texto: "Hecho", variante: "outline" as const } : (ETIQUETA_DEL_AVISO[recordatorio.aviso] ?? ETIQUETA_DEL_AVISO.PENDIENTE);
@@ -83,7 +84,7 @@ export function RecordatoriosDeMiDia({ bloque }: { bloque: BloqueDeRecordatorios
         <form onSubmit={crear} className="grid gap-3 md:grid-cols-[12rem_1fr_13rem_auto] md:items-end">
           <div className="space-y-1">
             <Label htmlFor="recordatorio-para">Para quién</Label>
-            <NativeSelect id="recordatorio-para" className="w-full" value={para} onChange={(e) => setPara(e.target.value)}>
+            <NativeSelect id="recordatorio-para" className={`w-full ${SELECTOR}`} value={para} onChange={(e) => setPara(e.target.value)}>
               {bloque.personas.map((p) => (
                 <option key={p.userId} value={p.userId}>
                   {p.userId === bloque.miUserId ? `${p.nombre} (yo)` : p.nombre}
@@ -116,7 +117,7 @@ export function RecordatoriosDeMiDia({ bloque }: { bloque: BloqueDeRecordatorios
         {bloque.esDueno ? (
           <div className="space-y-1">
             <Label htmlFor="recordatorio-filtro">Ver los de</Label>
-            <NativeSelect id="recordatorio-filtro" className="w-full md:w-64" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+            <NativeSelect id="recordatorio-filtro" className={`w-full md:w-64 ${SELECTOR}`} value={filtro} onChange={(e) => setFiltro(e.target.value)}>
               <option value="">Todas las personas</option>
               {bloque.personas.map((p) => (
                 <option key={p.userId} value={p.userId}>
