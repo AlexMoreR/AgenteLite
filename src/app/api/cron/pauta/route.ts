@@ -6,7 +6,7 @@ import { correrPautaDeTodos } from "@/features/pauta/servicios/correr-pauta";
 export const dynamic = "force-dynamic";
 
 /*
-  Origen de pauta (una vez al día): crea el origen de cada chat de anuncio, resuelve su campaña con
+  Origen de pauta y aviso de compras a Meta (cada hora, desde follows; esta ruta es para llamarla a mano): crea el origen de cada chat de anuncio, resuelve su campaña con
   Meta (solo lectura) y cruza las ventas pagadas de los últimos 60 días con esos clientes.
   Se llama con cualquiera de los secretos de siempre del reloj (mismo criterio que cron/daily-report).
 */

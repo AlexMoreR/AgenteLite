@@ -1,34 +1,40 @@
 import { prisma } from "@/lib/prisma";
 import { leerConexionConGestion } from "@/lib/sincronizacion-gestion";
-import {
-  clienteDeGestion,
-  filasDe,
-  montoDeVentaPorCotizacion,
-  type ClienteDeGestion,
-} from "@/features/mejoras-vs-ventas/servicios/leer-gestion";
+import { clienteDeGestion, filasDe, type ClienteDeGestion } from "@/features/mejoras-vs-ventas/servicios/leer-gestion";
+
+import { variantesDeTelefono } from "../dominio/reporte";
 
 import {
   DIAS_MAXIMOS,
   armarCuerpo,
   armarEventoPurchase,
+  comprasDeGestion,
   cuentaComoEnviado,
   decidirEnvio,
   faltanLlaves,
+  hashTelefono,
   leerModo,
   montoValido,
+  type CompraParaMeta,
   type EventoPurchase,
   type ModoConversiones,
 } from "../dominio/evento-de-conversion";
 
 /**
- * AVISO A META (API de Conversiones): por cada venta de pauta pagada en los últimos 7 días que vino de un chat
- * de anuncio (con ctwa_clid), le manda a Meta un evento "Purchase" con su monto.
+ * AVISO A META (API de Conversiones): por cada venta que arrancó de verdad le manda a Meta un evento "Purchase" con el
+ * VALOR TOTAL de la venta (COP), la fecha y el teléfono del cliente cifrado (SHA-256). Regla del dueño (8-dic-2026):
+ * se avisa apenas entra el PRIMER ABONO (aunque falte saldo); en contraentrega, al DESPACHAR. No se espera a que esté
+ * pagada o entregada. Si el chat llegó de un anuncio, el evento lleva su ctwa_clid y los datos de la campaña.
  *
+ * - Las señales (primer abono, despacho) viven en Gestión: se leen por consulta (`listar_abonos` y `listar_ventas`, solo
+ *   leer) cada vez que corre la pauta (cada hora). Si Gestión no responde, el respaldo son los GANADO del CRM, y solo
+ *   se mandan si se conoce el total (VentaDePauta.monto); si no, quedan SIN_MONTO.
  * - La ÚNICA llamada a Meta es un POST a .../<META_CAPI_DATASET_ID>/events. No se lee ni se cambia nada más de Meta.
  * - Arranca APAGADO: se prende con el AppSetting `meta-conversiones:modo:<workspaceId>` = PRUEBA o ACTIVO.
  *   En PRUEBA hace falta `meta-conversiones:codigo-prueba:<workspaceId>` (los eventos salen en "Probar eventos").
  * - La llave va solo en el encabezado Authorization: nunca en la URL, en el log ni en lo que se guarda.
- * - El monto sale de la venta; si no está, del total de `listar_ventas` de Gestión (solo leer). Sin monto no se manda.
+ * - EventoDeConversion.ventaDePautaId guarda aquí el CÓDIGO DE LA VENTA en Gestión (el nombre de la columna es de la
+ *   primera versión; no tiene llave foránea), para no avisar dos veces la misma venta.
  */
 
 const VERSION_GRAPH = "v21.0";
@@ -46,14 +52,16 @@ export type ResultadoConversiones = {
   mandados: number;
   errores: number;
   sinMonto: number;
-  /** Ventas de pauta del chat sin ctwa_clid: Meta no las puede unir al anuncio. */
-  sinClid: number;
+  /** Ventas sin teléfono ni ctwa_clid: Meta no las puede unir a nadie. */
+  sinContacto: number;
+  /** De dónde salieron las ventas: Gestión o el respaldo (GANADO del CRM). */
+  fuente?: "gestion" | "crm";
   motivo?: MotivoConversiones;
   /** Solo los NOMBRES de las llaves que faltan, nunca sus valores. */
   faltan?: string[];
 };
 
-type BaseDeDatos = Pick<typeof prisma, "appSetting" | "ventaDePauta" | "origenDePauta" | "eventoDeConversion">;
+type BaseDeDatos = Pick<typeof prisma, "appSetting" | "ventaDePauta" | "origenDePauta" | "eventoDeConversion" | "contact">;
 
 export type DependenciasConversiones = {
   fetch?: typeof fetch;
@@ -68,7 +76,7 @@ const vacio = (modo: ModoConversiones, motivo: MotivoConversiones, extra: Partia
   mandados: 0,
   errores: 0,
   sinMonto: 0,
-  sinClid: 0,
+  sinContacto: 0,
   motivo,
   ...extra,
 });
@@ -87,6 +95,34 @@ function mensajeCorto(texto: string, llave: string): string {
     // No era JSON: queda el texto tal cual, recortado.
   }
   return mensaje.split(llave).join("***").slice(0, LARGO_RESPUESTA);
+}
+
+/**
+ * RESPALDO cuando Gestión no responde: los GANADO del CRM de la semana. El CRM no guarda el total, así que se toma de
+ * la VentaDePauta con esa cotización; sin ese dato la compra queda SIN_MONTO y no se manda.
+ */
+async function comprasDelRespaldo(db: BaseDeDatos, workspaceId: string, desde: Date, ahora: Date): Promise<CompraParaMeta[]> {
+  const ganados = await db.contact.findMany({
+    where: { workspaceId, crmStage: "GANADO", wonAt: { gte: desde, lte: ahora } },
+    select: { id: true, phoneNumber: true, wonAt: true, wonQuoteRef: true },
+  });
+  const cotizaciones = ganados.map((g) => g.wonQuoteRef).filter((c): c is string => Boolean(c));
+  const ventas = cotizaciones.length
+    ? await db.ventaDePauta.findMany({ where: { workspaceId, cotizacion: { in: cotizaciones } }, select: { cotizacion: true, monto: true } })
+    : [];
+  const montoDe = new Map(ventas.map((v) => [v.cotizacion, v.monto]));
+  return ganados.flatMap((g) =>
+    g.wonAt
+      ? [{
+          codigo: `CRM:${g.wonQuoteRef ?? g.id}`,
+          total: g.wonQuoteRef ? (montoDe.get(g.wonQuoteRef) ?? null) : null,
+          telefono: g.phoneNumber,
+          cuando: g.wonAt,
+          motivo: "GANADO_CRM" as const,
+          cotizacion: g.wonQuoteRef,
+        }]
+      : [],
+  );
 }
 
 export async function mandarConversionesDePauta(
@@ -115,44 +151,60 @@ export async function mandarConversionesDePauta(
   }
 
   const desde = new Date(ahora.getTime() - DIAS_MAXIMOS * 86_400_000);
-  const ventas = await db.ventaDePauta.findMany({
-    where: { workspaceId, categoria: "PAUTA", pagadaEn: { gte: desde, lte: ahora } },
-    select: { id: true, cotizacion: true, monto: true, pagadaEn: true, categoria: true, origenDePautaId: true },
-  });
-  const idsDeOrigen = [...new Set(ventas.map((v) => v.origenDePautaId).filter((id): id is string => Boolean(id)))];
-  const origenes = idsDeOrigen.length
-    ? await db.origenDePauta.findMany({ where: { workspaceId, id: { in: idsDeOrigen } }, select: { id: true, ctwaClid: true } })
+  const dia = (fecha: Date) => new Date(fecha.getTime() - 5 * 3_600_000).toISOString().slice(0, 10);
+
+  // 1) Las compras: de Gestión (primer abono / despacho) o, si no responde, del respaldo.
+  let fuente: "gestion" | "crm" = "gestion";
+  let compras: CompraParaMeta[] | null = null;
+  try {
+    let cliente = deps.gestion;
+    if (cliente === undefined) {
+      const conexion = await leerConexionConGestion(workspaceId);
+      cliente = conexion ? clienteDeGestion(conexion) : null;
+    }
+    if (cliente) {
+      // Los abonos de la semana; las ventas de 60 días atrás (el primer abono puede ser de una venta más vieja).
+      const abonos = filasDe(await cliente.llamar("listar_abonos", { desde: dia(desde), hasta: dia(ahora) }), "abonos");
+      const ventas = filasDe(
+        await cliente.llamar("listar_ventas", { desde: dia(new Date(ahora.getTime() - 60 * 86_400_000)), hasta: dia(ahora), estado: "todas" }),
+        "ventas",
+      );
+      compras = comprasDeGestion(abonos, ventas, ahora);
+    }
+  } catch (error) {
+    console.error("[conversiones-meta] no se pudo leer Gestión", { workspaceId, error: error instanceof Error ? error.message : String(error) });
+  }
+  if (!compras) {
+    fuente = "crm";
+    compras = await comprasDelRespaldo(db, workspaceId, desde, ahora);
+  }
+
+  // 2) El cliente y su anuncio, por teléfono (con y sin 57).
+  const variantes = [...new Set(compras.flatMap((c) => variantesDeTelefono(c.telefono)))];
+  const contactos = variantes.length
+    ? await db.contact.findMany({ where: { workspaceId, phoneNumber: { in: variantes } }, select: { id: true, phoneNumber: true } })
     : [];
-  const clidDe = new Map(origenes.map((o) => [o.id, o.ctwaClid]));
-  const previos = ventas.length
+  const origenes = contactos.length
+    ? await db.origenDePauta.findMany({
+        where: { workspaceId, contactId: { in: contactos.map((c) => c.id) } },
+        select: { contactId: true, ctwaClid: true, anuncioId: true, anuncioNombre: true, conjuntoId: true, campanaId: true, campanaNombre: true },
+      })
+    : [];
+  const origenDeContacto = new Map(origenes.map((o) => [o.contactId, o]));
+  const origenDeTelefono = (telefono: string | null) => {
+    const ids = variantesDeTelefono(telefono).flatMap((t) => contactos.filter((c) => c.phoneNumber === t).map((c) => c.id));
+    // Si el cliente quedó en dos fichas (57… y sin 57), manda la que tiene anuncio.
+    const id = ids.find((i) => origenDeContacto.has(i));
+    return id ? (origenDeContacto.get(id) ?? null) : null;
+  };
+
+  const previos = compras.length
     ? await db.eventoDeConversion.findMany({
-        where: { workspaceId, evento: EVENTO, modo, ventaDePautaId: { in: ventas.map((v) => v.id) } },
+        where: { workspaceId, evento: EVENTO, modo, ventaDePautaId: { in: compras.map((c) => c.codigo) } },
         select: { ventaDePautaId: true, estado: true, intentos: true },
       })
     : [];
   const previoDe = new Map(previos.map((p) => [p.ventaDePautaId, p]));
-
-  // Las ventas de Gestión se leen una sola vez y solo si alguna venta no trae monto.
-  let filasDeGestion: Promise<Record<string, unknown>[] | null> | null = null;
-  const leerFilasDeGestion = () =>
-    (filasDeGestion ??= (async () => {
-      try {
-        let cliente = deps.gestion;
-        if (cliente === undefined) {
-          const conexion = await leerConexionConGestion(workspaceId);
-          cliente = conexion ? clienteDeGestion(conexion) : null;
-        }
-        if (!cliente) return null;
-        const dia = (fecha: Date) => new Date(fecha.getTime() - 5 * 3_600_000).toISOString().slice(0, 10);
-        return filasDe(await cliente.llamar("listar_ventas", { desde: dia(desde), hasta: dia(ahora), estado: "todas" }), "ventas");
-      } catch (error) {
-        console.error("[conversiones-meta] no se pudo leer el monto en Gestión", {
-          workspaceId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-      }
-    })());
 
   const clave = (ventaDePautaId: string) => ({
     workspaceId_ventaDePautaId_evento_modo: { workspaceId, ventaDePautaId, evento: EVENTO, modo },
@@ -160,40 +212,43 @@ export async function mandarConversionesDePauta(
 
   const aMandar: Array<{ ventaDePautaId: string; valor: number; intentos: number; evento: EventoPurchase }> = [];
   let sinMonto = 0;
-  let sinClid = 0;
-  for (const venta of ventas) {
-    const previo = previoDe.get(venta.id) ?? null;
+  let sinContacto = 0;
+  for (const compra of compras) {
+    const previo = previoDe.get(compra.codigo) ?? null;
     // Lo ya enviado no se toca (ni siquiera para marcarlo SIN_MONTO).
     if (cuentaComoEnviado(previo)) continue;
-    const ctwaClid = venta.origenDePautaId ? (clidDe.get(venta.origenDePautaId) ?? null) : null;
-    let monto: number | null = montoValido(venta.monto) ? venta.monto : null;
-    if (monto === null && venta.cotizacion && ctwaClid?.trim()) {
-      const filas = await leerFilasDeGestion();
-      monto = filas ? montoDeVentaPorCotizacion(filas, venta.cotizacion) : null;
-    }
-    const decision = decidirEnvio({ venta, ctwaClid, monto, modo, yaEnviado: previo, ahora });
-    if (decision.mandar && monto !== null && ctwaClid) {
+    const anuncio = origenDeTelefono(compra.telefono);
+    const decision = decidirEnvio({
+      cuando: compra.cuando,
+      tieneTelefono: Boolean(hashTelefono(compra.telefono)),
+      ctwaClid: anuncio?.ctwaClid,
+      monto: compra.total,
+      modo,
+      yaEnviado: previo,
+      ahora,
+    });
+    if (decision.mandar && compra.total !== null) {
       aMandar.push({
-        ventaDePautaId: venta.id,
-        valor: monto,
+        ventaDePautaId: compra.codigo,
+        valor: compra.total,
         intentos: previo?.intentos ?? 0,
-        evento: armarEventoPurchase({ ventaDePautaId: venta.id, pagadaEn: venta.pagadaEn, valor: monto, ctwaClid, wabaId }),
+        evento: armarEventoPurchase({ idDeVenta: compra.codigo, cuando: compra.cuando, valor: compra.total, telefono: compra.telefono, anuncio, wabaId }),
       });
       continue;
     }
     if (decision.mandar) continue;
-    if (decision.motivo === "SIN_CLID") sinClid += 1;
+    if (decision.motivo === "SIN_CONTACTO") sinContacto += 1;
     if (decision.motivo === "SIN_MONTO") {
       sinMonto += 1;
       await db.eventoDeConversion.upsert({
-        where: clave(venta.id),
-        create: { workspaceId, ventaDePautaId: venta.id, evento: EVENTO, modo, estado: "SIN_MONTO" },
+        where: clave(compra.codigo),
+        create: { workspaceId, ventaDePautaId: compra.codigo, evento: EVENTO, modo, estado: "SIN_MONTO" },
         update: { estado: "SIN_MONTO" },
       });
     }
   }
 
-  if (!aMandar.length) return { modo, mandados: 0, errores: 0, sinMonto, sinClid, motivo: "NADA_QUE_MANDAR" };
+  if (!aMandar.length) return { modo, mandados: 0, errores: 0, sinMonto, sinContacto, fuente, motivo: "NADA_QUE_MANDAR" };
 
   const cuerpo = armarCuerpo(
     aMandar.map((m) => m.evento),
@@ -230,5 +285,5 @@ export async function mandarConversionesDePauta(
     });
   }
 
-  return { modo, mandados: ok ? aMandar.length : 0, errores: ok ? 0 : aMandar.length, sinMonto, sinClid };
+  return { modo, mandados: ok ? aMandar.length : 0, errores: ok ? 0 : aMandar.length, sinMonto, sinContacto, fuente };
 }
