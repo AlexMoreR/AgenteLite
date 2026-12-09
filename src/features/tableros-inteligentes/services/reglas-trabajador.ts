@@ -2628,6 +2628,8 @@ export type DudaQueSigue = {
   respondida: boolean;
   respondidaEn?: string;
   respuesta?: string;
+  /** Cuándo se le avisó al dueño por WhatsApp (una sola vez, sin recordatorio): avisarDudasQueSiguen. */
+  avisadaEn?: string;
 };
 
 /** Las dudas que siguen guardadas en el resultado (las que no tienen forma válida se ignoran). */
@@ -2798,4 +2800,16 @@ export function reparacionesTrasResponder(actuales: number): number {
 /** Las reparaciones tras responder: una pregunta previa NO suma reparación (no fue una falla); lo demás, igual que reparacionesTrasResponder. */
 export function reparacionesAlResponder(tarjeta: TarjetaConPregunta, actuales: number): number {
   return esperaPreguntaPrevia(tarjeta) ? actuales : reparacionesTrasResponder(actuales);
+}
+
+/** La primera duda que sigue sin responder y sin avisar al dueño (la que toca mandar por WhatsApp), o null. */
+export function dudaQueSigueSinAvisar(resultado: unknown): DudaQueSigue | null {
+  return dudasQueSiguen(resultado).find((d) => d.respondida !== true && !d.avisadaEn) ?? null;
+}
+
+/** El resultado con esa duda marcada como ya avisada (se reconoce por su pregunta y su `cuando`); lo demás queda igual. */
+export function resultadoConDudaAvisada(resultado: unknown, duda: Pick<DudaQueSigue, "pregunta" | "cuando">, ahora: Date) {
+  const previo = objetoDe(resultado);
+  const nuevas = dudasQueSiguen(resultado).map((d) => (d.pregunta === duda.pregunta && d.cuando === duda.cuando && !d.avisadaEn ? { ...d, avisadaEn: ahora.toISOString() } : d));
+  return { ...previo, dudasQueSiguen: nuevas };
 }

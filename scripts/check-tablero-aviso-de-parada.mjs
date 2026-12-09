@@ -91,6 +91,8 @@ const reiniciar = () => {
     latido: new Date("2026-11-27T15:00:00Z").toISOString(),
     esperando: [],
     previas: [],
+    dudas: [],
+    dueno: "Alexander Moreno",
     vista: null,
     alertas: [],
     enviados: [],
@@ -114,7 +116,17 @@ const falso = {
       ) ?? null,
   },
   workspaceMember: { findMany: async () => [] },
-  tarjetaTablero: { findMany: async ({ where } = {}) => (where?.estado === "APROBADO" ? estado.previas : []), count: async () => 0, findFirst: async () => null },
+  workspace: { findUnique: async () => ({ owner: { name: estado.dueno } }) },
+  tarjetaTablero: {
+    findMany: async ({ where } = {}) => (where?.estado === "APROBADO" ? estado.previas : where?.estado?.in?.includes("APROBADO") ? estado.dudas : []),
+    count: async () => 0,
+    findFirst: async ({ where } = {}) => estado.dudas.find((t) => t.id === where?.id) ?? null,
+    updateMany: async ({ where, data }) => {
+      const t = estado.dudas.find((x) => x.id === where.id);
+      if (t) t.resultado = data.resultado;
+      return { count: t ? 1 : 0 };
+    },
+  },
   historialTarjeta: { groupBy: async () => [] },
   alertaInterna: {
     findFirst: async ({ where }) => estado.alertas.find((a) => a.clave === where.clave && ["NUEVA", "VISTA"].includes(a.estado)) ?? null,
@@ -434,6 +446,69 @@ await pruebaAsync("fila quieta: el motivo de la libre (apagado, sesión vencida,
   estado.vista = vistaCon({ siguientes: [itemDeFila("libre", "Libre", "APROBADO", 3)] });
   await vuelta(NOCHE);
   assert.equal(estado.enviados.filter((m) => m.text.includes("⏳")).length, 0);
+});
+
+/* ------------------------------------------------------------------ dudas que siguen (9-dic-2026, parte 2 de 4) */
+
+const conDuda = (extra = {}, id = "duda1", numero = 77) => ({
+  id, numero, titulo: "Abonos", detalle: "", estado: "PLANEANDO", plan: null, zonaProtegida: [],
+  resultado: { dudasQueSiguen: [{ pregunta: "¿Cuánto es el abono mínimo?", sigueCon: "el mismo abono para todos", cuando: "2026-11-27T14:00:00Z", respondida: false, ...extra }] },
+});
+
+await pruebaAsync("duda que sigue: UN WhatsApp de persona con las 5 líneas en orden, el link al final, sin categorías ni «no se planea»", async () => {
+  guardarNumero();
+  estado.dudas = [conDuda()];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 1, "un solo mensaje");
+  const { text, phoneNumber, instanceName } = estado.enviados[0];
+  assert.equal(phoneNumber, NUMERO_DUENO);
+  assert.equal(instanceName, "admin-inst");
+  const lineas = text.split("\n");
+  assert.equal(lineas[0], "👩‍💻 *COORDINADOR*");
+  assert.equal(lineas[1], "Hola Alexander, te tengo una duda con la T-77 (Abonos), ¿me ayudas a responder?");
+  assert.equal(lineas[2], "¿Cuánto es el abono mínimo?");
+  assert.equal(lineas[3], "Mientras tanto sigo con: el mismo abono para todos.");
+  assert.equal(lineas[4], "Si quieres otra cosa, respóndeme aquí o dile a Claude «responde la T-77: …».");
+  assert.equal(lineas[5], "https://app.aizenbot.com/cliente/tablero-ia?tarjeta=duda1", "el link va solo al final");
+  assert.equal(lineas.length, 6);
+  assert.ok(!text.includes("Pregunta ("));
+  assert.ok(!text.includes("no se planea hasta que respondas"));
+  assert.ok(estado.dudas[0].resultado.dudasQueSiguen[0].avisadaEn, "queda marcada en el resultado");
+});
+
+await pruebaAsync("duda que sigue: no se repite (ni a la siguiente vuelta, ni a las 2 h ni a las 4 h) y no sale como pregunta previa ni como parada", async () => {
+  guardarNumero();
+  estado.dudas = [conDuda()];
+  await vuelta(DIA);
+  await vuelta(new Date(DIA.getTime() + MIN));
+  await vuelta(new Date(DIA.getTime() + 2 * HORA));
+  await vuelta(new Date(DIA.getTime() + 4 * HORA));
+  assert.equal(estado.enviados.length, 1);
+  assert.equal(deLaFila().tarjetas?.duda1, undefined, "no entra al recordatorio de la fila");
+});
+
+await pruebaAsync("duda que sigue: sin sigueCon dice «lo que dice el plan»; una duda por tarjeta; respondida o ya avisada no salen; sin número reintenta", async () => {
+  estado.dudas = [conDuda({ sigueCon: "" }), conDuda({ respondida: true }, "duda2", 78), conDuda({ avisadaEn: "2026-11-27T14:30:00Z" }, "duda3", 79)];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 0, "sin número no sale");
+  assert.equal(estado.dudas[0].resultado.dudasQueSiguen[0].avisadaEn, undefined, "y no se marca");
+  guardarNumero();
+  await vuelta(new Date(DIA.getTime() + MIN));
+  assert.equal(estado.enviados.length, 1, "solo la que no está respondida ni avisada");
+  assert.ok(estado.enviados[0].text.includes("Mientras tanto sigo con lo que dice el plan."));
+  assert.ok(estado.enviados[0].text.includes("T-77"));
+});
+
+await pruebaAsync("duda que sigue: con el interruptor apagado no sale; sin nombre el saludo va sin nombre; /preguntar la manda sin esperar la vuelta", async () => {
+  guardarNumero();
+  estado.ajustes.set("tablero:avisos-dueno:activo:ws1", "false");
+  estado.dudas = [conDuda()];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 0);
+  estado.ajustes.delete("tablero:avisos-dueno:activo:ws1");
+  estado.dueno = null;
+  assert.equal(await avisos.revisarPreguntasYFila("ws1", DIA), 1);
+  assert.ok(estado.enviados[0].text.split("\n")[1].startsWith("Hola, te tengo una duda con la T-77"));
 });
 
 await pruebaAsync("si falla la revisión de paradas, los demás avisos siguen", async () => {

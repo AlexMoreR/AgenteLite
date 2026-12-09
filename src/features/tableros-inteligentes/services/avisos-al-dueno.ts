@@ -20,6 +20,7 @@ import {
   soloUrgentesPrendido,
 } from "@/features/alertas/servicios/alertas";
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 import { leerAreaFeatures, ultimoLatido, vistaDelCoordinador, type VistaDelCoordinador } from "./coordinador-en-vivo";
@@ -38,14 +39,17 @@ import { estaParada, marcaDeLaParada, textoDelAvisoDeParada } from "./aviso-de-p
 import {
   decidirAvisosDeLaFila,
   estadoTrasAvisar,
+  LINEAS_DE_LA_DUDA,
+  primerNombreDelDueno,
   lineasDelAvisoDeLaFila,
+  textoDeLaDudaQueSigue,
   textoDelAvisoDeLaFila,
   type EstadoDeRecordatorios,
   type PreguntaEsperando,
   type TarjetaEnFila,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, esperaPreguntaPrevia, preguntaPreviaQueEspera, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, dudaQueSigueSinAvisar, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaAvisada, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
@@ -1234,7 +1238,56 @@ async function avisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Pa
   const tarjetas = estadoTrasAvisar({ estado: guardado.tarjetas, salieron, preguntas, quietas, ahora });
   const nuevo: EstadoDeAvisosDeLaFila = { tarjetas, ...(ultimo ? { ultimo } : {}) };
   if (JSON.stringify(nuevo) !== JSON.stringify(guardado)) await guardarAjuste(claveAvisosDeLaFila(workspaceId), JSON.stringify(nuevo));
-  return salieron ? 1 : 0;
+  const dudas = await avisarDudasQueSiguen(workspaceId, ahora);
+  return (salieron ? 1 : 0) + dudas;
+}
+
+/** Cuántas tarjetas se leen para buscar dudas que siguen sin avisar (el filtro va en el código, no en el JSON). */
+const MAXIMO_DE_TARJETAS_CON_DUDA = 300;
+const ESTADOS_CON_DUDA = ["PLANEANDO", "APROBADO", "PLAN_APROBADO", "EN_CURSO", "SUBIENDO"] as const;
+
+/** El primer nombre del dueño de la cuenta (workspace.owner.name); sin nombre o si la lectura falla, "" (el saludo va sin nombre). */
+async function nombreDelDueno(workspaceId: string): Promise<string> {
+  try {
+    const cuenta = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { owner: { select: { name: true } } } });
+    return primerNombreDelDueno(cuenta?.owner?.name);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * DUDAS QUE SIGUEN (9-dic-2026, parte 2 de 4): por cada tarjeta con una duda que sigue (resultado.dudasQueSiguen) sin responder y
+ * sin avisar, manda UN WhatsApp de persona al dueño por la línea Admin (la misma vía de los demás avisos) y la marca con
+ * `avisadaEn` en el resultado: no hay recordatorio, nunca se repite. Una duda por tarjeta en cada pasada. Si el mensaje no sale,
+ * no se marca y se reintenta en la siguiente vuelta. Respeta el interruptor general. Devuelve cuántos WhatsApp salieron.
+ */
+export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Promise<number> {
+  const filas = await prisma.tarjetaTablero.findMany({
+    where: { borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }), repo: { not: null }, estado: { in: [...ESTADOS_CON_DUDA] } },
+    orderBy: { actualizadoEn: "desc" },
+    take: MAXIMO_DE_TARJETAS_CON_DUDA,
+    select: { id: true, numero: true, titulo: true, resultado: true },
+  });
+  const porAvisar = filas.map((fila) => ({ fila, duda: dudaQueSigueSinAvisar(fila.resultado) })).filter((x) => x.duda);
+  if (!porAvisar.length) return 0;
+  const nombre = await nombreDelDueno(workspaceId);
+  let salieron = 0;
+  for (const { fila, duda } of porAvisar) {
+    if (!duda) continue;
+    const texto = textoDeLaDudaQueSigue({ id: fila.id, numero: fila.numero ?? null, titulo: fila.titulo, pregunta: duda.pregunta, sigueCon: duda.sigueCon }, nombre);
+    const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DE_LA_DUDA);
+    if (!envio.salio) {
+      console.warn("[avisos-al-dueno] no salió el aviso de la duda que sigue", envio.motivo);
+      break; // sin línea o sin número no sirve insistir con las demás: la próxima vuelta reintenta
+    }
+    salieron += 1;
+    // Se marca sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto).
+    const fresco = await prisma.tarjetaTablero.findFirst({ where: { id: fila.id }, select: { resultado: true } });
+    const marcado = resultadoConDudaAvisada(fresco?.resultado ?? fila.resultado, duda, ahora);
+    await prisma.tarjetaTablero.updateMany({ where: { id: fila.id, borradoEn: null }, data: { resultado: marcado as Prisma.InputJsonValue } });
+  }
+  return salieron;
 }
 
 export const CLAVE_ALERTA_META_TRABAJANDO = "meta:trabajando";

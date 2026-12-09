@@ -147,3 +147,43 @@ export function textoDelAvisoDeLaFila(porAvisar: PorAvisar, ahora: Date): string
 export function lineasDelAvisoDeLaFila(porAvisar: PorAvisar): number {
   return 1 + porAvisar.preguntas.length * 3 + porAvisar.quietas.length * 2;
 }
+
+/* ─────────────── dudas que siguen (sigueCon): la duda con tono de persona, una sola vez y sin recordatorio ── */
+
+/** Un link más largo que esto no va en el WhatsApp de una duda que sigue (el mensaje es de persona, no un enlace pesado). */
+export const MAXIMO_LINK_DE_LA_DUDA = 100;
+/** Líneas del WhatsApp de una duda que sigue: encabezado, saludo, pregunta, «mientras tanto», «si quieres otra cosa» y el link. */
+export const LINEAS_DE_LA_DUDA = 6;
+
+/** La línea «Mientras tanto…» cuando la duda no trae `sigueCon`. */
+export const LINEA_SIGUE_POR_OMISION = "Mientras tanto sigo con lo que dice el plan.";
+
+export type DudaPorAvisar = { id: string; numero: number | null; titulo: string; pregunta: string; sigueCon?: string | null };
+
+const unaLinea = (texto: string) => texto.replace(/\s+/g, " ").trim();
+
+/** Solo el primer nombre del dueño («Alexander Moreno» → «Alexander»); sin nombre, "". */
+export function primerNombreDelDueno(nombre: string | null | undefined): string {
+  return unaLinea(nombre ?? "").split(" ")[0] ?? "";
+}
+
+/**
+ * El WhatsApp de una duda que sigue (la tarjeta no se frena): 5 líneas de persona y, solo si es corto, el link al final.
+ * Sin categorías ni «no se planea hasta que respondas». No hay recordatorio: sale una vez (ver avisarDudasQueSiguen).
+ */
+export function textoDeLaDudaQueSigue(duda: DudaPorAvisar, nombreDelDueno: string | null | undefined): string {
+  const codigo = codigoDeTarjeta(duda.numero) || "esta tarjeta";
+  const titulo = tituloCorto(duda.titulo) || "Tarjeta";
+  const nombre = primerNombreDelDueno(nombreDelDueno);
+  const sigueCon = unaLinea(duda.sigueCon ?? "").replace(/[.\s]+$/, "");
+  const lineas = [
+    "👩‍💻 *COORDINADOR*",
+    `Hola${nombre ? ` ${nombre}` : ""}, te tengo una duda con la ${codigo} (${titulo}), ¿me ayudas a responder?`,
+    unaLinea(duda.pregunta),
+    sigueCon ? `Mientras tanto sigo con: ${sigueCon}.` : LINEA_SIGUE_POR_OMISION,
+    `Si quieres otra cosa, respóndeme aquí o dile a Claude «responde la ${codigo}: …».`,
+  ];
+  const link = linkDeLaTarjeta(duda.id);
+  if (link.length <= MAXIMO_LINK_DE_LA_DUDA) lineas.push(link);
+  return lineas.join("\n");
+}
