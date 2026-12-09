@@ -210,6 +210,18 @@
       "sinChoque": [
         "**/*.md"
       ],
+      "pruebaDeArranque": {
+        "activo": true,
+        "construir": "nice -n 19 docker build --build-arg NEXT_PUBLIC_DEPLOYMENT_ID={commit} -t {imagen} -",
+        "variables": "docker inspect -f '{{json .Config.Env}}' <contenedor>",
+        "correr": "docker run -d --name {nombre} --network {red} --memory 1g --memory-swap 1g --env-file /dev/stdin {imagen}",
+        "esperar": {
+          "url": "<rutaSalud>",
+          "segundos": 300
+        },
+        "logs": "docker logs --tail 60 {nombre} 2>&1",
+        "limpiar": "docker rm -f {nombre} {baseDeDatos}; docker network rm {red}; docker rmi -f {imagen}; true"
+      },
       "zonasProtegidas": {
         "CHATS": [
           "src/features/chats/**",
@@ -428,6 +440,18 @@
       "subirSolo": true,
       "zonasProtegidas": {},
       "logsArranque": "docker logs --since 10m --tail 400 CONTENEDOR_GESTION 2>&1",
+      "pruebaDeArranque": {
+        "activo": true,
+        "construir": "nice -n 19 docker build --build-arg NEXT_PUBLIC_DEPLOYMENT_ID={commit} -t {imagen} -",
+        "variables": "docker inspect -f '{{json .Config.Env}}' <contenedor>",
+        "correr": "docker run -d --name {nombre} --network {red} --memory 1g --memory-swap 1g --env-file /dev/stdin {imagen}",
+        "esperar": {
+          "url": "<rutaSalud>",
+          "segundos": 300
+        },
+        "logs": "docker logs --tail 60 {nombre} 2>&1",
+        "limpiar": "docker rm -f {nombre} {baseDeDatos}; docker network rm {red}; docker rmi -f {imagen}; true"
+      },
       "subida": {
         "ciBuscar": [
           "gh",

@@ -30,6 +30,7 @@ import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorri
 import { anotarIncidente, bloqueDeIncidentes, incidentesParaElPrompt } from "./bitacora.mjs";
 import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, enUnaLinea, esErrorDeSesionClaude, esLimiteDeUso, recortar, sinRuido } from "./diagnostico.mjs";
 import { ensayarMigraciones, migracionesNuevas } from "./ensayo.mjs";
+import { pruebaDeArranque } from "./prueba-de-arranque.mjs";
 import { PISO_VERSION_MINUTOS } from "./config.mjs";
 import {
   ErrorDeGit,
@@ -3313,6 +3314,30 @@ export async function subir(contexto, tarjeta) {
 
       reloj.resta();
       commit = (await git(carpeta, ["rev-parse", "HEAD"])).salida.trim();
+      // 10-dic-2026: la prueba de arranque. Después del ensayo de la migración y ANTES del push: si la imagen de este commit
+      // no arranca en un contenedor de prueba, no se sube nada. Apagada con repo.pruebaDeArranque.activo = false.
+      if (repo.pruebaDeArranque?.activo) {
+        const arranque = await pruebaDeArranque({
+          repo,
+          commit,
+          carpeta,
+          ssh: config.ssh ? { ...config.ssh, env: entornoSeguro() } : null,
+          ejecutar: (comando, opciones) => correr(comando, { ...opciones, senal: contexto.senal }),
+        });
+        if (contexto.senal?.aborted) throw new ErrorDeEtapa("Se canceló la prueba de arranque: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
+        if (!arranque.ok) {
+          const lineas = arranque.lineasLog.length ? arranque.lineasLog.join("\n") : `(el log de la prueba quedó vacío) ${arranque.motivo ?? ""}`.trim();
+          const causa = causaDeLaSubidaFallida({ motivo: arranque.motivo ?? "", logs: arranque.lineasLog.join("\n") });
+          registro.info(`la prueba de arranque falló (${arranque.segundos} s): ${arranque.motivo ?? "no respondió"}; causa: ${causa.clase}`);
+          throw new ErrorDeEtapa(`La prueba de arranque falló.\nÚltimas líneas del log de la prueba de arranque:\n${lineas}\nCausa (en sencillo): ${causa.sencilla}`, { categoria: "otra" });
+        }
+        if (arranque.salto) {
+          pruebas.push(`⚠ prueba de arranque saltada: ${arranque.motivo}`);
+          registro.aviso?.(`prueba de arranque saltada: ${arranque.motivo}`);
+        } else {
+          pruebas.push(`✔ prueba de arranque: respondió en ${arranque.segundos} s`);
+        }
+      }
       try {
         await pushARamaBase(carpeta, repo.remoto, repo.ramaBase);
         break;

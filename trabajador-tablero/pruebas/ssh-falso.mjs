@@ -8,7 +8,35 @@ let entrada = "";
 for await (const pedazo of process.stdin) entrada += pedazo;
 if (process.env.SSH_FALSO_LOG) fs.appendFileSync(process.env.SSH_FALSO_LOG, `${JSON.stringify({ destino, remoto, entrada })}\n`);
 
-if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_FALLA === "1") {
+// 10-dic-2026 (prueba de arranque antes de subir): el servidor de la prueba. El escenario sale de SSH_FALSO_ARRANQUE:
+// `arranca` (por defecto: /api/version responde 200 con el commit) o `muere` (el contenedor cae con «Error: Missing env X»).
+// Cada comando ya queda anotado arriba en SSH_FALSO_LOG, así las pruebas comprueban qué se corrió (build, run, rm…).
+const escenario = process.env.SSH_FALSO_ARRANQUE === "muere" ? "muere" : "arranca";
+const corrida = remoto.includes("prueba-arranque-") || remoto.startsWith("docker network") || remoto.startsWith("docker inspect") || remoto.startsWith("nice");
+if (corrida && remoto.startsWith("docker network create")) {
+  console.log("red-de-prueba");
+} else if (corrida && /^docker run -d --name prueba-arranque-\w+-db /.test(remoto)) {
+  console.log("0123456789abcdef-base");
+} else if (corrida && /^(nice [^|]*)?docker build/.test(remoto)) {
+  console.log("Step 1/9 : FROM node:22-alpine\nSuccessfully built abc123\nSuccessfully tagged prueba-arranque");
+} else if (remoto.startsWith("docker inspect -f '{{json .Config.Env}}'")) {
+  // Las variables del contenedor de producción (falsas, con un valor con espacios y comillas para probar el --env-file).
+  console.log(JSON.stringify(["PATH=/usr/local/bin", "DATABASE_URL=postgresql://prod:secreto@prod-db:5432/crm", "AUTH_SECRET=clave-falsa", "SALUDO=hola mundo \"x\"", "NODE_ENV=production"]));
+} else if (corrida && /^docker run -d --name prueba-arranque-\w+ /.test(remoto)) {
+  console.log("contenedor-de-prueba");
+} else if (corrida && remoto.startsWith("curl ")) {
+  const version = remoto.match(/prueba-arranque-(\w+)/)?.[1] ?? "";
+  if (escenario === "arranca") console.log(`{"version":"${version}"}\n200`);
+  else {
+    console.log("\n000");
+    process.exit(7);
+  }
+} else if (corrida && remoto.startsWith("docker logs")) {
+  if (escenario === "arranca") console.log("2026-12-10T10:00:00Z ▲ Next.js listo en 1.2s\n2026-12-10T10:00:01Z GET /api/version 200");
+  else console.log("2026-12-10T10:00:00Z Prisma: conectado a la base\n2026-12-10T10:00:01Z Error: Missing env AUTH_SECRET_NUEVA\n2026-12-10T10:00:01Z docker/entrypoint.sh: node server.js exited with code 1");
+} else if (corrida && remoto.startsWith("docker rm")) {
+  console.log("prueba-arranque borrado");
+} else if (remoto.startsWith("tail -n") && process.env.SSH_FALSO_ACTUALIZAR_FALLA === "1") {
   // 29-nov-2026: no se puede leer el log de actualizar.sh (la lectura que hace el Coordinador antes de deshacer).
   console.error("ssh: connect to host servidor-falso port 22: Connection refused");
   process.exit(255);
