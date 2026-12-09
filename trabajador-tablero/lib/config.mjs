@@ -350,6 +350,42 @@ export function completarConfig(datos, base = process.cwd()) {
     if (repo.logsArranque !== undefined && (typeof repo.logsArranque !== "string" || !repo.logsArranque.trim())) {
       errores.push(`repos.${clave}.logsArranque: el comando remoto que lee los logs del arranque del proyecto, un texto no vacío.`);
     }
+    // La prueba de arranque antes de subir (10-dic-2026): bloque opcional. Sin él, o con activo:false, la prueba no corre.
+    // Los comandos son texto remoto (por ssh), como logsArranque; llevan {commit} {nombre} {imagen} {red} {baseDeDatos}.
+    const prueba = repo.pruebaDeArranque;
+    let pruebaDeArranque = null;
+    if (prueba !== undefined) {
+      if (!prueba || typeof prueba !== "object" || Array.isArray(prueba)) {
+        errores.push(`repos.${clave}.pruebaDeArranque: un bloque con activo, construir, variables, correr, esperar, logs y limpiar.`);
+      } else {
+        if (typeof prueba.activo !== "boolean") errores.push(`repos.${clave}.pruebaDeArranque.activo: true o false (false apaga la prueba).`);
+        const texto = (valor) => typeof valor === "string" && valor.trim();
+        for (const campo of ["construir", "variables", "correr", "logs", "limpiar"]) {
+          if (prueba[campo] !== undefined ? !texto(prueba[campo]) : prueba.activo === true) {
+            errores.push(`repos.${clave}.pruebaDeArranque.${campo}: el comando remoto, un texto no vacío.`);
+          }
+        }
+        const esperar = prueba.esperar;
+        if (esperar !== undefined && (!esperar || typeof esperar !== "object" || Array.isArray(esperar))) {
+          errores.push(`repos.${clave}.pruebaDeArranque.esperar: un bloque con url (ruta, por defecto /api/version) y segundos.`);
+        } else if (esperar) {
+          if (esperar.url !== undefined && !texto(esperar.url)) errores.push(`repos.${clave}.pruebaDeArranque.esperar.url: la ruta que se pregunta, un texto no vacío.`);
+          if (esperar.segundos !== undefined && !(Number(esperar.segundos) > 0)) errores.push(`repos.${clave}.pruebaDeArranque.esperar.segundos: más de 0 (por defecto 300).`);
+        }
+        pruebaDeArranque = {
+          activo: prueba.activo === true,
+          construir: texto(prueba.construir) ? prueba.construir.trim() : null,
+          variables: texto(prueba.variables) ? prueba.variables.trim() : null,
+          correr: texto(prueba.correr) ? prueba.correr.trim() : null,
+          esperar: {
+            url: texto(esperar?.url) ? esperar.url.trim() : "/api/version",
+            segundos: Number(esperar?.segundos) > 0 ? Number(esperar.segundos) : 300,
+          },
+          logs: texto(prueba.logs) ? prueba.logs.trim() : null,
+          limpiar: texto(prueba.limpiar) ? prueba.limpiar.trim() : null,
+        };
+      }
+    }
     try {
       repos[clave] = {
         clave,
@@ -368,6 +404,7 @@ export function completarConfig(datos, base = process.cwd()) {
         zonasQueSubenSolas,
         vigilancia,
         logsArranque: typeof repo.logsArranque === "string" && repo.logsArranque.trim() ? repo.logsArranque.trim() : null,
+        pruebaDeArranque,
         // "dueño/repo" en GitHub: la vigilancia de la rama en la nube lo usa (si falta, se saca del remoto).
         github: typeof repo.github === "string" && /^[\w.-]+\/[\w.-]+$/.test(repo.github) ? repo.github : null,
         ruta: path.resolve(base, repo.ruta),
