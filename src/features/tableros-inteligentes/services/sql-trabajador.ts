@@ -168,7 +168,6 @@ sueltas AS (
   UPDATE "TarjetaTablero" t
   SET "estado" = ${estadoDeLaFila("x")},
       "trabajoVenceEn" = NULL,
-      "ultimoLatidoEn" = NULL,
       "intentos" = GREATEST(0, t."intentos" - 1),
       "actualizadoEn" = ${AHORA}
   FROM x
@@ -179,7 +178,6 @@ fallidas AS (
   UPDATE "TarjetaTablero" t
   SET "estado" = 'ERROR'::"EstadoTarjeta",
       "trabajoVenceEn" = NULL,
-      "ultimoLatidoEn" = NULL,
       "resultado" = COALESCE(t."resultado", '{}'::jsonb)
         || jsonb_build_object('error', jsonb_build_object('motivo', ${motivoConEstado(fraseDeVencida("x"))}, 'en', x."antes", 'cuando', $4::text)),
       "actualizadoEn" = ${AHORA}
