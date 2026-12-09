@@ -222,17 +222,22 @@ function esContraentrega(fila: Record<string, unknown>): boolean {
   );
 }
 
-/** Cuándo se despachó la venta (campo de fecha de Gestión); si solo dice "despachada" en el estado, null con `despachada` true. */
-function despachoDe(fila: Record<string, unknown>): { despachada: boolean; cuando: Date | null } {
-  const cuando = fechaDe(fila.despachada_en ?? fila.despachadaEn ?? fila.fecha_despacho ?? fila.despacho_en ?? fila.enviada_en);
+/**
+ * Cuándo se despachó la venta: el campo de fecha de despacho de Gestión o, si solo dice "despachada" en el estado, la
+ * última vez que cambió la venta. Sin ninguna fecha NO se avisa (no se inventa "hoy": el primer día mandaría todo lo
+ * despachado en 60 días con fecha de hoy).
+ */
+function despachoDe(fila: Record<string, unknown>): Date | null {
+  const fecha = fechaDe(fila.despachada_en ?? fila.despachadaEn ?? fila.fecha_despacho ?? fila.despacho_en ?? fila.enviada_en);
+  if (fecha) return fecha;
   const porEstado = /despach/i.test(String(fila.estado ?? "")) || fila.despachada === true;
-  return { despachada: Boolean(cuando) || porEstado, cuando };
+  return porEstado ? fechaDe(fila.actualizadaEn ?? fila.actualizada_en ?? fila.updated_at ?? fila.actualizado_en) : null;
 }
 
 /**
  * De lo que lee Gestión (solo leer) saca las compras que se le avisan a Meta:
  * - PRIMER ABONO: un abono con `es_primer_abono` de una venta que no está cancelada ni es contraentrega.
- * - DESPACHO: una venta de contraentrega ya despachada (sin fecha de despacho, se usa `ahora`).
+ * - DESPACHO: una venta de contraentrega ya despachada (con la fecha del despacho).
  * El valor es el TOTAL de la venta. Una compra por código de venta.
  */
 export function comprasDeGestion(abonos: Record<string, unknown>[], ventas: Record<string, unknown>[], ahora: Date): CompraParaMeta[] {
@@ -262,9 +267,8 @@ export function comprasDeGestion(abonos: Record<string, unknown>[], ventas: Reco
   }
   for (const [codigo, venta] of ventaPorCodigo) {
     if (compras.has(codigo) || estaCancelada(venta) || !esContraentrega(venta)) continue;
-    const despacho = despachoDe(venta);
-    if (!despacho.despachada) continue;
-    const cuando = despacho.cuando ?? ahora;
+    const cuando = despachoDe(venta);
+    if (!cuando) continue;
     compras.set(codigo, {
       codigo,
       total: total(venta),

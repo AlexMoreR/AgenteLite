@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
+import { leerModo } from "../dominio/evento-de-conversion";
 import { mandarConversionesDePauta } from "./conversiones-meta";
 import { sincronizarOrigenesDelChat } from "./origen-del-chat";
 import { sincronizarVentasDePauta } from "./ventas-de-gestion";
@@ -14,8 +15,17 @@ export async function correrPautaDeTodos(ahora = new Date()) {
   const negocios = await prisma.$queryRaw<Array<{ workspaceId: string }>>`
     SELECT DISTINCT "workspaceId" FROM "Contact" WHERE "metadata"->>'adSourceId' IS NOT NULL
   `;
+  // Y los negocios con el aviso a Meta prendido (PRUEBA o ACTIVO): ahora se avisa toda venta, venga o no de un anuncio.
+  const prendidos = await prisma.appSetting.findMany({
+    where: { key: { startsWith: "meta-conversiones:modo:" } },
+    select: { key: true, value: true },
+  });
+  const ids = new Set(negocios.map((n) => n.workspaceId));
+  for (const fila of prendidos) {
+    if (leerModo(fila.value) !== "APAGADO") ids.add(fila.key.slice("meta-conversiones:modo:".length));
+  }
   const resultados: Record<string, unknown> = {};
-  for (const { workspaceId } of negocios) {
+  for (const workspaceId of ids) {
     try {
       const origenes = await sincronizarOrigenesDelChat(workspaceId, ahora);
       const ventas = await sincronizarVentasDePauta(workspaceId, desde, hasta);

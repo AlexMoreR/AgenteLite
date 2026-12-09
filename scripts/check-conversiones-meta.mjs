@@ -109,14 +109,16 @@ prueba("contraentrega: solo al despachar (por fecha o por estado), y cancelada n
   const ventas = [
     { codigo: "C1", total: 500_000, telefono: "3001", contraentrega: true },
     { codigo: "C2", total: 600_000, telefono: "3002", forma_pago: "Contraentrega", fecha_despacho: "2026-11-13T09:00:00Z" },
-    { codigo: "C3", total: 700_000, telefono: "3003", contraentrega: true, estado: "DESPACHADA" },
+    { codigo: "C3", total: 700_000, telefono: "3003", contraentrega: true, estado: "DESPACHADA", updated_at: "2026-11-14T08:00:00Z" },
+    { codigo: "C5", total: 700_000, telefono: "3006", contraentrega: true, estado: "DESPACHADA" },
     { codigo: "C4", total: 800_000, telefono: "3004", contraentrega: true, fecha_despacho: "2026-11-13T09:00:00Z", estado: "CANCELADA" },
     { codigo: "N1", total: 100_000, telefono: "3005", fecha_despacho: "2026-11-13T09:00:00Z" },
   ];
   const r = c.comprasDeGestion([], ventas, AHORA);
   assert.deepEqual(r.map((x) => [x.codigo, x.total, x.motivo]), [["C2", 600_000, "DESPACHO_CONTRAENTREGA"], ["C3", 700_000, "DESPACHO_CONTRAENTREGA"]]);
   assert.equal(r[0].cuando.toISOString(), "2026-11-13T09:00:00.000Z");
-  assert.equal(r[1].cuando.getTime(), AHORA.getTime(), "sin fecha de despacho se usa el momento de la lectura");
+  assert.equal(r[1].cuando.toISOString(), "2026-11-14T08:00:00.000Z", "sin fecha de despacho se usa la última vez que cambió");
+  assert.ok(!r.some((x) => x.codigo === "C5"), "despachada sin ninguna fecha: no se avisa");
 });
 
 prueba("test_event_code solo va en PRUEBA", () => {
@@ -294,7 +296,7 @@ await pruebaAsync("(d) solo primer abono y contraentrega despachada; lo ya ENVIA
     ventas: [
       ventaG("V1", TEL), ventaG("V2", "3002223333"), ventaG("V3", "3003334444"),
       ventaG("V4", "3004445555", { contraentrega: true }),
-      ventaG("V5", "3005556666", { contraentrega: true, estado: "DESPACHADA" }),
+      ventaG("V5", "3005556666", { contraentrega: true, estado: "DESPACHADA", fecha_despacho: haceDias(1).toISOString() }),
       ventaG("V6", "3006667777", { contraentrega: true }),
     ],
   });
@@ -345,6 +347,14 @@ await pruebaAsync("sin total en Gestión: SIN_MONTO y no se manda; sin teléfono
   assert.equal(r.sinContacto, 1);
   assert.deepEqual(db.eventos.filter((e) => e.estado === "SIN_MONTO").map((e) => e.ventaDePautaId), ["V1"]);
   assert.equal(db.eventos.some((e) => e.ventaDePautaId === "V4"), false, "la de 8 días no se guarda");
+});
+
+await pruebaAsync("si el respaldo ya avisó una venta (CRM:<cotización>) y Gestión vuelve, no se avisa dos veces", async () => {
+  reiniciar({ eventos: [{ workspaceId: WS, ventaDePautaId: "CRM:COT-1", evento: "Purchase", modo: "ACTIVO", estado: "ENVIADO", intentos: 1 }] });
+  const gestion = gestionFalso({ abonos: [abono("V1"), abono("V2")], ventas: [ventaG("V1", TEL, { cotizacion: "COT-1" }), ventaG("V2", "3002223333")] });
+  const f = fetchFalso();
+  await s.mandarConversionesDePauta(WS, AHORA, { fetch: f.fn, env: LLAVES, gestion });
+  assert.deepEqual(f.llamadas[0].cuerpo.data.map((e) => e.event_id), ["V2"]);
 });
 
 await pruebaAsync("Gestión caída: respaldo con los GANADO del CRM; manda solo los que tienen total conocido", async () => {
