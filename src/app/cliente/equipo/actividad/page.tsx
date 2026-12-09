@@ -170,9 +170,23 @@ export default async function ActividadDelEquipoPage({ searchParams }: PageProps
                 return (
                   <TableRow key={item.id} className={activa ? "bg-muted/60" : undefined}>
                     <TableCell className="font-medium">
-                      <Link href={enlaceDelDia(dia, activa ? "" : item.id)} className="hover:underline">
-                        {item.nombre}
-                      </Link>
+                      {/*
+                        Al inicio, si está conectada a la app (Alex, 09-dic-2026): verde que late
+                        mientras recibe clientes; naranja quieto si no tiene la app abierta.
+                      */}
+                      <span className="inline-flex items-center gap-2.5">
+                        {enLineaAhora.has(item.id) ? (
+                          <span className="relative flex size-2.5 shrink-0" title="Conectada a la app">
+                            <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:animate-none" />
+                            <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
+                          </span>
+                        ) : (
+                          <span className="inline-flex size-2.5 shrink-0 rounded-full bg-orange-400" title="No está conectada a la app" />
+                        )}
+                        <Link href={enlaceDelDia(dia, activa ? "" : item.id)} className="hover:underline">
+                          {item.nombre}
+                        </Link>
+                      </span>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {latido ? (
@@ -190,10 +204,7 @@ export default async function ActividadDelEquipoPage({ searchParams }: PageProps
                       )}
                     </TableCell>
                     <TableCell className="text-right text-xs tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        {enLineaAhora.has(item.id) ? <span title="Recibiendo clientes ahora">🟢</span> : null}
-                        {formatoDeHoras(minutosEnRango(periodos.get(item.id) ?? [], desde, hasta))}
-                      </span>
+                      {formatoDeHoras(minutosEnRango(periodos.get(item.id) ?? [], desde, hasta))}
                     </TableCell>
                     <TableCell className="text-right text-xs tabular-nums">
                       {formatoDeHoras(minutosEnRango(periodos.get(item.id) ?? [], desdeLaSemana, hasta))}
