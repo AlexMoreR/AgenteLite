@@ -22,7 +22,8 @@ export type KanbanConfig = {
   tableros: KanbanTablero[];
 };
 
-export const ID_TABLERO_VENTAS = "ventas";
+export { ID_TABLERO_VENTAS, elegirTablero } from "@/lib/kanban-tableros";
+import { ID_TABLERO_VENTAS } from "@/lib/kanban-tableros";
 const MAX_NUMEROS = 500;
 const MAX_TABLEROS = 20;
 const MAX_NOMBRE = 60;

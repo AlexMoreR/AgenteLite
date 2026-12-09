@@ -3,7 +3,7 @@ import { getCrmData, getCrmKanbanData } from "@/features/crm";
 import { leerColaboradores, leerMonitores } from "@/lib/channel-collaborators";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { canalesQueMonitorea } from "@/lib/modo-monitoreo";
-import { ID_TABLERO_VENTAS, leerKanbanConfig } from "@/lib/kanban-config";
+import { elegirTablero, leerKanbanConfig } from "@/lib/kanban-config";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
 import { prisma } from "@/lib/prisma";
 
@@ -122,10 +122,7 @@ export async function getAuthorizedCrmKanbanData(pedido = "", tableroPedido = ""
 
   // Elegir tablero es un filtro: lo ven todas. Un id desconocido cae en «ventas».
   const kanbanConfig = await leerKanbanConfig(access.workspaceId);
-  const tablero =
-    kanbanConfig.tableros.find((t) => t.id === tableroPedido) ??
-    kanbanConfig.tableros.find((t) => t.id === ID_TABLERO_VENTAS) ??
-    kanbanConfig.tableros[0];
+  const tablero = elegirTablero(kanbanConfig, tableroPedido);
 
   const data = await getCrmKanbanData({
     workspaceId: access.workspaceId,

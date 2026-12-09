@@ -49,6 +49,7 @@ function cargar(relativo) {
 const {
   configPorDefecto,
   normalizarConfig,
+  elegirTablero,
   normalizarTelefono,
   idsExcluidos,
   leerKanbanConfig,
@@ -225,10 +226,17 @@ await prueba("tableros: Ventas no se puede quitar", () => {
 
 await prueba("tableros: un id desconocido cae en Ventas (igual que la pagina)", () => {
   const c = normalizarConfig({ tableros: [{ id: "post", nombre: "Postventa", etiquetaId: "tag1" }] });
-  const elegir = (id) => c.tableros.find((t) => t.id === id) ?? c.tableros.find((t) => t.id === "ventas");
+  const elegir = (id) => elegirTablero(c, id);
   assert.equal(elegir("post").etiquetaId, "tag1");
   assert.equal(elegir("no-existe").id, "ventas");
   assert.equal(elegir("").etiquetaId, null);
+});
+
+await prueba("tableros: tope de 20 y Ventas siempre dentro", () => {
+  const muchos = Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, nombre: `T${i}` }));
+  const c = normalizarConfig({ tableros: muchos });
+  assert.equal(c.tableros.length, 20);
+  assert.equal(c.tableros[0].id, "ventas");
 });
 
 console.log(`\n${pruebas} pruebas ok`);

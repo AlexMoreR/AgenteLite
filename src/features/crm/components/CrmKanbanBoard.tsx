@@ -34,6 +34,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { KanbanConfigMenu } from "./KanbanConfigMenu";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { elegirTablero, ID_TABLERO_VENTAS } from "@/lib/kanban-tableros";
 import type { KanbanConfig } from "@/lib/kanban-config";
 import { CampoDeCotizacion } from "./CampoDeCotizacion";
 import { normalizarCotizacion } from "../domain/cotizacion-de-gestion";
@@ -375,7 +376,7 @@ export function CrmKanbanBoard({
   filtroExtra,
   esAdmin = false,
   kanbanConfig,
-  tableroId = "ventas",
+  tableroId = ID_TABLERO_VENTAS,
 }: {
   columns: CrmColumn[];
   referenceNow: string;
@@ -418,7 +419,7 @@ export function CrmKanbanBoard({
   const { visibles: columnasAlDibujar, ocultas: columnasOcultas } = React.useMemo(
     () => aplicarColumnas(
         visibleColumns,
-        kanbanConfig?.tableros.find((t) => t.id === tableroId) ?? kanbanConfig?.tableros.find((t) => t.id === "ventas"),
+        kanbanConfig ? elegirTablero(kanbanConfig, tableroId) : undefined,
       ),
     [visibleColumns, kanbanConfig, tableroId],
   );
@@ -614,7 +615,7 @@ export function CrmKanbanBoard({
             aria-label="Tablero"
             onChange={(evento) => {
               const params = new URLSearchParams(searchParams.toString());
-              if (evento.target.value === "ventas") params.delete("tablero");
+              if (evento.target.value === ID_TABLERO_VENTAS) params.delete("tablero");
               else params.set("tablero", evento.target.value);
               const query = params.toString();
               router.push(query ? `?${query}` : "?");

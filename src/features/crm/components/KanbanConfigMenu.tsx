@@ -64,7 +64,9 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
   const textoDeEtiqueta = (id: string) => {
     if (etiquetas.length === 0) return "Solo clientas con una etiqueta.";
     const nombre = etiquetas.find((e) => e.id === id)?.name;
-    return nombre ? `Solo clientas con la etiqueta ${nombre}.` : "Su etiqueta ya no existe: no muestra clientas.";
+    // Con la lista completa (menos de 200) una etiqueta ausente ya no existe; con 200 puede estar mas alla del tope.
+    if (nombre) return `Solo clientas con la etiqueta ${nombre}.`;
+    return etiquetas.length >= 200 ? "Solo clientas con una etiqueta." : "Su etiqueta ya no existe: no muestra clientas.";
   };
 
   const crearTablero = () => {
