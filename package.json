@@ -117,6 +117,7 @@
     "test:supervisor": "node scripts/check-supervisor.mjs",
     "test:tableros": "node scripts/check-tableros-reglas.mjs",
     "test:cerebro": "node scripts/check-cerebro.mjs",
+    "test:cerebro-decisiones": "node scripts/check-cerebro-decisiones.mjs",
     "test:cerebro-de-los-agentes": "node scripts/check-cerebro-de-los-agentes.mjs",
     "test:cerebro-migracion": "node scripts/check-cerebro-migracion.mjs && node scripts/check-cerebro-notas-migracion.mjs",
     "test:tablero-tipos-migracion": "node scripts/check-tablero-tipos-migracion.mjs",

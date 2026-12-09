@@ -5159,6 +5159,49 @@ process.exit(real.status ?? 1);
     sinRestos();
   });
 
+  // Menos preguntas (9-dic-2026, regla del dueño): un NECESITO de decisión ya no espera ni avisa; clave y acceso siguen esperando.
+  await prueba("NECESITO de decisión al planear: sigue con la recomendada, no espera, no avisa «necesita» y deja la nota «Decidí solo»", async () => {
+    const id = nuevaModerna("Poner el botón [necesito-decision-plan]", "APROBADO");
+    const antes = avisosDeNecesita().length;
+    const resultado = await vuelta();
+    assert.equal(resultado.hizo, "planear");
+    assert.equal(resultado.ok, true, resultado.motivo);
+    const t = tarjetas.get(id);
+    assert.ok(!/ESPERA TU SÍ — el agente necesita/.test(t.plan), "el plan no queda esperando la decisión");
+    assert.match(t.plan, /Decidí solo: ¿El botón va arriba o abajo\?[^\n]* → arriba \(regla del dueño 9-dic, Decisiones de Magilus\)/);
+    assert.ok(!/^\s*NECESITO:/m.test(t.plan), "la línea NECESITO no pasa al plan");
+    assert.equal(avisosDeNecesita().slice(antes).length, 0, "no llama al aviso «necesita»");
+    sinRestos();
+  });
+
+  await prueba("NECESITO de decisión al construir: decide solo, vuelve a construir con la recomendada y no queda en 'Por revisar' esperando", async () => {
+    const id = nuevaModerna("Poner el botón [necesito-decision]");
+    const antes = avisosDeNecesita().length;
+    const resultado = await vuelta();
+    assert.equal(resultado.hizo, "construir");
+    assert.equal(resultado.ok, true, resultado.motivo);
+    const t = tarjetas.get(id);
+    assert.ok(!/El agente necesita decisión/.test(t.resultado?.resumen ?? ""), "no quedó esperando");
+    assert.match(t.resultado.resumen, /Decidí solo: ¿El botón va arriba o abajo\?[^\n]* → arriba \(regla del dueño 9-dic, Decisiones de Magilus\)/);
+    assert.equal(avisosDeNecesita().slice(antes).length, 0, "no llama al aviso «necesita»");
+    soltarTodas(id);
+    sinRestos();
+  });
+
+  await prueba("NECESITO de clave al planear: queda esperando como hoy (plan listo con el aviso «necesita»)", async () => {
+    const id = nuevaModerna("Leer los cobros [necesito-clave-plan]", "APROBADO");
+    const antes = avisosDeNecesita().length;
+    const resultado = await vuelta();
+    assert.equal(resultado.hizo, "planear");
+    assert.equal(resultado.ok, true, resultado.motivo);
+    const t = tarjetas.get(id);
+    assert.match(t.plan, /^APROBAR PLAN: ESPERA TU SÍ — el agente necesita clave: de la API de pagos para leer los cobros/);
+    const nuevos = avisosDeNecesita().slice(antes);
+    assert.equal(nuevos.length, 1);
+    assert.match(nuevos[0].cuerpo.texto, /necesita una clave para "Leer los cobros/);
+    sinRestos();
+  });
+
   await prueba("límite de Claude: espera sin contar como intento ni reparación y sin ERROR", async () => {
     const id = nuevaModerna("Sin cupo [limite]");
     const resultado = await vuelta();

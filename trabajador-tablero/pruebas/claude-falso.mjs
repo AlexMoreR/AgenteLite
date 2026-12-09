@@ -4,6 +4,8 @@
 //                     [medio] = tarda 6 s (para probar el vencimiento por latido); [mod:x] = el plan
 //                     dice que toca src/x/cambio.ts (y al construir escribe en src/x/).
 //                     [otro-repo-necesito] / [otro-repo-recomendada] / [otro-repo-linea]: el plan dice que es del repo gestion.
+//                     [necesito-decision-plan] / [necesito-clave-plan]: el plan trae NECESITO de decisión (sigue solo) o de clave (espera);
+//                     al construir, [necesito-decision] pide una decisión y, ya decidida en el prompt, construye.
 //   en los dos modos: [limite] = sale con el aviso del límite de uso de Claude.
 //   modo acceptEdits: [zona] edita src/bot/ (zona protegida), [tsc] rompe la verificación, [lint] deja un
 //                     error de lint nuevo, [migracion] agrega una migración, [conflicto] escribe un archivo
@@ -390,7 +392,7 @@ if (modo === "plan") {
         ? "\nOTRO_REPO: gestion — la lista de cuentas del marketplace está en Gestión"
         : "";
   // Regla del dueño 24-oct: el plan dice si pasa solo a construir o espera el sí.
-  console.log(`PLAN para "${titulo}"\n${riesgo}\nAPROBAR PLAN: SOLO\n1. Qué se cambia: un archivo.\n2. Efecto: ninguno para clientes.\n3. Riesgos: bajos.\n4. Migración: no.\n5. Archivos: ${modulo ? `src/${modulo}/cambio.ts` : "cambio.txt"}\n6. Pruebas: verificar.mjs${titulo.includes("[necesito]") ? "\nNECESITO: acceso al panel de Meta para leer el píxel" : ""}${otroRepo}`);
+  console.log(`PLAN para "${titulo}"\n${riesgo}\nAPROBAR PLAN: SOLO\n1. Qué se cambia: un archivo.\n2. Efecto: ninguno para clientes.\n3. Riesgos: bajos.\n4. Migración: no.\n5. Archivos: ${modulo ? `src/${modulo}/cambio.ts` : "cambio.txt"}\n6. Pruebas: verificar.mjs${titulo.includes("[necesito]") ? "\nNECESITO: acceso al panel de Meta para leer el píxel" : ""}${titulo.includes("[necesito-clave-plan]") ? "\nNECESITO: clave de la API de pagos para leer los cobros" : ""}${titulo.includes("[necesito-decision-plan]") ? "\nNECESITO: decisión ¿El botón va arriba o abajo? Recomendada: arriba" : ""}${otroRepo}`);
   process.exit(0);
 }
 
@@ -422,6 +424,11 @@ const escribir = (archivo, texto) => {
 if (palabraDeRevisionPrevia()) {
   // No cambia nada: lo dice con la palabra de la revisión previa (y un resumen, como siempre).
   console.log(`RESUMEN: no hice cambios.\n${palabraDeRevisionPrevia()}`);
+  process.exit(0);
+}
+if (titulo.includes("[necesito-decision]") && !prompt.includes("Decisiones que el dueño ya dejó tomadas")) {
+  // Pide una decisión al construir (9-dic-2026): la primera vez lo dice con NECESITO; con la decisión ya tomada en el prompt, sigue y construye.
+  console.log("RESUMEN: me falta una decisión.\nNECESITO: decisión ¿El botón va arriba o abajo? Recomendada: arriba");
   process.exit(0);
 }
 if (titulo.includes("[necesito]")) {
