@@ -2021,6 +2021,9 @@ export const CATEGORIAS_DE_INTENTO = [
   // 9-dic-2026: la sesión del Coordinador dejó de latir 10 min y el reloj del CRM soltó la tarjeta. No cuenta como intento ni como
   // espera seguida, y nunca lleva a ERROR (queda en el historial marcada «no cuenta»).
   "sesion_muerta",
+  // 10-dic-2026: la prueba de arranque falló dos veces (la 2.ª tras UNA reparación automática): nada se subió y va a ERROR con el log,
+  // sin más reparaciones (trabajador-tablero/lib/diagnostico.mjs: SIN_REPARACION_AUTOMATICA).
+  "prueba_de_arranque",
   "otra",
 ] as const;
 export type CategoriaDeIntento = (typeof CATEGORIAS_DE_INTENTO)[number];

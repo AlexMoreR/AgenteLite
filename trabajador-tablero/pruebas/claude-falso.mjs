@@ -310,6 +310,18 @@ if (prompt.startsWith("Eres el RESOLVEDOR DE CHOQUES")) {
   process.exit(0);
 }
 
+// La reparación del arranque (10-dic-2026, repararElArranque): escribe arreglo-del-arranque.txt. [arreglo-nada] no cambia nada.
+// Anota el prompt entero en CLAUDE_FALSO_LOG.arreglo (así las pruebas ven el log y la causa que se le pasaron).
+if (prompt.startsWith("Eres el Agente que arregla el arranque")) {
+  if (process.env.CLAUDE_FALSO_LOG) fs.appendFileSync(`${process.env.CLAUDE_FALSO_LOG}.arreglo`, `${JSON.stringify({ argumentos, cwd: process.cwd(), titulo, prompt })}\n`);
+  if (titulo.includes("[arreglo-nada]")) console.log("RESUMEN: no supe qué cambiar.");
+  else {
+    fs.writeFileSync("arreglo-del-arranque.txt", `${titulo}\n`);
+    console.log("RESUMEN: arreglé lo que impedía arrancar.");
+  }
+  process.exit(0);
+}
+
 // Dividir una tarea (promptDePartir): contesta un JSON con 2 partes.
 if (prompt.includes("DIVIDIR en partes pequeñas")) {
   console.log(JSON.stringify({ partes: [{ titulo: "Primera mitad", detalle: "Hacer la primera mitad (archivos a, b)." }, { titulo: "Segunda mitad", detalle: "Hacer la segunda mitad (archivos c, d)." }] }));

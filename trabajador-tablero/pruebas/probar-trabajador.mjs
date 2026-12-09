@@ -4240,6 +4240,25 @@ process.exit(real.status ?? 1);
     sinRestos();
   });
 
+  await prueba("subida que falla y se deshace (10-dic-2026): lee el log con --since de la hora de la subida y, sin líneas, dice el comando y qué devolvió", async () => {
+    const id = nueva("Abonos sin log", "SUBIENDO", { plan: "El plan" });
+    const { rama, commit, base } = ramaEnElRemoto("causa-since", "causa-since.txt", "since\n");
+    Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
+    const sshAntes = leerLog(LOGS.ssh).length;
+    // El comando configurado ya trae una ventana fija (--since 10m): se reemplaza por la hora ISO de la subida.
+    const sinLog = crearConfig({}, { logsArranque: "docker logs --since 10m --tail 400 crm-app 2>&1" });
+    const resultado = await vueltaQueNoArranca(sinLog, { base, commit });
+    assert.equal(resultado.ok, false);
+    const leidas = leerLog(LOGS.ssh).slice(sshAntes).map((l) => l.remoto);
+    assert.ok(leidas.some((c) => /^docker logs --since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ --tail 400 crm-app 2>&1$/.test(c)), `leyó con --since ISO: ${leidas.join(" | ")}`);
+    assert.ok(!leidas.some((c) => /--since 10m/.test(c)), "ya no usa la ventana fija de 10 min");
+    const error = llamadas.findLast((l) => l.accion === "error" && l.id === id).cuerpo;
+    assert.equal(error.reversion.ok, true);
+    assert.ok(error.reversion.ultimas.length > 0, "el log adjunto nunca queda vacío");
+    assert.ok(error.reversion.ultimas.some((linea) => /^Comando: docker logs --since \S+ --tail 400 crm-app/.test(linea) && /Devolvió: código 0/.test(linea)), error.reversion.ultimas.join(" | "));
+    sinRestos();
+  });
+
   await prueba("subida cuyo CI de GitHub falla (9-dic-2026): NO lee los registros de arranque y la causa dice «Falló el CI de GitHub»", async () => {
     const id = nueva("Abonos con CI roto", "SUBIENDO", { plan: "El plan" });
     const { rama, commit, base } = ramaEnElRemoto("ci-roto-sin-logs", "ci-roto-sin-logs.txt", "cuatro\n");

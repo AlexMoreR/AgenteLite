@@ -95,7 +95,7 @@ export function envDeLaPrueba(produccion, { nombre, puerto }) {
 /**
  * Prueba que la imagen del commit arranca. `ejecutar(comando, { cwd, entrada, timeoutMs, env })` es `correr` de procesos.mjs
  * (las pruebas le ponen otro). `repo` trae pruebaDeArranque y la config del ssh va en `repo.ssh` o `ssh`.
- * -> { ok, segundos, lineasLog, salto?, motivo? }
+ * -> { ok, segundos, lineasLog, salto?, motivo?, lecturaDelLog? } (lecturaDelLog: el comando de logs que se corrió y lo que devolvió, para decirlo cuando no hay ninguna línea)
  */
 export function pruebaDeArranque({ repo, commit, carpeta, ejecutar = correr, ssh = null, ahora = Date.now, dormir = esperar } = {}) {
   const turno = fila.then(() => pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dormir }));
@@ -113,7 +113,8 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
   /** Las líneas del log sin ningún valor de producción: lo que sale de acá llega a la tarjeta y al registro. */
   const guardarLog = (texto) => lineasLog.push(...ultimasLineas(censurar(texto, secretos)));
   let limpieza = null;
-  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...extra, ...(extra?.motivo ? { motivo: censurar(extra.motivo, secretos) } : {}) });
+  let lecturaDelLog = null;
+  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...(lecturaDelLog ? { lecturaDelLog } : {}), ...extra, ...(extra?.motivo ? { motivo: censurar(extra.motivo, secretos) } : {}) });
   try {
     if (!bloque?.activo) return { ok: true, segundos: 0, lineasLog, salto: true, motivo: "la prueba de arranque está apagada" };
     if (!conexion?.destino) return nada({ motivo: "falta ssh.destino en la configuración del Coordinador: no se puede probar el arranque" });
@@ -206,6 +207,7 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
     // 5) El log, siempre (las últimas 60 líneas).
     const log = await remoto(bloque.logs, { timeoutMs: 60_000 });
     guardarLog(salida(log));
+    lecturaDelLog = { comando: conValores(bloque.logs, valores), codigo: log.codigo, salida: censurar(log.salida ?? "", secretos), errores: censurar(log.errores ?? "", secretos), vencido: Boolean(log.vencido) };
     if (respondio) return { ok: true, segundos: segundos(), lineasLog };
     return nada({ motivo: `La app de prueba no respondió 200 con el commit en ${segundosDeEspera} s (última respuesta: ${ultimaRespuesta || "ninguna"}).` });
   } catch (error) {

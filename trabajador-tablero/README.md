@@ -946,6 +946,52 @@ Tres partes, una sola idea: el dueño no abre sesiones, links ni registros; el C
    sigue siendo la pregunta y termina en «?». Si no quedó causa, dice qué se intentó leer y por qué no alcanzó. La prueba
    `probar-fallas-repetidas.mjs` recorre todas las categorías y falla si reaparece un texto de «mirar».
 
+## La prueba de arranque antes de subir (10-dic-2026, `lib/prueba-de-arranque.mjs`)
+
+Antes de empujar a `main`, el Coordinador arma la imagen de producción del commit en el servidor y la prende en un contenedor
+de prueba (red interna sin salida al exterior, una base Postgres vacía y desechable, las mismas variables que el contenedor de
+producción pero con `DATABASE_URL` de la base desechable). Si `/api/version` no responde 200 con el commit, **no se sube nada**.
+Va después del ensayo de la migración y antes del push; limpia contenedores, base, red e imagen siempre, también si falló.
+
+- **El bloque `pruebaDeArranque`** de cada repo en `config.json` (ver `config.example.json`): `activo`, `construir`, `variables`,
+  `correr`, `esperar` (`url`, por defecto `/api/version`, y `segundos`, 300 por defecto), `logs` y `limpiar`. Los comandos van por
+  `ssh` y llevan `{commit}`, `{nombre}`, `{imagen}`, `{red}` y `{baseDeDatos}`. Las variables de producción viajan por stdin
+  (`--env-file /dev/stdin`), nunca por la línea de comandos, y se censuran del log que llega a la tarjeta.
+- **Cómo apagarla**: `"activo": false` en el bloque (o quitar el bloque). Sin bloque o apagada no corre ni toca el servidor.
+- **Si falta memoria o disco** al armar la imagen o prender la base (código 137, «Cannot allocate memory», «no space left on
+  device»), la prueba **se salta**: limpia, deja `⚠ prueba de arranque saltada: …` en las pruebas de la tarjeta y la subida sigue
+  como siempre. Una falla del ssh o de la red se reintenta una vez antes de contarla.
+
+### Reparación automática y el aviso `arranque` (parte 2)
+
+Si la prueba de arranque falla, el Coordinador **no** sube y tampoco tira la tarjeta a otra vuelta de reparar:
+
+1. Manda **UN** intento de reparación por el camino de «reparar» (`bloqueDeReparacion` + el modelo del paso `reparar`): una sesión
+   corta de Claude (solo edita archivos, sin Bash ni subagentes) con el log de la prueba y la causa en sencillo. Si la causa es una
+   migración, se le pide una migración **nueva, aditiva y escrita a mano** (carpeta nueva en `prisma/migrations` con `BEGIN/COMMIT`
+   e `IF NOT EXISTS`). Lo que cambie queda en un commit nuevo de la rama; si toca un `.env`, se descarta.
+2. Con ese commit repite el ensayo de la migración y la prueba de arranque. Si pasa, sube con la línea
+   `✔ prueba de arranque: la reparación automática lo arregló`.
+3. Si falla otra vez (o la reparación no cambió nada), la tarjeta queda en **ERROR** con el log y la categoría `prueba_de_arranque`
+   (no se repara más: `SIN_REPARACION_AUTOMATICA`) y se manda **UN** aviso `arranque` al dueño. No suma al
+   `TOPE_INTENTOS_DE_SUBIDA` ni crea la tarjeta «Arreglo de subida»: no se subió nada, así que no hay reversión.
+   Un límite de uso de Claude o un corte del Coordinador durante la reparación siguen su camino de siempre, sin aviso.
+
+El aviso es `crm.aviso(texto, "arranque", tarjetaId)` (`POST /api/trabajador/aviso`): **3 líneas o menos**, en sencillo (qué tarjeta,
+qué pasó y la causa). El CRM lo manda al WhatsApp del dueño por la línea Admin, como «necesita»; respeta el silencio de 9 p. m. a
+7 a. m. y deja un candado por tarjeta (`coord:arranque:<id>`, 3 horas) para no repetirlo.
+
+### El log de una subida que falló: `--since` y nunca vacío
+
+Las lecturas de logs de una subida real que se deshizo (la del arranque del contenedor antes de deshacer, `repo.logsArranque` o
+`ssh.logs`, y la de después de deshacer) usan `docker logs --since <hora ISO de la subida>` en vez de la ventana fija de 3 o 10 min
+(`conLogDesde` en `lib/diagnostico.mjs`). Si el comando configurado ya trae `--since`, se reemplaza; un comando que no es
+`docker logs` queda como está. La vigilancia de 30 min sigue usando la ventana del comando.
+
+Si aun así no hay ninguna línea, la tarjeta lleva «Comando: … / Devolvió: código N; stderr: …» (`textoSinLineasDeLog`): nunca un
+error vacío ni «No quedó causa». Y si el log dice «Missing env», «environment variable» o «X is not defined» (X en MAYÚSCULAS_CON_GUION),
+la causa es «Falta una variable: X».
+
 ## Pruebas
 
 ```

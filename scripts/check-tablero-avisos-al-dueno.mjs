@@ -767,6 +767,30 @@ await prueba("tarjetaId: de otro negocio, borrada, inexistente, mal escrita o si
   }
 });
 
+await prueba("arranque (10-dic): el tipo pasa, URGENTE, sale al dueño por Admin aunque esté 'solo urgentes', clave por tarjeta (candado), silencio de noche y 3 líneas intactas", async () => {
+  reiniciar();
+  guardarNumero();
+  const texto = 'No se subió "Variable nueva": no arrancó en la prueba.\nPasó: falló otra vez después de la reparación.\nCausa: Faltó una configuración del servidor al arrancar. Falta una variable: AUTH_SECRET.';
+  assert.equal(avisos.TIPOS_DEL_COORDINADOR.includes("arranque"), true);
+  assert.equal(avisos.esAvisoTecnico("arranque"), false, "va al dueño, no a Emanuel");
+  assert.equal(avisos.prioridadDelAviso("arranque", texto), "URGENTE");
+  assert.equal(avisos.claveDelAvisoDelCoordinador("arranque", texto, "tarj1"), "coord:arranque:tarj1");
+  assert.equal(avisos.claveDelAvisoDelCoordinador("arranque", "otro texto", "tarj1"), "coord:arranque:tarj1", "el candado es por tarjeta, no por texto");
+  // De noche no sale: queda en la página y se contesta silenciado.
+  assert.deepEqual(await avisos.registrarAvisoDelCoordinador("ws1", "arranque", texto, NOCHE, "tarj1"), { silenciado: true });
+  assert.equal(estado.enviados.length, 0);
+  // De día sale al dueño con las 3 líneas tal cual (sin cambiar la última por el «Ver:»).
+  const salio = await avisos.registrarAvisoDelCoordinador("ws1", "arranque", texto, DIA, "tarj1");
+  assert.equal(salio.salio, true);
+  assert.equal(estado.enviados.length, 1);
+  assert.equal(estado.enviados[0].phoneNumber, "573001112233", "al dueño");
+  assert.equal(estado.enviados[0].text, texto);
+  // La misma tarjeta con otro texto no repite el aviso antes de 3 horas.
+  const luego = new Date(DIA.getTime() + 60 * 60_000);
+  assert.deepEqual(await avisos.registrarAvisoDelCoordinador("ws1", "arranque", `${texto} (otra vez)`, luego, "tarj1"), { repetido: true });
+  assert.equal(estado.enviados.length, 1);
+});
+
 await prueba("tarjetaId: registrarAvisoDelCoordinador sin el parámetro guarda como antes; sin 'solo urgentes' cambia solo la línea Ver; uno no urgente no sale", async () => {
   prenderAprobaciones();
   guardarNumero();

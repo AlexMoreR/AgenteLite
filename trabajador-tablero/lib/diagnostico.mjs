@@ -52,6 +52,9 @@ export const CATEGORIAS = [
   "depende_de_sin_main",
   // 29-nov-2026 («preguntar antes de planear»): al agente le faltó una decisión del dueño y asumió algo. No cuenta como intento.
   "decision_faltante",
+  // 10-dic-2026: la prueba de arranque falló, el Coordinador la reparó UNA vez y volvió a fallar: nada se subió y la tarjeta queda
+  // en ERROR con el log (más un solo aviso «arranque» al dueño). No se repara más: reintentar da lo mismo.
+  "prueba_de_arranque",
   "otra",
 ];
 
@@ -59,7 +62,7 @@ export const CATEGORIAS = [
  * Las categorías que NO se reparan solas (29-oct-2026, 62 % del uso semanal se fue en reintentos ciegos): van directo al
  * dueño con el link y la línea de qué necesita. Repetirlas no cambia nada hasta que alguien encuentre la causa.
  */
-export const SIN_REPARACION_AUTOMATICA = ["nube_pregunta", "plan_con_preguntas", "revision_no_paso", "nube_sin_acceso_repo", "zona", "choque_de_logica", "depende_de_sin_main", "decision_faltante"];
+export const SIN_REPARACION_AUTOMATICA = ["nube_pregunta", "plan_con_preguntas", "revision_no_paso", "nube_sin_acceso_repo", "zona", "choque_de_logica", "depende_de_sin_main", "decision_faltante", "prueba_de_arranque"];
 
 /**
  * 25-nov-2026 (parte 2 de «las 4 fallas repetidas»): la nube sin señal ya no va directo al dueño. Se repara con la estrategia
@@ -263,6 +266,7 @@ const CAUSA_BASE = {
   choque_de_logica: "Lo nuevo de main y el cambio de la tarea no encajan (choque de lógica)",
   repo_equivocado: "El plan nombra archivos de otro repo (repo equivocado)",
   decision_faltante: "Al agente le faltó una decisión del dueño y asumió algo",
+  prueba_de_arranque: "El cambio no arranca en la prueba de arranque (falló también después de repararlo una vez)",
   depende_de_sin_main: "Depende de una tarjeta HECHA a mano o FALLIDA cuyo código no está en main",
   otra: "No se reconoció la causa",
 };
@@ -1229,6 +1233,7 @@ export const NECESITA = {
   nube_sin_acceso_repo: () => "La nube no pudo entrar al repo: ¿la reintento cuando se reconecte GitHub o la cierro?",
   choque_de_logica: (c) => `Lo nuevo de main no encaja con lo pedido${enArchivo(c)}${porCausa(c)}: ¿cambio lo pedido, la parto o la cierro?`,
   zona: "Leer el motivo (No sube: …): si el envío a clientes no se pidió, aclarar el plan y aprobar de nuevo; si sí se pidió, subirlo a mano.",
+  prueba_de_arranque: "Leer el log y la causa (en el detalle de la tarjeta): nada se subió. Si es una variable o una migración, arreglarla a mano o aclarar el plan y aprobar de nuevo.",
   decision_faltante: "Leer qué asumió el agente y, si no es lo que quieres, responder en la tarjeta.",
   otra: (c) => `Falló${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
 };
@@ -1303,10 +1308,30 @@ export function recortarAviso(texto, n = LARGO_MAXIMO_DEL_AVISO, maxLineas = 3) 
 /* ─────────────── la causa de una subida que se deshizo, en palabras sencillas (parte 1 de 3) ── */
 
 /** El arranque del servidor: falta una variable de entorno, la migración de Prisma, entrypoint.sh con error, puerto ocupado. */
-const ARRANQUE_VARIABLE = /Environment variable not found|variable de entorno|missing (?:required )?(?:env|environment)|env(?:ironment)? var(?:iable)?[^\n]{0,40}(?:missing|not set|required|undefined)|is not set in the environment/i;
+const ARRANQUE_VARIABLE = /Environment variable not found|variable de entorno|missing (?:required )?(?:env|environment)|env(?:ironment)? var(?:iable)?[^\n]{0,40}(?:missing|not set|required|undefined)|is not set in the environment|environment variable|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+ is not defined/i;
 const ARRANQUE_MIGRACION = /\bP30(?:0[0-9]|1[0-9])\b|migrate deploy[^\n]*(?:fail|error)|migration[^\n]*(?:failed|fall[oó])|(?:fall[oó]|error)[^\n]*migraci[oó]n/i;
 const ARRANQUE_ENTRYPOINT = /entrypoint\.sh[^\n]*(?:error|fail|fall|exit|code [1-9]|status [1-9])|(?:error|fail|exit)[^\n]*entrypoint\.sh/i;
 const ARRANQUE_PUERTO = /EADDRINUSE|address already in use|port[^\n]{0,30}(?:already|in use)|puerto[^\n]{0,30}ocupado/i;
+/**
+ * El nombre de la variable que falta (UPPER_SNAKE), o "" si el log no la nombra: «Missing env AUTH_SECRET», «Environment
+ * variable not found: X», «environment variable "X"», «X is not defined» (solo con nombre de variable: un "foo is not defined"
+ * en minúsculas es un error del programa, no una variable).
+ */
+const NOMBRES_DE_VARIABLE = [
+  /Environment variable not found:?\s*["'`]?([A-Z][A-Z0-9_]+)/,
+  /missing (?:required )?env(?:ironment)?(?: var(?:iable)?s?)?:?\s*["'`]?([A-Z][A-Z0-9_]+)/i,
+  /environment variable\s*:?\s*["'`]?([A-Z][A-Z0-9]*_[A-Z0-9_]+)/i,
+  /\b([A-Z][A-Z0-9]*_[A-Z0-9_]+) is not (?:defined|set)/,
+];
+export function nombreDeLaVariable(texto) {
+  const limpio = String(texto ?? "");
+  for (const regla of NOMBRES_DE_VARIABLE) {
+    const calce = limpio.match(regla);
+    if (calce?.[1] && calce[1] === calce[1].toUpperCase()) return calce[1];
+  }
+  return "";
+}
+
 /** Un error del programa: los de JavaScript, módulos que faltan y los de Next o del build. */
 const CODIGO_BUILD = /Type error:|Failed to compile|Build error|Module not found|next build[^\n]*(?:fail|error)|build fall[oó]|ERROR: build/i;
 const CODIGO_PROGRAMA = /\b(?:TypeError|ReferenceError|SyntaxError|RangeError)\b|Cannot find module|Unhandled(?: promise)? rejection|PrismaClient\w*Error|⨯ /i;
@@ -1367,7 +1392,12 @@ export function causaDeLaSubidaFallida({ motivo = "", logs = "", vigilancia = fa
   // 29-nov-2026: `ultimas` = las últimas 30 líneas de lo que se leyó del servidor o de GitHub (van adjuntas al /error).
   const ultimas = String(logs ?? "").trimEnd().split(/\r?\n/).filter((linea) => linea.trim()).slice(-30).map((linea) => recortar(linea, 300));
   const con = (clase, frase, regla) => ({ clase, sencilla: FRASES_DE_LA_CAUSA[frase], lineas: lineasQueMuestran(texto, regla), ultimas });
-  if (ARRANQUE_VARIABLE.test(texto)) return con("arranque", "variable", ARRANQUE_VARIABLE);
+  if (ARRANQUE_VARIABLE.test(texto)) {
+    // 10-dic-2026: la causa dice «falta una variable» y cuál es, si el log la nombra.
+    const variable = nombreDeLaVariable(texto);
+    const causa = con("arranque", "variable", ARRANQUE_VARIABLE);
+    return variable ? { ...causa, sencilla: `${causa.sencilla} Falta una variable: ${variable}.`, variable } : causa;
+  }
   if (ARRANQUE_MIGRACION.test(texto)) return con("arranque", "migracion", new RegExp(`${ARRANQUE_MIGRACION.source}|${ARRANQUE_ENTRYPOINT.source}`, "i"));
   if (ARRANQUE_ENTRYPOINT.test(texto)) return con("arranque", "entrypoint", ARRANQUE_ENTRYPOINT);
   if (ARRANQUE_PUERTO.test(texto)) return con("arranque", "puerto", ARRANQUE_PUERTO);
@@ -1378,6 +1408,34 @@ export function causaDeLaSubidaFallida({ motivo = "", logs = "", vigilancia = fa
   // La vigilancia vio fallas nuevas que no son de arranque ni de la red: son del programa.
   if (vigilancia && /l[ií]nea\(s\) de falla nueva|\[minuto \d+\]/i.test(texto)) return con("codigo", "vigilancia", LINEA_DE_FALLA);
   return con("desconocida", "desconocida", LINEA_DE_FALLA);
+}
+
+/**
+ * El comando de logs de una subida real que falló, leído desde la hora de la subida (10-dic-2026): `docker logs --since <hora ISO>`
+ * en vez de la ventana fija de 3 o 10 min. Si el comando ya trae --since, se reemplaza; si es un `docker logs` sin él, se le agrega;
+ * un comando que no es `docker logs` (un guion propio) queda como está.
+ */
+export function conLogDesde(comando, desde) {
+  const texto = String(comando ?? "");
+  const ms = desde instanceof Date ? desde.getTime() : Number(desde);
+  if (!texto || !Number.isFinite(ms)) return texto;
+  const hora = new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  if (/--since(?:=|\s+)\S+/.test(texto)) return texto.replace(/--since(?:=|\s+)\S+/, `--since ${hora}`);
+  return /docker\s+logs\b/.test(texto) ? texto.replace(/docker\s+logs\b/, `docker logs --since ${hora}`) : texto;
+}
+
+/**
+ * El texto de la falla cuando NO hay ninguna línea de log (10-dic-2026): el comando que se corrió, su código de salida y su
+ * stderr. Así un error nunca queda vacío ni dice «No quedó causa». `resultado`: { codigo, salida, errores, vencido }.
+ * -> "Comando: <comando> / Devolvió: código <n>; stderr: <…>"
+ */
+export function textoSinLineasDeLog(comando, resultado = {}) {
+  const dicho = Array.isArray(comando) ? comando.join(" ") : String(comando ?? "");
+  const codigo = resultado?.vencido ? "se agotó el tiempo" : resultado?.codigo === undefined || resultado?.codigo === null ? "sin código" : `código ${resultado.codigo}`;
+  const errores = String(resultado?.errores ?? "").trim();
+  const salida = String(resultado?.salida ?? "").trim();
+  const stderr = errores ? recortar(errores.split(/\r?\n/).slice(-5).join(" | "), 400) : "vacío";
+  return `Comando: ${recortar(dicho.replace(/\s+/g, " ").trim() || "(ninguno)", 300)} / Devolvió: ${codigo}; stderr: ${stderr}${salida ? "" : "; stdout: vacío"}`;
 }
 
 /** La causa de una reversión en una línea: el "Detalle técnico" si lo hay (es lo que de verdad falló), si no la primera línea. */

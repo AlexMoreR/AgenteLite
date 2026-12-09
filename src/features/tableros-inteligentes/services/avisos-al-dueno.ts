@@ -175,15 +175,18 @@ export const claveAvisosDeAprobacion = (workspaceId: string) => `${PREFIJO_AVISO
 /** El ajuste que usaba el aviso del Coordinador antes de que existiera la caja de Mi empresa. */
 const claveTelefonoViejo = (workspaceId: string) => `trabajador:aviso-telefono:${workspaceId}`;
 
-export const TIPOS_DE_AVISO = ["caido", "sin_trabajo", "trabado", "necesita", "limite", "aprobar_en_pantalla", "cupos", "quieta"] as const;
+export const TIPOS_DE_AVISO = ["caido", "sin_trabajo", "trabado", "necesita", "limite", "aprobar_en_pantalla", "cupos", "quieta", "arranque"] as const;
 export type TipoDeAviso = (typeof TIPOS_DE_AVISO)[number];
 
 /** Los avisos técnicos: los atiende Emanuel. Los que piden dinero, Meta Ads o una clave no están acá. */
 const TIPOS_TECNICOS: readonly TipoDeAviso[] = ["caido", "sin_trabajo", "trabado", "limite", "cupos"];
 export const esAvisoTecnico = (tipo: TipoDeAviso): boolean => TIPOS_TECNICOS.includes(tipo);
 
-/** Lo que puede mandar el Coordinador (los otros tres los calcula el servidor). */
-export const TIPOS_DEL_COORDINADOR: readonly TipoDeAviso[] = ["limite", "necesita", "cupos"];
+/**
+ * Lo que puede mandar el Coordinador (los otros los calcula el servidor). "arranque" (10-dic-2026): la prueba de arranque
+ * falló dos veces y nada se subió; va al WhatsApp del dueño por la línea Admin, un solo aviso por tarjeta.
+ */
+export const TIPOS_DEL_COORDINADOR: readonly TipoDeAviso[] = ["limite", "necesita", "cupos", "arranque"];
 
 const MS_MINUTO = 60_000;
 const MS_HORA = 3_600_000;
@@ -520,6 +523,8 @@ const ES_UNA_SUBIDA_DESHECHA = /^\s*Se deshizo una subida/i;
  */
 export function prioridadDelAviso(tipo: TipoDeAviso, motivo?: string | null): Prioridad {
   if (esAvisoTecnico(tipo) || tipo === "quieta") return "MEDIA";
+  // Lo que no pudo subir por no arrancar le importa al dueño: llega al WhatsApp aunque esté prendido "solo urgentes".
+  if (tipo === "arranque") return "URGENTE";
   if (tipo === "necesita") {
     if (ES_UNA_SUBIDA_DESHECHA.test(motivo ?? "")) return "MEDIA";
     return esDeDineroMetaOClave(motivo ?? "") || ES_UNA_DUDA_DE_NEGOCIO.test(motivo ?? "") ? "URGENTE" : "ALTA";
@@ -1532,6 +1537,8 @@ export function claveDelAvisoDelCoordinador(tipo: string, texto: string, tarjeta
   const id = idDeTarjetaValido(tarjetaId);
   // Cupos sin usar (31-oct-2026): clave fija, porque el texto cambia cada minuto ("hace 12 min").
   if (tipo === "cupos") return "coord:cupos";
+  // Arranque (10-dic-2026): el candado es por tarjeta (no por texto): la misma tarjeta no repite el aviso antes de 3 horas.
+  if (tipo === "arranque" && id) return `coord:arranque:${id}`;
   return tipo === "necesita" && id ? `coord:necesita:${id}:${texto}` : `coord:${tipo}:${texto}`;
 }
 
@@ -1549,7 +1556,7 @@ export function conVerDeLaTarjeta(texto: string, tarjetaId: string): string {
 }
 
 /**
- * Un aviso que manda el Coordinador (POST /api/trabajador/aviso): solo "limite", "necesita" o "cupos"; otro tipo, o sin
+ * Un aviso que manda el Coordinador (POST /api/trabajador/aviso): solo "limite", "necesita", "cupos" o "arranque"; otro tipo, o sin
  * tipo, se descarta sin error. Respeta interruptor, silencio y el "uno por problema cada 3 horas".
  * `tarjetaId` (opcional, 30-oct-2026): la tarjeta de la que habla, ya comprobada del negocio por quien llama.
  */
@@ -1604,10 +1611,11 @@ export async function registrarAvisoDelCoordinador(
     await guardarEstadoDeAvisos(workspaceId, estado);
     return { salio: false, motivo: "no es urgente: quedó en la página de alertas" };
   }
-  const textoComun = soloUrgentes ? textoDeVariasUrgentes([titulo]) : texto;
+  const textoComun = soloUrgentes && tipo !== "arranque" ? textoDeVariasUrgentes([titulo]) : texto;
   // Un urgente de una sola tarjeta lleva a esa tarjeta, no a la lista de alertas.
   const tarjeta = idDeTarjetaValido(tarjetaId);
-  const textoAviso = prioridad === "URGENTE" && tarjeta ? conVerDeLaTarjeta(textoComun, tarjeta) : textoComun;
+  // El de arranque ya trae sus 3 líneas (tarjeta, qué pasó, causa): no se le cambia la última por el "Ver:".
+  const textoAviso = prioridad === "URGENTE" && tarjeta && tipo !== "arranque" ? conVerDeLaTarjeta(textoComun, tarjeta) : textoComun;
   const envio = sistemas ? await enviarDesdeAdmin(workspaceId, sistemas.numero, textoAviso) : await enviarAlDueno(workspaceId, textoAviso);
   if (envio.salio) {
     estado.avisados[clave] = ahora.toISOString();

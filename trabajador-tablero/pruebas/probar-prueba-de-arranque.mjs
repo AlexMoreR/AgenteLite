@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { completarConfig } from "../lib/config.mjs";
-import { ErrorDeEtapa, subir } from "../lib/etapas.mjs";
+import { SIN_REPARACION_AUTOMATICA, conLogDesde, nombreDeLaVariable, causaDeLaSubidaFallida, textoSinLineasDeLog } from "../lib/diagnostico.mjs";
+import { ErrorDeEtapa, subir, textoDelAvisoDeArranque } from "../lib/etapas.mjs";
 import { censurar, pruebaDeArranque } from "../lib/prueba-de-arranque.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,8 @@ const REPO = path.join(T, "aizencrm");
 const PUSHES = path.join(T, "pushes.log");
 const LOG_SSH = path.join(T, "ssh.log");
 process.env.SSH_FALSO_LOG = LOG_SSH;
+const LOG_CLAUDE = path.join(T, "claude.log");
+process.env.CLAUDE_FALSO_LOG = LOG_CLAUDE;
 
 fs.mkdirSync(REPO);
 execFileSync("git", ["init", "--bare", "-b", "main", REMOTO], { stdio: "ignore" });
@@ -75,14 +78,21 @@ const configDe = (bloque = BLOQUE) =>
     limites: { esperaMaximaMinutos: 0 },
     git: { nombre: "Trabajador de prueba", correo: "trabajador@x.co" },
     ssh: { comando: [process.execPath, path.join(AQUI, "ssh-falso.mjs")], destino: "prueba@servidor-falso", psql: "psql -U postgres" },
+    comandoClaude: [process.execPath, path.join(AQUI, "claude-falso.mjs")],
     repos: { aizencrm: { subirSolo: false, ramaBase: "main", remoto: "origin", ruta: REPO, verificar: [], pruebas: [], ...(bloque === null ? {} : { pruebaDeArranque: bloque }) } },
   });
 const registroFalso = () => ({ info: () => {}, aviso: () => {}, error: () => {}, carpeta: null, guardarIntento: () => null });
-const tarjetaDe = (id, rama, commit) => ({ id, titulo: "Cambio de prueba", repo: "aizencrm", estado: "SUBIENDO", plan: "El plan", resultado: { paso: true, rama, commit, base: BASE, subeSolo: true } });
-const subirCon = (config, tarjeta) => subir({ config, registro: registroFalso(), alSoltarPuesto: () => {}, fase: () => {} }, tarjeta);
+const tarjetaDe = (id, rama, commit, titulo = "Cambio de prueba") => ({ id, titulo, repo: "aizencrm", estado: "SUBIENDO", plan: "El plan", resultado: { paso: true, rama, commit, base: BASE, subeSolo: true } });
+/** El crm falso: anota cada crm.aviso(texto, tipo, tarjetaId). */
+const avisos = [];
+const crmFalso = { aviso: async (texto, tipo, tarjetaId) => void avisos.push({ texto, tipo, tarjetaId }) };
+const subirCon = (config, tarjeta) => subir({ config, crm: crmFalso, registro: registroFalso(), alSoltarPuesto: () => {}, fase: () => {} }, tarjeta);
+const leerJson = (archivo) => (fs.existsSync(archivo) ? fs.readFileSync(archivo, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const reiniciar = () => {
   fs.rmSync(LOG_SSH, { force: true });
   fs.rmSync(PUSHES, { force: true });
+  fs.rmSync(`${LOG_CLAUDE}.arreglo`, { force: true });
+  avisos.length = 0;
 };
 
 try {
@@ -128,6 +138,116 @@ try {
     assert.ok(!/No quedó causa/.test(error.message), "trae causa");
     assert.ok(comandosSsh().some((c) => c.startsWith("docker rm -f prueba-arranque-")), "corrió limpiar aunque falló");
     assert.equal(g(REMOTO, "rev-parse", "main"), mainAntes, "main no se movió");
+  });
+
+  await prueba("falla dos veces: aviso arranque", async () => {
+    reiniciar();
+    process.env.SSH_FALSO_ARRANQUE = "muere";
+    const mainAntes = g(REMOTO, "rev-parse", "main");
+    const { rama, commit } = ramaNueva("muere-dos-veces");
+    let error;
+    try {
+      await subirCon(configDe(), tarjetaDe("dddddddd5", rama, commit, "Variable nueva"));
+    } catch (e) {
+      error = e;
+    }
+    assert.ok(error instanceof ErrorDeEtapa, `lanzó ErrorDeEtapa: ${error}`);
+    // UN solo aviso «arranque», de 3 líneas o menos, con la tarjeta.
+    assert.equal(avisos.length, 1, `crm.aviso se llamó una sola vez: ${JSON.stringify(avisos)}`);
+    assert.equal(avisos[0].tipo, "arranque");
+    assert.equal(avisos[0].tarjetaId, "dddddddd5");
+    assert.ok(avisos[0].texto.split("\n").length <= 3, avisos[0].texto);
+    assert.match(avisos[0].texto, /Variable nueva/);
+    assert.match(avisos[0].texto, /Causa: .*AUTH_SECRET_NUEVA/, "la causa nombra la variable que falta");
+    // No hubo push, ni se tocó main.
+    assert.equal(pushes().length, 0, "el git push NUNCA se llamó");
+    assert.equal(g(REMOTO, "rev-parse", "main"), mainAntes, "main no se movió");
+    // La tarjeta queda en ERROR con el log, sin reparación automática del Coordinador (ni «Arreglo de subida»: no hubo reversión).
+    assert.equal(error.categoria, "prueba_de_arranque");
+    assert.ok(SIN_REPARACION_AUTOMATICA.includes(error.categoria), "no se repara más");
+    assert.equal(error.reversion, null, "no se subió nada: no hay reversión ni arreglo de subida");
+    assert.match(error.message, /^La prueba de arranque falló\. Falló dos veces/);
+    assert.match(error.message, /Missing env AUTH_SECRET_NUEVA/, "el log va en el error");
+    // UNA sola reparación, con el log y la causa; y el ensayo + la prueba se repitieron (dos builds).
+    const arreglos = leerJson(`${LOG_CLAUDE}.arreglo`);
+    assert.equal(arreglos.length, 1, "una sola reparación");
+    assert.match(arreglos[0].prompt, /Missing env AUTH_SECRET_NUEVA/);
+    assert.match(arreglos[0].prompt, /CAUSA: Faltó una configuración del servidor/);
+    assert.ok(!/migraci[oó]n nueva/i.test(arreglos[0].prompt) && !/MIGRACIÓN/.test(arreglos[0].prompt), "no es de migración");
+    assert.equal(comandosSsh().filter((c) => /docker build/.test(c)).length, 2, "la prueba de arranque se repitió");
+  });
+
+  await prueba("falla y la reparación lo arregla: se sube", async () => {
+    reiniciar();
+    // Muere la 1.ª vez y arranca la 2.ª: el escenario (en un archivo, porque el ssh ya lleva su entorno) cambia al armar la 2.ª imagen.
+    const escenario = path.join(T, "escenario.txt");
+    process.env.SSH_FALSO_ARRANQUE_ARCHIVO = escenario;
+    fs.writeFileSync(escenario, "muere");
+    const cambiar = setInterval(() => {
+      if (comandosSsh().filter((c) => /docker build/.test(c)).length >= 2) fs.writeFileSync(escenario, "arranca");
+    }, 2);
+    const { rama, commit } = ramaNueva("se-arregla");
+    try {
+      const resultado = await subirCon(configDe(), tarjetaDe("eeeeeeee6", rama, commit));
+      assert.equal(pushes().length, 1, "sube después de arreglarlo");
+      assert.equal(avisos.length, 0, "sin aviso: se arregló solo");
+      assert.ok(resultado.pruebas.some((linea) => /la reparación automática lo arregló/.test(linea)), resultado.pruebas.join(" | "));
+      assert.equal(leerJson(`${LOG_CLAUDE}.arreglo`).length, 1);
+    } finally {
+      clearInterval(cambiar);
+      delete process.env.SSH_FALSO_ARRANQUE_ARCHIVO;
+    }
+  });
+
+  await prueba("log vacío: dice el comando y qué devolvió", async () => {
+    reiniciar();
+    process.env.SSH_FALSO_ARRANQUE = "muere-sin-log";
+    const { rama, commit } = ramaNueva("sin-log");
+    let error;
+    try {
+      // [arreglo-nada]: la reparación no cambia nada, así que se avisa sin repetir la prueba.
+      await subirCon(configDe(), tarjetaDe("ffffffff7", rama, commit, "Sin log [arreglo-nada]"));
+    } catch (e) {
+      error = e;
+    }
+    assert.ok(error instanceof ErrorDeEtapa, `lanzó ErrorDeEtapa: ${error}`);
+    assert.match(error.message, /Comando: docker logs --tail 60 prueba-arranque-[0-9a-f]+ 2>&1 \/ Devolvió: código 0; stderr: vacío/, error.message);
+    assert.ok(!/No quedó causa|\(el log de la prueba quedó vacío\)/.test(error.message), "nunca un error vacío");
+    assert.equal(pushes().length, 0);
+    assert.equal(avisos.length, 1);
+    assert.equal(avisos[0].tipo, "arranque");
+  });
+
+  await prueba("diagnóstico: variable que falta con su nombre, --since y texto sin líneas", () => {
+    for (const [log, nombre] of [
+      ["Error: Missing env AUTH_SECRET", "AUTH_SECRET"],
+      ["Error: Environment variable not found: DATABASE_URL.", "DATABASE_URL"],
+      ["throw new Error('Invalid environment variable \"STRIPE_KEY\"')", "STRIPE_KEY"],
+      ["ReferenceError: AUTH_URL is not defined", "AUTH_URL"],
+    ]) {
+      assert.equal(nombreDeLaVariable(log), nombre, log);
+      const causa = causaDeLaSubidaFallida({ motivo: "", logs: log });
+      assert.equal(causa.clase, "arranque", log);
+      assert.match(causa.sencilla, new RegExp(`Falta una variable: ${nombre}\\.`), causa.sencilla);
+    }
+    // «x is not defined» en minúsculas es un error del programa, no una variable.
+    assert.equal(causaDeLaSubidaFallida({ motivo: "", logs: "ReferenceError: saludo is not defined" }).clase, "codigo");
+    const desde = Date.UTC(2026, 11, 10, 15, 30, 5, 123);
+    assert.equal(conLogDesde("docker logs --since 3m --tail 400 crm 2>&1", desde), "docker logs --since 2026-12-10T15:30:05Z --tail 400 crm 2>&1");
+    assert.equal(conLogDesde("docker logs --since=10m crm", desde), "docker logs --since 2026-12-10T15:30:05Z crm");
+    assert.equal(conLogDesde("docker logs --tail 60 crm", desde), "docker logs --since 2026-12-10T15:30:05Z --tail 60 crm");
+    assert.equal(conLogDesde("logs-falso-arranque", desde), "logs-falso-arranque", "un guion propio queda como está");
+    assert.equal(textoSinLineasDeLog("docker logs x", { codigo: 1, salida: "", errores: "No such container: x" }), "Comando: docker logs x / Devolvió: código 1; stderr: No such container: x; stdout: vacío");
+    assert.match(textoSinLineasDeLog(["ssh", "h", "docker logs x"], { vencido: true }), /^Comando: ssh h docker logs x \/ Devolvió: se agotó el tiempo; stderr: vacío/);
+  });
+
+  await prueba("el aviso «arranque»: 3 líneas o menos, en sencillo", () => {
+    const falla = { causa: causaDeLaSubidaFallida({ motivo: "", logs: "Error: Missing env AUTH_SECRET" }), lineas: "x", motivo: "" };
+    const texto = textoDelAvisoDeArranque("Una tarjeta con un título muy largo ".repeat(10), { falla, porQue: "falló otra vez después de la reparación" });
+    assert.ok(texto.split("\n").length <= 3, texto);
+    assert.ok(texto.length <= 500, `${texto.length}`);
+    assert.match(texto, /^No se subió "/);
+    assert.match(texto, /Causa: .*AUTH_SECRET/);
   });
 
   await prueba("apagada o sin el bloque: no corre ni toca el servidor", async () => {
