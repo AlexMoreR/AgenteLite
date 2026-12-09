@@ -452,7 +452,8 @@ await pruebaAsync("vigilante: con una tomable y puesto libre, a los 15 min deja 
   assert.equal(phoneNumber, NUMERO_DUENO);
   assert.equal(instanceName, "admin-inst");
   assert.ok(text.startsWith("👩‍💻 *COORDINADOR*"));
-  assert.ok(text.includes("Lista, se toma en la próxima vuelta"), "el motivo exacto de la fila");
+  assert.ok(!text.includes("Lista, se toma en la próxima vuelta"), "el WhatsApp ya no dice el motivo de relleno");
+  assert.ok(text.includes("ninguna sesión del Coordinador ha tomado la tarea; revisa que aizen1 esté encendido"), "dice la causa en palabras sencillas");
   assert.ok(text.includes("1 tarea lista para tomar") && text.includes("30 min"));
   assert.equal(text.split("\n").length, 3);
   await vigilar(new Date(DIA.getTime() + 31 * MIN));
@@ -516,8 +517,62 @@ await pruebaAsync("vigilante: el motivo sale de la primera tomable; sin motivo, 
   assert.equal(vigilante.motivoDelVigilante(vistaCon({ siguientes: [itemDeFila("a", "A", null), itemDeFila("b", "B", "Sesión sin señal hace 5 min (se libera a los 10)")] })), "Sesión sin señal hace 5 min (se libera a los 10)");
   assert.match(vigilante.motivoDelVigilante(vistaCon({ siguientes: [itemDeFila("a", "A", null)], enLinea: false })), /apagado/);
   estado.ajustes.set("tablero:vigilante-fila:ws1", "no es json");
-  assert.deepEqual(await vigilante.leerEstadoDelVigilante("ws1"), { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null });
+  assert.deepEqual(await vigilante.leerEstadoDelVigilante("ws1"), { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null, pausaSemanalAvisadaHasta: null });
   assert.deepEqual(filaReglas.decidirVigilante({ estado: filaReglas.ESTADO_DEL_VIGILANTE_VACIO, tomables: 0, puestoLibre: true, limiteDeUso: false, enCurso: [], ahora: DIA, enSilencio: false }).avisar, false);
+});
+
+const pausaDeUso = (horas, extra = {}) => ({ estado: "pausado", texto: "Pausado por uso de Claude hasta lun 10 dic, 3:00 p. m. (sesión 93 %)", reiniciaEn: new Date(DIA.getTime() + horas * 60 * MIN).toISOString(), ...extra });
+
+await pruebaAsync("vigilante: pausa por uso de Claude vigente (menos de 12 h) no avisa ni recupera; apagada en el panel o ya vencida, avisa como hoy", async () => {
+  guardarNumero();
+  const decide = (pausaDeUso, ahora = DIA) => filaReglas.decidirVigilante({ estado: { ...filaReglas.ESTADO_DEL_VIGILANTE_VACIO, sinArrancarDesde: new Date(DIA.getTime() - 40 * MIN).toISOString() }, tomables: 7, puestoLibre: true, limiteDeUso: false, pausaDeUso, enCurso: [], ahora, enSilencio: false });
+  const pausada = decide({ reiniciaEn: new Date(DIA.getTime() + 3 * 60 * MIN).toISOString() });
+  assert.equal(pausada.avisar, false);
+  assert.equal(pausada.recuperar, false);
+  assert.equal(pausada.avisarPausaSemanal, false, "menos de 12 h: pausa normal, ni mensaje semanal");
+  assert.equal(decide(null).avisar, true, "interruptor apagado (sin pausa): avisa");
+  assert.equal(decide({ reiniciaEn: new Date(DIA.getTime() - 60 * MIN).toISOString() }).avisar, true, "reanudación vencida: avisa");
+  assert.equal(decide({ reiniciaEn: null }).avisar, true, "sin hora de reanudación no silencia");
+  // En la vuelta real: 60 min con la pausa vigente, nada sale.
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una", "Pausado por uso de Claude hasta las 3:00 p. m.")], usoDeClaude: pausaDeUso(3) });
+  for (const minutos of [0, 15, 30, 45, 60]) await vigilar(new Date(DIA.getTime() + minutos * MIN));
+  assert.equal(estado.enviados.length, 0, "ni WhatsApp");
+  assert.equal(senal(), undefined, "ni señal");
+  assert.equal(estado.liberaciones ?? 0, 0);
+});
+
+await pruebaAsync("vigilante: pausa de más de 12 h manda un solo mensaje con el texto exacto; no se repite; de noche espera a las 7 a. m.", async () => {
+  guardarNumero();
+  const lunes3pm = new Date("2026-12-14T20:00:00Z"); // lunes 3:00 p. m. de Bogotá
+  const mediodia = new Date("2026-12-09T17:00:00Z"); // miércoles 12:00 m. de Bogotá
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")], usoDeClaude: { estado: "pausado", texto: "Pausado por uso de Claude", reiniciaEn: lunes3pm.toISOString() } });
+  await vigilar(mediodia);
+  const semanal = () => estado.enviados.filter((m) => m.text.includes("límite de uso de Claude de la semana"));
+  assert.equal(semanal().length, 1);
+  assert.equal(semanal()[0].text, "👩‍💻 *COORDINADOR*\nMe pausé porque llegué al límite de uso de Claude de la semana. Sigo el lunes a las 3:00 p. m.");
+  assert.equal(estado.enviados.length, 1, "no sale además el aviso de fila parada");
+  for (const minutos of [1, 30, 31, 90, 200]) await vigilar(new Date(mediodia.getTime() + minutos * MIN));
+  assert.equal(estado.enviados.length, 1, "una vez por pausa, no una por minuto");
+  // De noche no sale; a las 7 a. m. sí.
+  reiniciar();
+  guardarNumero();
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")], usoDeClaude: { estado: "pausado", texto: "Pausado por uso de Claude", reiniciaEn: lunes3pm.toISOString() } });
+  await vigilar(new Date("2026-12-10T03:00:00Z")); // 10 p. m.
+  await vigilar(new Date("2026-12-10T11:59:00Z")); // 6:59 a. m.
+  assert.equal(estado.enviados.length, 0, "en el silencio no sale");
+  await vigilar(new Date("2026-12-10T12:00:00Z")); // 7:00 a. m.
+  assert.equal(estado.enviados.length, 1, "a las 7 a. m. sale");
+  assert.ok(estado.enviados[0].text.endsWith("Sigo el lunes a las 3:00 p. m."));
+});
+
+await pruebaAsync("vigilante: el motivo del WhatsApp pasa a palabras sencillas y lo desconocido sale igual", async () => {
+  const sencillo = filaReglas.motivoEnPalabrasSencillas;
+  assert.ok(!sencillo("Lista, se toma en la próxima vuelta").includes("Lista"));
+  assert.match(sencillo("Coordinador apagado"), /apagado/);
+  assert.match(sencillo("Sesión sin señal hace 7 min (se libera a los 10)"), /dejó de dar señal hace 7 min/);
+  assert.match(sencillo("Error: falló el build"), /falló la vez anterior \(falló el build\)/);
+  assert.match(sencillo("Sin puesto libre (10 de 10)"), /ocupado con otras tareas/);
+  assert.equal(sencillo("Espera tu respuesta (plata): ¿Cuánto?"), "Espera tu respuesta (plata): ¿Cuánto?");
 });
 
 await pruebaAsync("vigilarLaFilaDeTodos: recorre los negocios y un fallo en uno no frena al resto", async () => {

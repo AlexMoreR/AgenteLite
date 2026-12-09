@@ -659,6 +659,15 @@ export function fechaYHoraDeBogotaTexto(iso: string | null): string | null {
   return `${dia}, ${hora}`.replace(/[\u00a0\u202f]/g, " ");
 }
 
+const DIA_DE_LA_SEMANA_BOGOTA = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", weekday: "long" });
+
+/** El día de la semana y la hora de Bogotá de una fecha ISO: { dia: "lunes", hora: "3:00 p. m." }; null si no sirve. */
+export function diaYHoraDeBogotaTexto(iso: string | null): { dia: string; hora: string } | null {
+  const hora = horaDeBogotaTexto(iso);
+  if (!hora || !iso) return null;
+  return { dia: DIA_DE_LA_SEMANA_BOGOTA.format(new Date(iso)), hora: hora.replace(/[\u00a0\u202f]/g, " ") };
+}
+
 export type EstadoDelUsoDeClaude = "pausado" | "sin_lectura" | "normal" | "sin_dato" | "apagado";
 
 /** "sesión 42 % · semana 63 %" (lo que haya); "" si no hay ninguno. */
