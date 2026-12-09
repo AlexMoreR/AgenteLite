@@ -179,6 +179,8 @@ try {
     assert.equal(configDe({ pruebaDeArranque: undefined }).repos.aizencrm.pruebaDeArranque, null);
     assert.equal(configDe().repos.aizencrm.pruebaDeArranque.esperar.segundos, 3);
     assert.throws(() => configDe({ pruebaDeArranque: { activo: true, contenedor: "crm-app" } }), /pruebaDeArranque\.construir/);
+    assert.throws(() => configDe({ pruebaDeArranque: { ...REPO_CONFIG.pruebaDeArranque, correr: "docker run -d --name {nombre} --network host {imagen}" } }), /--network {red}/);
+    assert.throws(() => configDe({ pruebaDeArranque: { ...REPO_CONFIG.pruebaDeArranque, contenedor: "<contenedor>" } }), /contenedor/);
   });
 } finally {
   fs.rmSync(T, { recursive: true, force: true });

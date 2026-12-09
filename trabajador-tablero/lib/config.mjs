@@ -293,7 +293,17 @@ function pruebaDeArranqueDelRepo(bloque, clave, errores) {
     return valor.trim();
   };
   const contenedor = texto(bloque.contenedor, "contenedor", true);
-  if (contenedor && !/^[\w.<>-]+$/.test(contenedor)) errores.push(`repos.${clave}.pruebaDeArranque.contenedor: solo letras, números, punto, guion y guion bajo.`);
+  // Con activo:false se admite el <contenedor> del ejemplo; prendida, tiene que ser un nombre real (el shell remoto lo ve tal cual).
+  if (contenedor && !(activo ? /^[\w.-]+$/ : /^[\w.<>-]+$/).test(contenedor)) errores.push(`repos.${clave}.pruebaDeArranque.contenedor: un nombre real, solo letras, números, punto, guion y guion bajo.`);
+  const correr = texto(bloque.correr, "correr", true);
+  const limpiar = texto(bloque.limpiar, "limpiar", true);
+  // Sin la red interna el contenedor de prueba (con las variables de producción) podría escribirle a clientes: no se prende así.
+  if (activo && correr && (!correr.includes("--network {red}") || (correr.match(/--net(?:work)?[ =]/g) ?? []).length !== 1)) {
+    errores.push(`repos.${clave}.pruebaDeArranque.correr: tiene que llevar --network {red} (la red interna de la prueba) y ninguna otra red.`);
+  }
+  if (activo && limpiar && !["{nombre}", "{red}", "{imagen}"].every((marca) => limpiar.includes(marca))) {
+    errores.push(`repos.${clave}.pruebaDeArranque.limpiar: tiene que borrar {nombre}, {red} y {imagen}.`);
+  }
   const esperar = bloque.esperar;
   if (esperar !== undefined && (!esperar || typeof esperar !== "object" || Array.isArray(esperar))) {
     errores.push(`repos.${clave}.pruebaDeArranque.esperar: un bloque con url y segundos.`);
@@ -305,9 +315,9 @@ function pruebaDeArranqueDelRepo(bloque, clave, errores) {
     activo,
     contenedor,
     construir: texto(bloque.construir, "construir", true),
-    correr: texto(bloque.correr, "correr", true),
+    correr,
     logs: texto(bloque.logs, "logs", true),
-    limpiar: texto(bloque.limpiar, "limpiar", true),
+    limpiar,
     postgres: texto(bloque.postgres, "postgres", false),
     esperar: {
       url: typeof objeto.url === "string" && objeto.url.trim() ? objeto.url.trim() : "http://{ip}:{puerto}/api/version",

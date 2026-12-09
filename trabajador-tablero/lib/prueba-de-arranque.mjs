@@ -136,7 +136,8 @@ export async function pruebaDeArranque({ repo, commit, carpeta, ejecutar, dormir
       entorno = JSON.parse(leidas.salida.trim().split(/\r?\n/).filter(Boolean).pop() ?? "");
       if (!Array.isArray(entorno)) throw new Error("no es una lista");
     } catch {
-      return falla("No se pudieron leer las variables del contenedor de producción para la prueba de arranque.", textoDe(leidas));
+      // Sin la salida: son las variables de producción (con claves) y no deben llegar al error ni al registro.
+      return falla("No se pudieron leer las variables del contenedor de producción para la prueba de arranque.");
     }
 
     // 2. La imagen del commit (prioridad baja, una prueba a la vez: la cola pesada de subir.)

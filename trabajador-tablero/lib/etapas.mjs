@@ -3780,7 +3780,7 @@ async function correrLaPruebaDeArranque(contexto, repo, carpeta, commit, reloj) 
   const correrla = () => pruebaDeArranque({ repo, commit, carpeta, ejecutar });
   try {
     const prueba = await conTurno(contexto, reloj, PRIORIDAD.subir, "la prueba de arranque", correrla);
-    registro.info(`prueba de arranque de ${commit.slice(0, 10)}: ${prueba.ok ? (prueba.salto ? "saltada" : `respondió en ${prueba.segundos} s`) : "falló"}`);
+    registro.info(`prueba de arranque de ${commit.slice(0, 10)}: ${prueba.ok ? (prueba.salto ? "saltada" : `respondió en ${prueba.segundos} s`) : `falló: ${enUnaLinea(prueba.motivo ?? "", 300)}`}`);
     return prueba;
   } catch (error) {
     if (error instanceof ErrorDeEtapa) throw error;
@@ -3798,12 +3798,10 @@ function textoDeLaPruebaDeArranqueFallida(prueba) {
   }
   return [
     "La prueba de arranque falló.",
-    prueba.motivo ? `Detalle técnico: ${enUnaLinea(prueba.motivo, 300)}` : null,
     "Últimas líneas del log de la prueba de arranque:",
     (prueba.lineasLog ?? []).length ? prueba.lineasLog.map((linea) => recortar(linea, 300)).join("\n") : "(sin líneas de log)",
     `Causa (en sencillo): ${causa}`,
   ]
-    .filter((linea) => linea !== null)
     .join("\n");
 }
 
