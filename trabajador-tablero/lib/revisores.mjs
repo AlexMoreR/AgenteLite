@@ -280,17 +280,25 @@ export const MARCA_DISENO_PENDIENTE = "DISEÑO PENDIENTE:";
  */
 export function disenoPendienteDelCommit(cuerpo) {
   const lista = [];
-  for (const linea of String(cuerpo ?? "").split(/\r?\n/)) {
-    const texto = linea.trim().replace(/^[-*•]\s+/, "");
-    const pendiente = texto.match(/^DISE(?:Ñ|N)O\s+PENDIENTE\s*:\s*(.+)$/i);
-    if (pendiente) {
-      // Solo el primer guion separa la pantalla del pedido (el pedido puede traer más).
-      const [, pantalla, pedido = ""] = pendiente[1].match(/^(.+?)(?:\s+[—–-]\s+(.*))?$/);
-      if (lista.length < 10) lista.push({ pantalla: pantalla.trim().slice(0, 120), pedido: (pedido.trim() || "(no dijo qué)").slice(0, 300), capturas: [] });
-      continue;
+  // El cuerpo viene de una sesión externa: se acota el tamaño antes de leerlo, sin regex que retrocedan.
+  for (const linea of String(cuerpo ?? "").slice(0, 20_000).split(/\r?\n/)) {
+    const texto = linea.trim().slice(0, 500).replace(/^[-*•]\s+/, "");
+    const dos = texto.indexOf(":");
+    const marca = dos < 0 ? "" : texto.slice(0, dos).trim().toUpperCase().replace(/\s+/g, " ");
+    const resto = dos < 0 ? "" : texto.slice(dos + 1).trim();
+    if (marca === "DISEÑO PENDIENTE" || marca === "DISENO PENDIENTE") {
+      if (lista.length >= 10) continue;
+      // Solo el primer guion (con espacios) separa la pantalla del pedido (el pedido puede traer más).
+      const separador = [" — ", " – ", " - "].map((guion) => resto.indexOf(guion)).filter((donde) => donde >= 0).sort((a, b) => a - b)[0];
+      const pantalla = separador === undefined ? resto : resto.slice(0, separador);
+      const pedido = separador === undefined ? "" : resto.slice(separador + 3);
+      lista.push({ pantalla: pantalla.trim().slice(0, 120), pedido: (pedido.trim() || "(no dijo qué)").slice(0, 300), capturas: [] });
+    } else if (marca === "CAPTURA" && lista.length) {
+      // Solo rutas del repo bajo docs/capturas/ (sin ".." ni rutas absolutas), como mucho 4 por pantalla.
+      const ruta = resto.replace(/^(?:celular|computador)\s+/i, "").split(/\s+/)[0] ?? "";
+      const capturas = lista[lista.length - 1].capturas;
+      if (ruta.startsWith("docs/capturas/") && !ruta.includes("..") && capturas.length < 4) capturas.push(ruta.slice(0, 200));
     }
-    const captura = texto.match(/^CAPTURA\s*:\s*(?:(?:celular|computador)\s+)?(\S+)/i);
-    if (captura && lista.length) lista[lista.length - 1].capturas.push(captura[1]);
   }
   return lista;
 }

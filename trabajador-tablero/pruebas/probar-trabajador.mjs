@@ -2290,6 +2290,11 @@ await prueba("T-1199 disenoPendienteDelCommit lee las líneas 'DISEÑO PENDIENTE
     { pantalla: "Pantalla Pagos", pedido: "botones de 36 px - cámbialos a 44 px", capturas: [] },
   ]);
   assert.deepEqual(disenoPendienteDelCommit("CAPTURA: celular a.png\nseguridad: APROBADO"), [], "una captura sola no es diseño pendiente");
+  // Entradas raras: rutas fuera de docs/capturas/ se ignoran; un cuerpo enorme no se lee entero; como mucho 4 capturas y 10 pendientes.
+  assert.deepEqual(disenoPendienteDelCommit("DISEÑO PENDIENTE: P — q\nCAPTURA: celular ../../etc/passwd\nCAPTURA: /abs/x.png\nCAPTURA: docs/capturas/a/b.png")[0].capturas, ["docs/capturas/a/b.png"]);
+  assert.equal(disenoPendienteDelCommit(`DISEÑO PENDIENTE: P — q\n${"CAPTURA: docs/capturas/a/b.png\n".repeat(9)}`)[0].capturas.length, 4);
+  assert.equal(disenoPendienteDelCommit(Array.from({ length: 30 }, (_, i) => `DISEÑO PENDIENTE: P${i} — q`).join("\n")).length, 10);
+  assert.equal(disenoPendienteDelCommit(`DISEÑO PENDIENTE: ${" ".repeat(100_000)}x`).length <= 1, true);
   assert.deepEqual(disenoPendienteDelCommit(""), []);
   assert.deepEqual(disenoPendienteDelCommit(undefined), []);
 });
