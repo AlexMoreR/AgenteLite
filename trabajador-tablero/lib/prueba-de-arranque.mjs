@@ -42,6 +42,13 @@ const ultimasLineas = (texto, maximo = LINEAS_DE_LOG) =>
     .slice(-maximo)
     .map((linea) => (linea.length > 400 ? `${linea.slice(0, 400)}…` : linea));
 
+/** Quita de un texto los valores secretos de producción (6 caracteres o más) y las claves de las URL (usuario:clave@). */
+export function censurar(texto, secretos = []) {
+  let limpio = String(texto ?? "").replace(/([a-z][a-z0-9+.-]*:\/\/[^\s:@/]+):[^\s@/]+@/gi, "$1:***@");
+  for (const secreto of secretos) if (secreto.length >= 6) limpio = limpio.split(secreto).join("***");
+  return limpio;
+}
+
 /** `git archive <commit>` como Buffer (el contexto de `docker build -`). */
 function archivarCommit(carpeta, commit) {
   return new Promise((resolver, rechazar) => {
@@ -102,8 +109,11 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
   const bloque = repo?.pruebaDeArranque;
   const conexion = ssh ?? repo?.ssh;
   const lineasLog = [];
+  const secretos = [];
+  /** Las líneas del log sin ningún valor de producción: lo que sale de acá llega a la tarjeta y al registro. */
+  const guardarLog = (texto) => lineasLog.push(...ultimasLineas(censurar(texto, secretos)));
   let limpieza = null;
-  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...extra });
+  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...extra, ...(extra?.motivo ? { motivo: censurar(extra.motivo, secretos) } : {}) });
   try {
     if (!bloque?.activo) return { ok: true, segundos: 0, lineasLog, salto: true, motivo: "la prueba de arranque está apagada" };
     if (!conexion?.destino) return nada({ motivo: "falta ssh.destino en la configuración del Coordinador: no se puede probar el arranque" });
@@ -129,9 +139,9 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
     const sinRecursos = (r) => r?.codigo === 137 || SIN_RECURSOS.test(salida(r));
 
     limpieza = async () => {
-      // Siempre, haya salido bien o mal: contenedores, base, red e imagen. Nunca lanza.
+      // Siempre, haya salido bien o mal (también si la tarjeta se canceló: `sinSenal`): contenedores, base, red e imagen. Nunca lanza.
       try {
-        await ejecutar([...(conexion.comando ?? ["ssh"]), conexion.destino, conValores(bloque.limpiar, valores)], { cwd: carpeta, timeoutMs: 120_000, env: conexion.env });
+        await ejecutar([...(conexion.comando ?? ["ssh"]), conexion.destino, conValores(bloque.limpiar, valores)], { cwd: carpeta, timeoutMs: 120_000, env: conexion.env, sinSenal: true });
       } catch {
         // Si no se pudo limpiar, no cambia el resultado.
       }
@@ -156,7 +166,7 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
     const armado = await remoto(bloque.construir, { entrada: contexto, timeoutMs: 25 * MINUTO });
     if (armado.codigo !== 0) {
       if (sinRecursos(armado)) return { ok: true, segundos: segundos(), lineasLog, salto: true, motivo: `la prueba de arranque se saltó: no hubo memoria o disco para armar la imagen (${ultimasLineas(salida(armado), 1)[0] ?? "código 137"})` };
-      lineasLog.push(...ultimasLineas(salida(armado)));
+      guardarLog(salida(armado));
       return nada({ motivo: "La imagen no se pudo armar." });
     }
 
@@ -164,10 +174,11 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
     const leidas = await remoto(bloque.variables);
     if (leidas.codigo !== 0) return nada({ motivo: `No se pudieron leer las variables del contenedor de producción: ${ultimasLineas(leidas.errores || leidas.salida, 2).join(" | ")}` });
     const produccion = variablesDeLaSalida(leidas.salida);
+    secretos.push(...Object.values(produccion));
     if (!Object.keys(produccion).length) return nada({ motivo: "El contenedor de producción no trajo variables: no se puede imitar su arranque." });
     const prendido = await remoto(bloque.correr, { entrada: envDeLaPrueba(produccion, valores) });
     if (prendido.codigo !== 0) {
-      lineasLog.push(...ultimasLineas(salida(prendido)));
+      guardarLog(salida(prendido));
       return nada({ motivo: "El contenedor de prueba no se pudo prender." });
     }
 
@@ -194,7 +205,7 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
 
     // 5) El log, siempre (las últimas 60 líneas).
     const log = await remoto(bloque.logs, { timeoutMs: 60_000 });
-    lineasLog.push(...ultimasLineas(salida(log)));
+    guardarLog(salida(log));
     if (respondio) return { ok: true, segundos: segundos(), lineasLog };
     return nada({ motivo: `La app de prueba no respondió 200 con el commit en ${segundosDeEspera} s (última respuesta: ${ultimaRespuesta || "ninguna"}).` });
   } catch (error) {

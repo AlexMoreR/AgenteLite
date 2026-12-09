@@ -3322,7 +3322,8 @@ export async function subir(contexto, tarjeta) {
           commit,
           carpeta,
           ssh: config.ssh ? { ...config.ssh, env: entornoSeguro() } : null,
-          ejecutar: (comando, opciones) => correr(comando, { ...opciones, senal: contexto.senal }),
+          // La limpieza (sinSenal) corre aunque la tarjeta se haya cancelado: no puede dejar contenedores con variables de producción.
+          ejecutar: (comando, { sinSenal, ...opciones } = {}) => correr(comando, { ...opciones, ...(sinSenal ? {} : { senal: contexto.senal }) }),
         });
         if (contexto.senal?.aborted) throw new ErrorDeEtapa("Se canceló la prueba de arranque: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
         if (!arranque.ok) {
