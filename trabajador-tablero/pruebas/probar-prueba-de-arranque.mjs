@@ -171,6 +171,8 @@ try {
     // UNA sola reparación, con el log y la causa; y el ensayo + la prueba se repitieron (dos builds).
     const arreglos = leerJson(`${LOG_CLAUDE}.arreglo`);
     assert.equal(arreglos.length, 1, "una sola reparación");
+    const prohibidas = arreglos[0].argumentos.slice(arreglos[0].argumentos.indexOf("--disallowedTools") + 1);
+    assert.ok(["Bash", "Read(**/.env*)", "Edit(**/.env*)", "Write(**/.env*)"].every((h) => prohibidas.includes(h)), `herramientas prohibidas: ${prohibidas.join(" ")}`);
     assert.match(arreglos[0].prompt, /Missing env AUTH_SECRET_NUEVA/);
     assert.match(arreglos[0].prompt, /CAUSA: Faltó una configuración del servidor/);
     assert.ok(!/migraci[oó]n nueva/i.test(arreglos[0].prompt) && !/MIGRACIÓN/.test(arreglos[0].prompt), "no es de migración");
@@ -248,6 +250,9 @@ try {
     assert.ok(texto.length <= 500, `${texto.length}`);
     assert.match(texto, /^No se subió "/);
     assert.match(texto, /Causa: .*AUTH_SECRET/);
+    // Nunca una línea cruda del log por WhatsApp (una URL con clave, un valor de variable).
+    const conClave = { ...falla, causa: causaDeLaSubidaFallida({ motivo: "", logs: "Error: Missing env AUTH_SECRET en postgresql://usuario:clave-larga@db:5432/x" }) };
+    assert.ok(!/clave-larga|postgresql:/.test(textoDelAvisoDeArranque("X", { falla: conClave, porQue: "falló" })));
   });
 
   await prueba("apagada o sin el bloque: no corre ni toca el servidor", async () => {

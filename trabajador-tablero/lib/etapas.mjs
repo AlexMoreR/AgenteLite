@@ -30,7 +30,7 @@ import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorri
 import { anotarIncidente, bloqueDeIncidentes, incidentesParaElPrompt } from "./bitacora.mjs";
 import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, conLogDesde, enUnaLinea, esErrorDeSesionClaude, esLimiteDeUso, recortar, recortarAviso, sinRuido, textoSinLineasDeLog } from "./diagnostico.mjs";
 import { ensayarMigraciones, migracionesNuevas } from "./ensayo.mjs";
-import { pruebaDeArranque } from "./prueba-de-arranque.mjs";
+import { censurar, pruebaDeArranque } from "./prueba-de-arranque.mjs";
 import { PISO_VERSION_MINUTOS } from "./config.mjs";
 import {
   ErrorDeGit,
@@ -3484,7 +3484,8 @@ async function repararElArranque(contexto, tarjeta, repo, carpeta, { falla, relo
     "--allowedTools",
     ...HERRAMIENTAS_DEL_REPARADOR,
     "--disallowedTools",
-    ...new Set([...config.herramientasProhibidas, "Bash", "WebFetch", "WebSearch", ...HERRAMIENTAS_DE_SUBAGENTES]),
+    // Los .env ni se leen ni se escriben (no solo lo dice el prompt: la herramienta lo prohíbe).
+    ...new Set([...config.herramientasProhibidas, "Bash", "WebFetch", "WebSearch", ...HERRAMIENTAS_DE_SUBAGENTES, "Read(**/.env*)", "Edit(**/.env*)", "Write(**/.env*)", "Grep(**/.env*)"]),
   ];
   await claude(contexto, argumentos, prompt, {
     cwd: carpeta,
@@ -3492,7 +3493,7 @@ async function repararElArranque(contexto, tarjeta, repo, carpeta, { falla, relo
     que: "reparar el arranque",
     consumo: { tarjetaId: tarjeta.id, paso: "reparar", intento: tarjeta.intentos ?? 1 },
   });
-  const estado = (await git(carpeta, ["status", "--porcelain"])).salida.split(/\r?\n/).filter(Boolean);
+  const estado = (await git(carpeta, ["status", "--porcelain", "--untracked-files=all"])).salida.split(/\r?\n/).filter(Boolean);
   if (!estado.length) return { cambio: false, motivo: "la reparación no cambió ningún archivo" };
   const archivos = estado.map((linea) => linea.slice(3).trim());
   const secretos = archivos.filter((archivo) => /(^|\/)\.env(\.|$)/.test(archivo) && !/\.(example|sample|template)$/.test(archivo));
@@ -3510,7 +3511,8 @@ async function repararElArranque(contexto, tarjeta, repo, carpeta, { falla, relo
 /** El texto del aviso «arranque»: 3 líneas o menos, en sencillo: qué tarjeta, qué pasó y la causa. */
 export function textoDelAvisoDeArranque(titulo, { falla, porQue }) {
   const nombre = enUnaLinea(titulo, 100);
-  const causa = enUnaLinea(`${falla.causa.sencilla}${falla.causa.lineas?.[0] ? ` (${falla.causa.lineas[0]})` : ""}`, 220);
+  // Solo la causa en sencillo: nunca una línea cruda del log por WhatsApp (podría traer una URL con clave o un valor de variable).
+  const causa = enUnaLinea(censurar(falla.causa.sencilla), 220);
   return recortarAviso([`No se subió "${nombre}": no arrancó en la prueba.`, `Pasó: ${enUnaLinea(porQue, 120)}.`, `Causa: ${causa}`].join("\n"));
 }
 
