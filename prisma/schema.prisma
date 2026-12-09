@@ -2964,3 +2964,28 @@ model UsoClaudeHora {
 
   @@unique([workspaceId, hora])
 }
+
+/// Un recordatorio interno del equipo: alguien del negocio le deja una nota con fecha y hora a otra persona (o a sí misma) y, a esa hora, le llega por WhatsApp. Sin llaves foráneas: los ids son texto, igual que ConsumoClaude. Borrar no saca la fila: pone borradoEn.
+model Recordatorio {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  /// A quién le toca (userId de un miembro activo del negocio).
+  paraUserId      String
+  creadoPorUserId String
+  texto           String
+  /// La hora del aviso (se interpreta en hora de Bogotá al escribirla; aquí queda en UTC).
+  fechaHora       DateTime
+  hechoEn         DateTime?
+  hechoPorUserId  String?
+  /// PENDIENTE, ENVIANDO, ENVIADO, FALLO, SIN_NUMERO o NO_SE_AVISO (máximo 3 intentos).
+  aviso           String    @default("PENDIENTE")
+  avisoMotivo     String?
+  intentos        Int       @default(0)
+  avisadoEn       DateTime?
+  borradoEn       DateTime?
+  creadoEn        DateTime  @default(now())
+  actualizadoEn   DateTime  @updatedAt
+
+  @@index([workspaceId, paraUserId, fechaHora])
+  @@index([aviso, fechaHora])
+}

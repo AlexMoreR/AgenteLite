@@ -226,6 +226,8 @@
     "test:agentes-de-area-migracion": "node scripts/check-agentes-de-area-migracion.mjs",
     "test:consumo-claude": "node scripts/check-consumo-claude.mjs",
     "test:consumo-claude-migracion": "node scripts/check-consumo-claude-migracion.mjs",
+    "test:recordatorios": "node scripts/check-recordatorios.mjs",
+    "test:recordatorios-migracion": "node scripts/check-recordatorios-migracion.mjs",
     "test:agentes-de-area-lanzador": "node agentes-de-area/pruebas/probar-lanzador.mjs",
     "test:agente-de-marketing": "node scripts/check-agente-de-marketing.mjs",
     "test:agente-de-marketing-candado": "node agentes-de-area/pruebas/probar-solo-lectura-meta.mjs",
