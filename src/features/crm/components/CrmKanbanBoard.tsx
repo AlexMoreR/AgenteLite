@@ -683,8 +683,8 @@ export function CrmKanbanBoard({
               <div
                 className={`flex items-center justify-between gap-2 border-b-2 ${meta.borderClassName} px-2 pb-2`}
               >
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">{column.title}</h3>
+                <div className="min-w-0">
+                  <h3 className="break-words text-sm font-semibold text-foreground">{column.title}</h3>
                 </div>
                 <span className={`text-sm font-semibold tabular-nums ${meta.accentClassName}`}>
                   {column.records.length}

@@ -238,7 +238,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
                         <ArrowDown className="h-4 w-4" />
                       </Button>
                     </div>
-                    <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                    <label className="flex min-h-11 items-center justify-between gap-3 text-sm text-muted-foreground sm:min-h-0">
                       <span>Ocultar columna</span>
                       <Switch
                         checked={columna.oculta}
