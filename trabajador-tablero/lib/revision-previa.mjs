@@ -101,6 +101,9 @@ export function firmasDeFalla(texto) {
     // node:assert (9-dic-2026): "AssertionError [ERR_ASSERTION]: <mensaje>". La firma lleva el mensaje (con los números normalizados:
     // tiempos, puertos, contadores), no solo "AssertionError": un mensaje distinto es una falla nueva y sigue frenando.
     const asercion = linea.match(/^(?:node:\w+\s+)?\w*AssertionError(?:\s*\[[\w_]+\])?:\s*(.+)$/);
+    // Los encabezados genéricos de node:assert ("Expected values to be strictly equal:", "The expression evaluated to a falsy value:")
+    // no dicen qué se comparó (eso va en las líneas de abajo): no son firma, la falla sigue siendo de la tarea.
+    if (asercion && /^(?:Expected values to be|The expression evaluated|Input A expected|Missing expected|Expected "actual")/.test(asercion[1])) continue;
     if (asercion) {
       firmas.add(`assert|${asercion[1].replace(/\d+(?:\.\d+)?/g, "N").replace(/\s+/g, " ").trim()}`);
       continue;

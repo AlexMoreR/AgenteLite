@@ -393,6 +393,7 @@ await prueba("código limpio (9-dic-2026): las fallas de node:assert tienen firm
   assert.equal(esSoloLoDeMain(igual, main), true, "la misma falla en la tarea y en main (otros números)");
   assert.equal(esSoloLoDeMain(firmasDeFalla("AssertionError [ERR_ASSERTION]: otro mensaje distinto"), main), false, "un assert con otro mensaje sigue frenando");
   assert.equal(esSoloLoDeMain(firmasDeFalla("AssertionError [ERR_ASSERTION]: "), main), false, "un assert sin mensaje no tiene firma: sigue frenando");
+  assert.equal(firmasDeFalla("AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n1 !== 2").size, 0, "el encabezado genérico de node:assert no es firma");
 });
 
 await prueba("limpieza: un solo título por repo y el detalle sin repetidos ni más de 40 líneas", () => {
