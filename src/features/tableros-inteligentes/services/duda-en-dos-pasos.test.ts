@@ -90,3 +90,24 @@ test("resultadoConDudaActualizada reemplaza por pregunta + cuando", () => {
   assert.equal(r.dudasQueSiguen[0].saludoEn, "s");
   assert.equal(r.dudasQueSiguen[1].saludoEn, undefined);
 });
+
+test("dudasParaSaludar: una sola conversación abierta por persona; las dudas con avisadaEn no reciben saludo", () => {
+  const ahora = co("2026-12-09", "10:00");
+  const nueva = (tarjeta: string, persona: string, extra: Record<string, unknown> = {}) => ({ tarjeta, persona, duda: duda({ pregunta: `p-${tarjeta}`, ...extra }) });
+  const saludo = co("2026-12-09", "09:00").toISOString();
+  // Alexander ya tiene una conversación abierta en la tarjeta A: la nueva de B espera. Ingrid sí recibe la suya.
+  const lista = [nueva("A", "alexander", { saludoEn: saludo }), nueva("B", "alexander"), nueva("C", "ingrid")];
+  assert.deepEqual(reglas.dudasParaSaludar(lista, ahora).map((x: any) => x.tarjeta), ["C"]);
+  // Dos nuevas de la misma persona: sale solo la primera.
+  assert.deepEqual(reglas.dudasParaSaludar([nueva("B", "alexander"), nueva("D", "alexander")], ahora).map((x: any) => x.tarjeta), ["B"]);
+  // Cuando la conversación abierta se cierra o se responde, la siguiente ya puede salir.
+  assert.deepEqual(reglas.dudasParaSaludar([nueva("A", "alexander", { saludoEn: saludo, cerradaEn: saludo }), nueva("B", "alexander")], ahora).map((x: any) => x.tarjeta), ["B"]);
+  assert.deepEqual(reglas.dudasParaSaludar([nueva("A", "alexander", { saludoEn: saludo, respondida: true }), nueva("B", "alexander")], ahora).map((x: any) => x.tarjeta), ["B"]);
+  // Una abierta con más de 24 h sin movimiento se cierra en esta pasada y no estorba.
+  const vieja = co("2026-12-08", "08:00").toISOString();
+  assert.deepEqual(reglas.dudasParaSaludar([nueva("A", "alexander", { saludoEn: vieja }), nueva("B", "alexander")], ahora).map((x: any) => x.tarjeta), ["B"]);
+  // Formato T-1200 (avisadaEn), ya saludada, respondida, cerrada o ya contestada: no se saluda.
+  for (const extra of [{ avisadaEn: saludo }, { saludoEn: saludo }, { respondida: true }, { cerradaEn: saludo }, { contestoEn: saludo }]) {
+    assert.deepEqual(reglas.dudasParaSaludar([nueva("X", "ingrid", extra)], ahora), [], JSON.stringify(extra));
+  }
+});

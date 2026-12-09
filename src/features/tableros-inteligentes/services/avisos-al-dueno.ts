@@ -42,13 +42,14 @@ import {
   LINEAS_DE_LA_DUDA,
   primerNombreDelDueno,
   lineasDelAvisoDeLaFila,
-  textoDeLaDudaQueSigue,
+  textoDelSaludoDeLaDuda,
   textoDelAvisoDeLaFila,
   type EstadoDeRecordatorios,
   type PreguntaEsperando,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, MUERTES_PARA_AVISAR, TOPE_DE_REPARACIONES, debeAvisarSesionesMuertas, sesionesMuertasSeguidas, textoDelAvisoDeSesionMuerta, dudaQueSigueSinAvisar, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaAvisada, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { REPOS_DEL_TRABAJADOR, MUERTES_PARA_AVISAR, TOPE_DE_REPARACIONES, debeAvisarSesionesMuertas, sesionesMuertasSeguidas, textoDelAvisoDeSesionMuerta, debeCerrarse, dudaAbierta, dudasParaSaludar, dudasQueSiguen, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaActualizada, tocaInsistir, type DudaQueSigue, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
@@ -431,7 +432,7 @@ export async function enviarAlDueno(workspaceId: string, texto: string, maximoLi
 }
 
 /** Manda desde la línea Admin a un número ya validado. Nunca lanza. */
-async function enviarDesdeAdmin(workspaceId: string, numero: string, texto: string, maximoLineas: number = MAXIMO_LINEAS): Promise<ResultadoDelEnvio> {
+export async function enviarDesdeAdmin(workspaceId: string, numero: string, texto: string, maximoLineas: number = MAXIMO_LINEAS): Promise<ResultadoDelEnvio> {
   const linea = await lineaAdmin(workspaceId);
   if (!linea) return { salio: false, motivo: 'no hay línea Admin conectada (ni la fija ni una llamada "Admin")' };
   try {
@@ -1233,6 +1234,9 @@ const MAXIMO_DE_TARJETAS_CON_DUDA = 300;
 const MAXIMO_DE_DUDAS_POR_PASADA = 5;
 const ESTADOS_CON_DUDA = ["PLANEANDO", "APROBADO", "PLAN_APROBADO", "EN_CURSO", "SUBIENDO"] as const;
 
+/** ¿La tarjeta está en un estado donde una duda nueva se saluda (con repo y en curso de planear o construir)? */
+const elegibleParaDuda = (fila: { repo: string | null; estado: string }) => fila.repo !== null && (ESTADOS_CON_DUDA as readonly string[]).includes(fila.estado);
+
 /** El primer nombre del dueño de la cuenta (workspace.owner.name); sin nombre o si la lectura falla, "" (el saludo va sin nombre). */
 async function nombreDelDueno(workspaceId: string): Promise<string> {
   try {
@@ -1244,55 +1248,91 @@ async function nombreDelDueno(workspaceId: string): Promise<string> {
 }
 
 /**
- * Marca la duda como avisada sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto): solo escribe si
- * nadie cambió la tarjeta entre leerla y escribirla (`actualizadoEn`), con un reintento. Nunca lanza: si no se pudo marcar, se
- * anota en el log (el mensaje ya salió; la duda podría avisarse otra vez en una vuelta siguiente).
+ * Anota un cambio en una duda sobre lo más fresco de la tarjeta (el Coordinador pudo guardar algo mientras tanto): solo escribe si
+ * nadie cambió la tarjeta entre leerla y escribirla (`actualizadoEn`), con un reintento. Si la duda ya trae esa marca, no escribe.
+ * Nunca lanza: si no se pudo marcar, se anota en el log (el mensaje ya salió; podría repetirse en una vuelta siguiente).
  */
-async function marcarDudaAvisada(tarjetaId: string, resultadoLeido: unknown, duda: NonNullable<ReturnType<typeof dudaQueSigueSinAvisar>>, ahora: Date): Promise<void> {
+async function marcarDuda(tarjetaId: string, resultadoLeido: unknown, duda: Pick<DudaQueSigue, "pregunta" | "cuando">, cambios: Partial<DudaQueSigue>): Promise<void> {
   try {
     for (let intento = 0; intento < 2; intento += 1) {
       const fresco = await prisma.tarjetaTablero.findFirst({ where: { id: tarjetaId }, select: { resultado: true, actualizadoEn: true } });
-      const marcado = resultadoConDudaAvisada(fresco ? fresco.resultado : resultadoLeido, duda, ahora);
+      const base = fresco ? fresco.resultado : resultadoLeido;
+      const actual = dudasQueSiguen(base).find((d) => d.pregunta === duda.pregunta && d.cuando === duda.cuando);
+      if (!actual) return;
+      if ((Object.keys(cambios) as (keyof DudaQueSigue)[]).every((clave) => actual[clave] !== undefined)) return; // otro ya la marcó
+      const marcado = resultadoConDudaActualizada(base, duda, cambios);
       const hecho = await prisma.tarjetaTablero.updateMany({
         where: { id: tarjetaId, borradoEn: null, ...(fresco?.actualizadoEn ? { actualizadoEn: fresco.actualizadoEn } : {}) },
         data: { resultado: marcado as Prisma.InputJsonValue },
       });
       if (hecho.count === 1) return;
     }
-    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue como avisada (la tarjeta cambió)", tarjetaId);
+    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue (la tarjeta cambió)", tarjetaId);
   } catch (error) {
-    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue como avisada", tarjetaId, error instanceof Error ? error.message : String(error));
+    console.warn("[avisos-al-dueno] no se pudo marcar la duda que sigue", tarjetaId, error instanceof Error ? error.message : String(error));
   }
 }
 
 /**
- * DUDAS QUE SIGUEN (9-dic-2026, parte 2 de 4): por cada tarjeta con una duda que sigue (resultado.dudasQueSiguen) sin responder y
- * sin avisar, manda UN WhatsApp de persona al dueño por la línea Admin (la misma vía de los demás avisos) y la marca con
- * `avisadaEn` en el resultado: no hay recordatorio, nunca se repite. Una duda por tarjeta en cada pasada. Si el mensaje no sale,
- * no se marca y se reintenta en la siguiente vuelta. Respeta el interruptor general. Devuelve cuántos WhatsApp salieron.
+ * DUDAS QUE SIGUEN, EN DOS PASOS (9-dic-2026): ya no se manda la pregunta de una. Cada duda nueva (sin `avisadaEn` ni `saludoEn`) sale
+ * como un saludo corto por la línea Admin a la persona de `para` (si no da una persona activa con número, al dueño) y se anota
+ * `saludoEn`; la pregunta la manda la lectura de la respuesta si la persona contesta. Una sola conversación abierta por persona: si ya
+ * tiene una (en cualquier tarjeta) la siguiente espera. De noche (9 p. m. a 7 a. m.) no sale nada. Si a las 2 h no contestó, el mismo
+ * saludo sale UNA vez más (`insistidoEn`); a las 24 h sin movimiento la duda se cierra (`cerradaEn`). Las dudas con `avisadaEn`
+ * (formato T-1200) no se tocan. La tarjeta nunca cambia de estado. Tope de envíos por pasada. Respeta el interruptor general.
+ * Devuelve cuántos WhatsApp salieron.
  */
 export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Promise<number> {
   const filas = await prisma.tarjetaTablero.findMany({
-    where: { borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }), repo: { not: null }, estado: { in: [...ESTADOS_CON_DUDA] } },
+    where: { borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }) },
     orderBy: { actualizadoEn: "desc" },
     take: MAXIMO_DE_TARJETAS_CON_DUDA,
-    select: { id: true, numero: true, titulo: true, resultado: true },
+    select: { id: true, repo: true, estado: true, resultado: true },
   });
-  const porAvisar = filas.map((fila) => ({ fila, duda: dudaQueSigueSinAvisar(fila.resultado) })).filter((x) => x.duda);
-  if (!porAvisar.length) return 0;
-  const nombre = await nombreDelDueno(workspaceId);
+  const conDudas = filas.flatMap((fila) => dudasQueSiguen(fila.resultado).map((duda) => ({ fila, duda })));
+  if (!conDudas.length) return 0;
+  const cierran = conDudas.filter((x) => dudaAbierta(x.duda) && debeCerrarse(x.duda, ahora));
+  for (const { fila, duda } of cierran) await marcarDuda(fila.id, fila.resultado, duda, { cerradaEn: ahora.toISOString() });
+  const nuevas = conDudas.some((x) => elegibleParaDuda(x.fila) && !x.duda.avisadaEn && !x.duda.saludoEn && x.duda.respondida !== true && !x.duda.cerradaEn);
+  const insisten = conDudas.filter((x) => !cierran.includes(x) && tocaInsistir(x.duda, ahora));
+  if ((!nuevas && !insisten.length) || enSilencioDeAvisos(ahora)) return 0;
+
+  let destinos: DestinosDelNegocio | null = null;
+  try {
+    destinos = await destinosReales(workspaceId);
+  } catch {
+    destinos = null; // sin la lista del Equipo, todas van al dueño
+  }
+  const nombreDueno = await nombreDelDueno(workspaceId);
+  const duenoClave = destinos?.numeroDeAlexander ?? "dueno";
+  const aQuien = (duda: DudaQueSigue): { persona: string; numero: string | null; nombre: string } => {
+    const destino = duda.para && destinos ? destinoDelAviso(duda.para, destinos) : null;
+    return destino ? { persona: destino.numero, numero: destino.numero, nombre: destino.nombre } : { persona: duenoClave, numero: null, nombre: nombreDueno };
+  };
+  const mandar = async (duda: DudaQueSigue): Promise<boolean> => {
+    const { numero, nombre } = aQuien(duda);
+    const texto = textoDelSaludoDeLaDuda(nombre);
+    const envio = numero ? await enviarDesdeAdmin(workspaceId, numero, texto, LINEAS_DE_LA_DUDA) : await enviarAlDueno(workspaceId, texto, LINEAS_DE_LA_DUDA);
+    if (!envio.salio) console.warn("[avisos-al-dueno] no salió el saludo de la duda que sigue", envio.motivo);
+    return envio.salio;
+  };
+
   let salieron = 0;
   // Tope por pasada: un despliegue con dudas viejas acumuladas no manda decenas de WhatsApp de golpe (las demás salen en las siguientes vueltas).
-  for (const { fila, duda } of porAvisar.slice(0, MAXIMO_DE_DUDAS_POR_PASADA)) {
-    if (!duda) continue;
-    const texto = textoDeLaDudaQueSigue({ id: fila.id, numero: fila.numero ?? null, titulo: fila.titulo, pregunta: duda.pregunta, sigueCon: duda.sigueCon }, nombre);
-    const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DE_LA_DUDA);
-    if (!envio.salio) {
-      console.warn("[avisos-al-dueno] no salió el aviso de la duda que sigue", envio.motivo);
-      break; // sin línea o sin número no sirve insistir con las demás: la próxima vuelta reintenta
-    }
+  for (const { fila, duda } of insisten) {
+    if (salieron >= MAXIMO_DE_DUDAS_POR_PASADA) return salieron;
+    if (!(await mandar(duda))) return salieron; // sin línea no sirve insistir con las demás: la próxima vuelta reintenta
     salieron += 1;
-    await marcarDudaAvisada(fila.id, fila.resultado, duda, ahora);
+    await marcarDuda(fila.id, fila.resultado, duda, { insistidoEn: ahora.toISOString() });
+  }
+  // Una duda nueva en una tarjeta fuera de los estados con duda no se saluda ni ocupa el lugar de otra.
+  const lista = conDudas.filter((x) => x.duda.saludoEn || elegibleParaDuda(x.fila)).map((x) => ({ tarjeta: x.fila, duda: x.duda, persona: aQuien(x.duda).persona }));
+  const porSaludar = dudasParaSaludar(lista, ahora);
+  for (const { tarjeta, duda } of porSaludar) {
+    if (salieron >= MAXIMO_DE_DUDAS_POR_PASADA) break;
+    if (!(await mandar(duda))) break;
+    salieron += 1;
+    await marcarDuda(tarjeta.id, tarjeta.resultado, duda, { saludoEn: ahora.toISOString() });
   }
   return salieron;
 }
