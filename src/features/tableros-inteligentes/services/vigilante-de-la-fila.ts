@@ -50,6 +50,17 @@ export function motivoDelVigilante(vista: VistaDelVigilante): string {
   return propio || motivoDeLaFilaLibre(vista);
 }
 
+/** Anota en el historial de avisos. Nunca lanza: si falla, el estado del vigilante igual se guarda (si no, el aviso se repetiría cada minuto). */
+async function anotarSinRiesgo(workspaceId: string, aviso: Parameters<typeof anotarEnHistorial>[1]) {
+  try {
+    const historial = await leerEstadoDeAvisos(workspaceId);
+    anotarEnHistorial(historial, aviso);
+    await guardarEstadoDeAvisos(workspaceId, historial);
+  } catch (error) {
+    console.warn("[vigilante-de-la-fila] no se pudo anotar en el historial", error instanceof Error ? error.message : String(error));
+  }
+}
+
 /** Revisa UN negocio. Devuelve si dejó la señal y si salió el WhatsApp. Lanza si la base falla (quien llama lo atrapa). */
 export async function vigilarLaFila(workspaceId: string, ahora: Date, vistaArmada?: VistaDelVigilante): Promise<{ recupero: boolean; aviso: boolean }> {
   const [vista, estado] = await Promise.all([vistaArmada ?? vistaDelCoordinador(workspaceId, ahora), leerEstadoDelVigilante(workspaceId)]);
@@ -76,15 +87,13 @@ export async function vigilarLaFila(workspaceId: string, ahora: Date, vistaArmad
       console.warn("[vigilante-de-la-fila] no se pudieron soltar los candados", error instanceof Error ? error.message : String(error));
     }
     recupero = true;
-    const historial = await leerEstadoDeAvisos(workspaceId);
-    anotarEnHistorial(historial, {
+    await anotarSinRiesgo(workspaceId, {
       cuando: ahora.toISOString(),
       tipo: "vigilante_recuperate",
       texto: `Vigilante de la fila: ${Math.floor(decision.minutos)} min con ${tomables} tomable(s), puesto libre y nada arrancó. Soltó ${soltadas} candado(s) sin latido y dejó la señal «recupérate».`,
       salio: false,
       motivo: "solo se anotó (no es un WhatsApp)",
     });
-    await guardarEstadoDeAvisos(workspaceId, historial);
   }
   if (decision.avisar && (await avisosPrendidos(workspaceId))) {
     const texto = textoDelAvisoDelVigilante({ tomables, minutos: decision.minutos, motivo: motivoDelVigilante(vista) }, linkDelCoordinador());
@@ -93,9 +102,7 @@ export async function vigilarLaFila(workspaceId: string, ahora: Date, vistaArmad
     // El tope de 2 h solo corre si el mensaje salió: si falla, se reintenta en la próxima vuelta.
     if (envio.salio) nuevo = { ...nuevo, avisadoEn: ahora.toISOString() };
     else console.warn("[vigilante-de-la-fila] no salió el aviso", envio.motivo);
-    const historial = await leerEstadoDeAvisos(workspaceId);
-    anotarEnHistorial(historial, { cuando: ahora.toISOString(), tipo: "vigilante_fila", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
-    await guardarEstadoDeAvisos(workspaceId, historial);
+    await anotarSinRiesgo(workspaceId, { cuando: ahora.toISOString(), tipo: "vigilante_fila", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
   }
   if (JSON.stringify(nuevo) !== JSON.stringify(estado)) await guardarEstadoDelVigilante(workspaceId, nuevo);
   return { recupero, aviso };
