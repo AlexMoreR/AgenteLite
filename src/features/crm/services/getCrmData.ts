@@ -21,6 +21,8 @@ type GetCrmDataInput = {
   assignedToUserId?: string | null;
   /** Solo los leads con chat en estos canales (la monitora ve el canal que monitorea). */
   channelIds?: string[] | null;
+  /** Solo para el Kanban: los contactos que tengan esta etiqueta (tablero filtrado por etiqueta). */
+  etiquetaId?: string | null;
   /** Tapar los telefonos desde aca, no en pantalla. Ver `modo-monitoreo.ts`. */
   enmascararTelefonos?: boolean;
 };
@@ -396,6 +398,7 @@ export async function getCrmKanbanData({
   assignedToUserId = null,
   channelIds = null,
   enmascararTelefonos = false,
+  etiquetaId = null,
 }: GetCrmDataInput): Promise<CrmData | null> {
   const [contactosCrudos, internos, kanbanConfig] = await Promise.all([
   prisma.contact.findMany({
@@ -406,6 +409,8 @@ export async function getCrmKanbanData({
       // Para una asesora, el kanban es SU embudo. Ver los 1146 del negocio no le sirve para
       // trabajar y ademas le muestra los leads de las companeras.
       ...filtroDeConversaciones(assignedToUserId, channelIds),
+      // Tablero con etiqueta: solo quienes la tienen. La exclusion del equipo se aplica igual despues.
+      ...(etiquetaId ? { ContactTag: { some: { tagId: etiquetaId } } } : {}),
     },
     orderBy: [{ updatedAt: "desc" }],
     select: {
