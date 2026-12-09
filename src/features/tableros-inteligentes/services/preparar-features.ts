@@ -95,6 +95,8 @@ type Fila = {
   riesgoMotivo: string | null;
   riesgoPor: string | null;
   prioridad: string;
+  pedidaPor: string | null;
+  pedidaPorNombre: string | null;
   creadoPor: string;
   actualizadoEn: Date;
   tipo: { nombre: string; usaEstados: boolean };
@@ -177,6 +179,9 @@ async function partirEnDos(tarjeta: Fila, tarea: Tipo): Promise<string[]> {
           riesgoMotivo: tarjeta.riesgoMotivo,
           riesgoPor: tarjeta.riesgoPor,
           prioridad: tarjeta.prioridad,
+          // Las dos Tareas heredan a quien pidió la original (para avisarle cuando queden listas).
+          pedidaPor: tarjeta.pedidaPor,
+          pedidaPorNombre: tarjeta.pedidaPorNombre,
           creadoPor: tarjeta.creadoPor,
         },
         select: { id: true },
@@ -255,6 +260,8 @@ export async function prepararFeatures(negocioId: string, ahora: Date = new Date
           riesgoMotivo: true,
           riesgoPor: true,
           prioridad: true,
+          pedidaPor: true,
+          pedidaPorNombre: true,
           creadoPor: true,
           actualizadoEn: true,
           tipo: { select: { nombre: true, usaEstados: true } },
