@@ -38,6 +38,17 @@ test("la pregunta tiene 3 líneas (firma, pregunta, «Mientras tanto») y no tra
   assert.equal(aviso.cortarA15Palabras("uno dos tres").split(" ").length, 3);
 });
 
+test("resultadoConDudaQueSigue guarda `de` solo si viene (sin él la duda sale como COORDINADOR)", () => {
+  const ahora = new Date("2026-12-09T15:00:00Z");
+  const base = { pregunta: "¿A o B?", categoria: "caso_raro" as const, sigueCon: "A" };
+  const con = reglas.dudasQueSiguen(reglas.resultadoConDudaQueSigue({}, { ...base, de: "TECNICO" }, ahora))[0];
+  assert.equal(con.de, "TECNICO");
+  assert.ok(aviso.textoDelSaludoDeLaDuda("Ingrid", con.de).startsWith("👩‍💻 *TECNICO*\n"));
+  const sin = reglas.dudasQueSiguen(reglas.resultadoConDudaQueSigue({}, base, ahora))[0];
+  assert.equal("de" in sin, false);
+  assert.ok(aviso.textoDelSaludoDeLaDuda("Ingrid", sin.de).startsWith("👩‍💻 *COORDINADOR*\n"));
+});
+
 test("conFirma: firma por omisión, la de otro agente, sin duplicar y sin acentos ni basura", () => {
   assert.equal(aviso.conFirma("Hola"), "👩‍💻 *COORDINADOR*\nHola");
   assert.ok(aviso.conFirma("Hola", "TECNICO").startsWith("👩‍💻 *TECNICO*\n"));

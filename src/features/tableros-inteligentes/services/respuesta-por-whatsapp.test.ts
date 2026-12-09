@@ -128,6 +128,12 @@ test("un «no» responde que sigue el plan y cierra", async () => {
   assert.equal(mundo.enviados.length, 1);
 });
 
+test("el «no» también sale firmado, con la firma de `de` si la trae", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [duda({ para: "ingrid", de: "TECNICO" })])]);
+  await escribir(ingrid, "Ahora no");
+  assert.equal(mundo.enviados[0].texto, "👩‍💻 *TECNICO*\nListo, sigo con lo que dice el plan.");
+});
+
 test("si la pregunta no salió, el siguiente mensaje la vuelve a mandar", async () => {
   const { mundo, escribir } = armar([tarjeta(1, [duda({ para: "ingrid" })])]);
   mundo.fallaEnvio = true;
