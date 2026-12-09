@@ -13,6 +13,8 @@ import {
   leerAprobacionesPendientes,
   leerRecuperacionesDeAsesora,
 } from "@/features/seguimiento-inteligente/servicios/recuperacion";
+import { RecordatoriosDeMiDia } from "@/features/recordatorios/components/RecordatoriosDeMiDia";
+import { recordatoriosDeMiDia } from "@/features/recordatorios/servicios/recordatorios";
 import { PedidosDelSupervisor } from "@/features/supervisor-accionable/components/PanelAccionable";
 import { leerPedidosDelSupervisor } from "@/features/supervisor-accionable/servicios/accionable";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
@@ -84,6 +86,7 @@ export default async function ClienteCrmMiDiaPage() {
     pedidosDelSupervisor,
     recuperaciones,
     aprobaciones,
+    recordatorios,
   ] = await Promise.all([
     getMiDiaData({
       workspaceId: access.workspaceId,
@@ -116,7 +119,10 @@ export default async function ClienteCrmMiDiaPage() {
     aprobadoraPromesa.then((aprobadora) =>
       aprobadora && aprobadora === access.userId ? leerAprobacionesPendientes(access.workspaceId).catch(() => []) : [],
     ),
+    // Recordatorios del equipo: una sola consulta; si falla, el bloque no se muestra y el resto de Mi día sigue igual.
+    recordatoriosDeMiDia({ workspaceId: access.workspaceId, actorUserId: access.userId }).catch(() => null),
   ]);
+  const bloqueDeRecordatorios = recordatorios ? <RecordatoriosDeMiDia bloque={recordatorios} /> : null;
   const bloqueDeRecuperacion =
     recuperaciones && (recuperaciones.tareas.length || recuperaciones.enEspera.length) ? (
       <RecuperacionDeMiDia
@@ -170,9 +176,10 @@ export default async function ClienteCrmMiDiaPage() {
     <MiDiaView
       data={data}
       llamadasUrgentes={
-        bloqueDelSupervisor || bloqueDeAprobaciones || bloqueDeRecuperacion || bloqueDeSeguimiento || bloqueDelCoach || vendedora ? (
+        bloqueDelSupervisor || bloqueDeRecordatorios || bloqueDeAprobaciones || bloqueDeRecuperacion || bloqueDeSeguimiento || bloqueDelCoach || vendedora ? (
           <>
             {bloqueDelSupervisor}
+            {bloqueDeRecordatorios}
             {bloqueDeAprobaciones}
             {bloqueDeRecuperacion}
             {bloqueDeSeguimiento}
