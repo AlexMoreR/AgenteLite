@@ -9,7 +9,6 @@ import { prisma } from "@/lib/prisma";
 import {
   CAMPOS_DE_FICHA,
   armarTranscripcion,
-  buscarConIA,
   buscarPorReglas,
   fichaVacia,
   type CampoDeFicha,
@@ -17,6 +16,7 @@ import {
   type Sugerencias,
   type TurnoDelChat,
 } from "@/features/cotizaciones/services/datos-de-cotizacion";
+import { buscarConIA } from "@/features/cotizaciones/services/buscar-con-ia";
 
 /**
  * La ficha de datos para cotizar, guardada en el contacto.
