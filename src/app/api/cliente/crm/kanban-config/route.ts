@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { canAccessClientModule, getClientWorkspaceAccessForUserCached } from "@/lib/client-workspace-access";
 import { decidirGuardado, guardarKanbanConfig, leerKanbanConfig } from "@/lib/kanban-config";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
+import { prisma } from "@/lib/prisma";
 
 /** Configuracion del Kanban: la lee cualquier usuaria del CRM; solo dueño y administradores la guardan. */
 export const dynamic = "force-dynamic";
@@ -19,7 +20,12 @@ async function accesoDelCrm() {
 export async function GET() {
   const access = await accesoDelCrm();
   if (!access) return NextResponse.json({ ok: false }, { status: 401 });
-  return NextResponse.json({ ok: true, config: await leerKanbanConfig(access.workspaceId) });
+  const config = await leerKanbanConfig(access.workspaceId);
+  // Etiquetas del negocio, para elegir la de un tablero. Si falla, el menu sigue sin esa lista.
+  const etiquetas = await prisma.tag
+    .findMany({ where: { workspaceId: access.workspaceId }, orderBy: { name: "asc" }, take: 200, select: { id: true, name: true } })
+    .catch(() => []);
+  return NextResponse.json({ ok: true, config, etiquetas });
 }
 
 export async function PUT(request: Request) {

@@ -3,7 +3,7 @@ import { getCrmData, getCrmKanbanData } from "@/features/crm";
 import { leerColaboradores, leerMonitores } from "@/lib/channel-collaborators";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { canalesQueMonitorea } from "@/lib/modo-monitoreo";
-import { leerKanbanConfig } from "@/lib/kanban-config";
+import { ID_TABLERO_VENTAS, leerKanbanConfig } from "@/lib/kanban-config";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
 import { prisma } from "@/lib/prisma";
 
@@ -116,9 +116,16 @@ export async function getAuthorizedCrmData(pedido = "") {
   };
 }
 
-export async function getAuthorizedCrmKanbanData(pedido = "") {
+export async function getAuthorizedCrmKanbanData(pedido = "", tableroPedido = "") {
   const { access, esJefe, esMonitora, canalIds, verComoUserId, asesoras } = await resolverMirada(pedido);
   const eligeAsesora = esJefe || esMonitora;
+
+  // Elegir tablero es un filtro: lo ven todas. Un id desconocido cae en «ventas».
+  const kanbanConfig = await leerKanbanConfig(access.workspaceId);
+  const tablero =
+    kanbanConfig.tableros.find((t) => t.id === tableroPedido) ??
+    kanbanConfig.tableros.find((t) => t.id === ID_TABLERO_VENTAS) ??
+    kanbanConfig.tableros[0];
 
   const data = await getCrmKanbanData({
     workspaceId: access.workspaceId,
@@ -126,6 +133,7 @@ export async function getAuthorizedCrmKanbanData(pedido = "") {
     assignedToUserId: verComoUserId,
     channelIds: canalIds,
     enmascararTelefonos: esMonitora,
+    etiquetaId: tablero.etiquetaId,
   });
 
   if (!data) {
@@ -133,12 +141,11 @@ export async function getAuthorizedCrmKanbanData(pedido = "") {
   }
 
   // Solo dueño y administradores ven el menu de configuracion; el servidor igual rechaza el guardado.
-  const kanbanConfig = await leerKanbanConfig(access.workspaceId);
-
   return {
     ...data,
     esAdmin: esJefe,
     kanbanConfig,
+    tableroId: tablero.id,
     soloLectura: esMonitora,
     asesoras: eligeAsesora ? asesoras : [],
     asesoraElegida: eligeAsesora ? (verComoUserId ?? "") : "",

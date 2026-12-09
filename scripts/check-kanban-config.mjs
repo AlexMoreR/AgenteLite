@@ -200,4 +200,35 @@ await prueba("aplicarColumnas: sin configuracion o danada sale el orden de siemp
   assert.deepEqual(parcial.visibles.map((c) => c.stage), ["GANADO", "NUEVO", "CALIFICADO", "PROPUESTA", "NEGOCIACION", "PERDIDO"]);
 });
 
+await prueba("tableros: crear uno nuevo conserva etiquetaId y copia las columnas", () => {
+  const c = normalizarConfig({
+    tableros: [{ id: "ventas" }, { id: "post", nombre: "Postventa", etiquetaId: "tag1", columnas: [{ stage: "GANADO", nombre: "Hechos" }] }],
+  });
+  assert.equal(c.tableros.length, 2);
+  assert.equal(c.tableros[1].id, "post");
+  assert.equal(c.tableros[1].nombre, "Postventa");
+  assert.equal(c.tableros[1].etiquetaId, "tag1");
+  assert.equal(c.tableros[1].columnas.length, 6);
+  assert.equal(c.tableros[1].columnas[4].nombre, "Hechos");
+  // Sin etiqueta = todas las clientas; Ventas nunca lleva etiqueta.
+  const sin = normalizarConfig({ tableros: [{ id: "ventas", etiquetaId: "x" }, { id: "b", nombre: "B" }] });
+  assert.equal(sin.tableros[0].etiquetaId, null);
+  assert.equal(sin.tableros[1].etiquetaId, null);
+});
+
+await prueba("tableros: Ventas no se puede quitar", () => {
+  const c = normalizarConfig({ tableros: [{ id: "post", nombre: "Postventa", etiquetaId: "tag1" }] });
+  assert.equal(c.tableros[0].id, "ventas");
+  assert.deepEqual(c.tableros.map((t) => t.id), ["ventas", "post"]);
+  assert.equal(normalizarConfig({ tableros: [] }).tableros[0].id, "ventas");
+});
+
+await prueba("tableros: un id desconocido cae en Ventas (igual que la pagina)", () => {
+  const c = normalizarConfig({ tableros: [{ id: "post", nombre: "Postventa", etiquetaId: "tag1" }] });
+  const elegir = (id) => c.tableros.find((t) => t.id === id) ?? c.tableros.find((t) => t.id === "ventas");
+  assert.equal(elegir("post").etiquetaId, "tag1");
+  assert.equal(elegir("no-existe").id, "ventas");
+  assert.equal(elegir("").etiquetaId, null);
+});
+
 console.log(`\n${pruebas} pruebas ok`);

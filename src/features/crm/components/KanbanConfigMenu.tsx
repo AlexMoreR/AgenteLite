@@ -2,20 +2,25 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, MoreVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, MoreVertical, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { KanbanColumna, KanbanConfig } from "@/lib/kanban-config";
+import type { KanbanColumna, KanbanConfig, KanbanTablero } from "@/lib/kanban-config";
 
 const URL_CONFIG = "/api/cliente/crm/kanban-config";
 const MAX_NOMBRE_COLUMNA = 30;
+const MAX_NOMBRE_TABLERO = 60;
+const MAX_TABLEROS = 20;
 
-function columnasDeVentas(cfg: KanbanConfig): KanbanColumna[] {
-  return cfg.tableros.find((t) => t.id === "ventas")?.columnas ?? [];
+type Etiqueta = { id: string; name: string };
+
+function idNuevo() {
+  return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
 function soloDigitos(valor: string) {
@@ -24,30 +29,67 @@ function soloDigitos(valor: string) {
 
 /**
  * Menu de tres puntos del Kanban (solo dueño y administradores).
- * Pestañas "Excluir equipo" y "Columnas" (renombrar, subir/bajar y ocultar). Al guardar manda la configuracion COMPLETA
- * (con los tableros tal como llegaron) para no perder columnas ni tableros de otras partes.
+ * Pestañas "Excluir equipo", "Columnas" (del tablero elegido: renombrar, subir/bajar y ocultar) y "Tableros"
+ * (crear con etiqueta opcional, renombrar y borrar; «ventas» no se borra). Al guardar manda la configuracion COMPLETA.
  */
 export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
   const router = useRouter();
   const [abierto, setAbierto] = React.useState(false);
-  const [base, setBase] = React.useState<KanbanConfig>(config);
   const [excluirEquipo, setExcluirEquipo] = React.useState(config.excluirEtiquetaEquipo);
   const [numeros, setNumeros] = React.useState<string[]>(config.numerosExcluidos);
-  const [columnas, setColumnas] = React.useState<KanbanColumna[]>(columnasDeVentas(config));
+  const [tableros, setTableros] = React.useState<KanbanTablero[]>(config.tableros);
+  const [idColumnas, setIdColumnas] = React.useState("ventas");
+  const [etiquetas, setEtiquetas] = React.useState<Etiqueta[]>([]);
+  const [nombreTablero, setNombreTablero] = React.useState("");
+  const [etiquetaTablero, setEtiquetaTablero] = React.useState("");
   const [nuevo, setNuevo] = React.useState("");
   const [aviso, setAviso] = React.useState("");
   const [error, setError] = React.useState("");
   const [guardando, setGuardando] = React.useState(false);
 
   const cargar = React.useCallback((cfg: KanbanConfig) => {
-    setBase(cfg);
+    setTableros(cfg.tableros);
+    setIdColumnas((actual) => (cfg.tableros.some((t) => t.id === actual) ? actual : "ventas"));
     setExcluirEquipo(cfg.excluirEtiquetaEquipo);
     setNumeros(cfg.numerosExcluidos);
-    setColumnas(columnasDeVentas(cfg));
   }, []);
 
+  const tableroDeColumnas = tableros.find((t) => t.id === idColumnas) ?? tableros[0];
+  const columnas: KanbanColumna[] = tableroDeColumnas?.columnas ?? [];
+  const setColumnas = (cambio: (actual: KanbanColumna[]) => KanbanColumna[]) =>
+    setTableros((lista) => lista.map((t) => (t.id === tableroDeColumnas?.id ? { ...t, columnas: cambio(t.columnas) } : t)));
+  const nombreTableroInvalido = (nombre: string) => nombre.trim().length === 0 || nombre.length > MAX_NOMBRE_TABLERO;
+  const hayTableroInvalido = tableros.some((t) => nombreTableroInvalido(t.nombre));
+  const nombreDeEtiqueta = (id: string | null) => (id ? (etiquetas.find((e) => e.id === id)?.name ?? "Etiqueta borrada") : null);
+
+  const crearTablero = () => {
+    const nombre = nombreTablero.trim();
+    if (!nombre) {
+      setAviso("Escribe el nombre del tablero.");
+      return;
+    }
+    if (tableros.length >= MAX_TABLEROS) {
+      setAviso(`Máximo ${MAX_TABLEROS} tableros.`);
+      return;
+    }
+    const ventas = tableros.find((t) => t.id === "ventas");
+    setAviso("");
+    setTableros((lista) => [
+      ...lista,
+      {
+        id: idNuevo(),
+        nombre: nombre.slice(0, MAX_NOMBRE_TABLERO),
+        etiquetaId: etiquetaTablero || null,
+        // Las columnas se copian de Ventas.
+        columnas: (ventas?.columnas ?? []).map((c) => ({ ...c })),
+      },
+    ]);
+    setNombreTablero("");
+    setEtiquetaTablero("");
+  };
+
   const nombreInvalido = (nombre: string) => nombre.trim().length === 0 || nombre.length > MAX_NOMBRE_COLUMNA;
-  const hayNombreInvalido = columnas.some((c) => nombreInvalido(c.nombre));
+  const hayNombreInvalido = tableros.some((t) => t.columnas.some((c) => nombreInvalido(c.nombre)));
   const cambiarColumna = (indice: number, cambio: Partial<KanbanColumna>) =>
     setColumnas((actual) => actual.map((c, i) => (i === indice ? { ...c, ...cambio } : c)));
   const mover = (indice: number, delta: number) =>
@@ -63,6 +105,8 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
     setAbierto(valor);
     if (!valor) return;
     setNuevo("");
+    setNombreTablero("");
+    setEtiquetaTablero("");
     setAviso("");
     setError("");
     cargar(config);
@@ -71,6 +115,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (json?.ok && json.config) cargar(json.config as KanbanConfig);
+        if (json?.ok && Array.isArray(json.etiquetas)) setEtiquetas(json.etiquetas as Etiqueta[]);
       })
       .catch(() => undefined);
   };
@@ -91,6 +136,10 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
       setError(`El nombre de cada columna debe tener entre 1 y ${MAX_NOMBRE_COLUMNA} caracteres.`);
       return;
     }
+    if (hayTableroInvalido) {
+      setError(`El nombre de cada tablero debe tener entre 1 y ${MAX_NOMBRE_TABLERO} caracteres.`);
+      return;
+    }
     setGuardando(true);
     setError("");
     try {
@@ -100,10 +149,11 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
         body: JSON.stringify({
           excluirEtiquetaEquipo: excluirEquipo,
           numerosExcluidos: numeros,
-          // Solo cambian las columnas de «ventas»; los demás tableros quedan como llegaron.
-          tableros: base.tableros.map((t) =>
-            t.id === "ventas" ? { ...t, columnas: columnas.map((c) => ({ ...c, nombre: c.nombre.trim() })) } : t,
-          ),
+          tableros: tableros.map((t) => ({
+            ...t,
+            nombre: t.nombre.trim(),
+            columnas: t.columnas.map((c) => ({ ...c, nombre: c.nombre.trim() })),
+          })),
         }),
       });
       if (!res.ok) {
@@ -149,6 +199,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
             <TabsList>
               <TabsTrigger value="equipo">Excluir equipo</TabsTrigger>
               <TabsTrigger value="columnas">Columnas</TabsTrigger>
+              <TabsTrigger value="tableros">Tableros</TabsTrigger>
             </TabsList>
             <TabsContent value="equipo" className="space-y-4 pt-3">
               <label className="flex items-start justify-between gap-3 text-sm">
@@ -204,6 +255,20 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
             </TabsContent>
 
             <TabsContent value="columnas" className="space-y-2 pt-3">
+              {tableros.length > 1 ? (
+                <NativeSelect
+                  value={tableroDeColumnas?.id ?? "ventas"}
+                  aria-label="Tablero a editar"
+                  onChange={(evento) => setIdColumnas(evento.target.value)}
+                  className="h-11 w-full [&_select]:h-11 sm:h-9 sm:[&_select]:h-9"
+                >
+                  {tableros.map((t) => (
+                    <NativeSelectOption key={t.id} value={t.id}>
+                      {t.nombre}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : null}
               <ul className="max-h-80 space-y-3 overflow-y-auto">
                 {columnas.map((columna, indice) => (
                   <li key={columna.stage} className="space-y-1">
@@ -253,6 +318,83 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
                 ))}
               </ul>
             </TabsContent>
+
+            <TabsContent value="tableros" className="space-y-4 pt-3">
+              <ul className="max-h-60 space-y-3 overflow-y-auto">
+                {tableros.map((t, indice) => (
+                  <li key={t.id} className="space-y-1">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        value={t.nombre}
+                        aria-label={`Nombre del tablero ${indice + 1}`}
+                        aria-invalid={nombreTableroInvalido(t.nombre)}
+                        className="h-11 min-w-0 flex-1 sm:h-9"
+                        onChange={(event) =>
+                          setTableros((lista) => lista.map((x) => (x.id === t.id ? { ...x, nombre: event.target.value } : x)))
+                        }
+                      />
+                      {t.id !== "ventas" ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+                          aria-label={`Borrar el tablero ${t.nombre}`}
+                          onClick={() => {
+                            setTableros((lista) => lista.filter((x) => x.id !== t.id));
+                            setIdColumnas((actual) => (actual === t.id ? "ventas" : actual));
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {t.id === "ventas"
+                        ? "Todas las clientas."
+                        : t.etiquetaId
+                          ? `Solo clientas con la etiqueta ${nombreDeEtiqueta(t.etiquetaId)}.`
+                          : "Todas las clientas."}
+                    </p>
+                    {nombreTableroInvalido(t.nombre) ? (
+                      <p className="text-sm text-destructive">Entre 1 y {MAX_NOMBRE_TABLERO} caracteres.</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-sm font-medium">Nuevo tablero</p>
+                <Input
+                  value={nombreTablero}
+                  placeholder="Nombre (ej. Postventa)"
+                  aria-label="Nombre del tablero nuevo"
+                  className="h-11 w-full sm:h-9"
+                  onChange={(event) => {
+                    setNombreTablero(event.target.value);
+                    setAviso("");
+                  }}
+                />
+                <NativeSelect
+                  value={etiquetaTablero}
+                  aria-label="Etiqueta del tablero nuevo"
+                  onChange={(evento) => setEtiquetaTablero(evento.target.value)}
+                  className="h-11 w-full [&_select]:h-11 sm:h-9 sm:[&_select]:h-9"
+                >
+                  <NativeSelectOption value="">Sin etiqueta (todas las clientas)</NativeSelectOption>
+                  {etiquetas.map((e) => (
+                    <NativeSelectOption key={e.id} value={e.id}>
+                      {e.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <p className="text-sm text-muted-foreground">Las columnas se copian de Ventas.</p>
+                <Button type="button" variant="outline" className="h-11 w-full sm:h-9 sm:w-auto" onClick={crearTablero}>
+                  Crear tablero
+                </Button>
+                {aviso ? <p className="text-sm text-destructive">{aviso}</p> : null}
+              </div>
+            </TabsContent>
           </Tabs>
 
           {error ? (
@@ -262,7 +404,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
           ) : null}
 
           <DialogFooter>
-            <Button type="button" className="h-11 sm:h-9" disabled={guardando || hayNombreInvalido} onClick={guardar}>
+            <Button type="button" className="h-11 sm:h-9" disabled={guardando || hayNombreInvalido || hayTableroInvalido} onClick={guardar}>
               {guardando ? "Guardando…" : "Guardar"}
             </Button>
           </DialogFooter>

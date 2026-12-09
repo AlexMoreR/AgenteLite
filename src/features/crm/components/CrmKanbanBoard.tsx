@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, MessageCircle, Pencil, Phone, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,6 +33,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { KanbanConfigMenu } from "./KanbanConfigMenu";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { KanbanConfig } from "@/lib/kanban-config";
 import { CampoDeCotizacion } from "./CampoDeCotizacion";
 import { normalizarCotizacion } from "../domain/cotizacion-de-gestion";
@@ -373,6 +375,7 @@ export function CrmKanbanBoard({
   filtroExtra,
   esAdmin = false,
   kanbanConfig,
+  tableroId = "ventas",
 }: {
   columns: CrmColumn[];
   referenceNow: string;
@@ -383,7 +386,11 @@ export function CrmKanbanBoard({
   /** Dueño o administrador: ve el menu de tres puntos para configurar el Kanban. */
   esAdmin?: boolean;
   kanbanConfig?: KanbanConfig;
+  /** Tablero que se esta viendo (`?tablero=`). */
+  tableroId?: string;
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [localColumns, setLocalColumns] = React.useState(columns);
   const [query, setQuery] = React.useState("");
   const [dateRange, setDateRange] = React.useState<CrmDateRange>(CRM_DATE_RANGE_DEFAULT);
@@ -407,10 +414,13 @@ export function CrmKanbanBoard({
       }),
     }));
   }, [dateRange, localColumns, query, referenceNow]);
-  // Orden, nombres y columnas ocultas del tablero «ventas». Solo cambia lo que se dibuja.
+  // Orden, nombres y columnas ocultas del tablero elegido. Solo cambia lo que se dibuja.
   const { visibles: columnasAlDibujar, ocultas: columnasOcultas } = React.useMemo(
-    () => aplicarColumnas(visibleColumns, kanbanConfig?.tableros.find((t) => t.id === "ventas")),
-    [visibleColumns, kanbanConfig],
+    () => aplicarColumnas(
+        visibleColumns,
+        kanbanConfig?.tableros.find((t) => t.id === tableroId) ?? kanbanConfig?.tableros.find((t) => t.id === "ventas"),
+      ),
+    [visibleColumns, kanbanConfig, tableroId],
   );
   const [draggedRecordId, setDraggedRecordId] = React.useState<string | null>(null);
   const [savingRecordIds, setSavingRecordIds] = React.useState<Record<string, boolean>>({});
@@ -598,6 +608,26 @@ export function CrmKanbanBoard({
     <div className="space-y-3">
       <div className="flex w-full flex-col gap-2 lg:flex-row lg:items-center">
         {filtroExtra}
+        {kanbanConfig && kanbanConfig.tableros.length > 1 ? (
+          <NativeSelect
+            value={tableroId}
+            aria-label="Tablero"
+            onChange={(evento) => {
+              const params = new URLSearchParams(searchParams.toString());
+              if (evento.target.value === "ventas") params.delete("tablero");
+              else params.set("tablero", evento.target.value);
+              const query = params.toString();
+              router.push(query ? `?${query}` : "?");
+            }}
+            className="h-11 rounded-lg bg-card shadow-xs sm:h-9 sm:min-w-40 [&_select]:h-11 sm:[&_select]:h-9"
+          >
+            {kanbanConfig.tableros.map((t) => (
+              <NativeSelectOption key={t.id} value={t.id}>
+                {t.nombre}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : null}
         <div className="relative w-full flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input

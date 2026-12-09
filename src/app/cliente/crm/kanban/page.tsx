@@ -20,7 +20,8 @@ type PageProps = {
 export default async function ClienteCrmKanbanPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const pedido = typeof params.userId === "string" ? params.userId.trim() : "";
-  const data = await getAuthorizedCrmKanbanData(pedido);
+  const tablero = typeof params.tablero === "string" ? params.tablero.trim() : "";
+  const data = await getAuthorizedCrmKanbanData(pedido, tablero);
 
   return (
     <section className="space-y-3 p-6">
@@ -33,6 +34,7 @@ export default async function ClienteCrmKanbanPage({ searchParams }: PageProps) 
         soloLectura={data.soloLectura}
         esAdmin={data.esAdmin}
         kanbanConfig={data.kanbanConfig}
+        tableroId={data.tableroId}
         filtroExtra={
           data.asesoras.length > 0 ? (
             <SelectorDeAsesora asesoras={data.asesoras} elegida={data.asesoraElegida} />
