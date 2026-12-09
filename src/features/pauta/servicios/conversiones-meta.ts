@@ -198,9 +198,12 @@ export async function mandarConversionesDePauta(
     return id ? (origenDeContacto.get(id) ?? null) : null;
   };
 
+  // También se miran los avisos que el respaldo dejó con "CRM:<cotización>": si esa venta ya se avisó por el respaldo
+  // y Gestión vuelve, no se le manda a Meta por segunda vez (sumaría el valor dos veces).
+  const idsDelRespaldo = (c: CompraParaMeta) => (c.cotizacion ? [`CRM:${c.cotizacion}`] : []);
   const previos = compras.length
     ? await db.eventoDeConversion.findMany({
-        where: { workspaceId, evento: EVENTO, modo, ventaDePautaId: { in: compras.map((c) => c.codigo) } },
+        where: { workspaceId, evento: EVENTO, modo, ventaDePautaId: { in: compras.flatMap((c) => [c.codigo, ...idsDelRespaldo(c)]) } },
         select: { ventaDePautaId: true, estado: true, intentos: true },
       })
     : [];
@@ -217,6 +220,7 @@ export async function mandarConversionesDePauta(
     const previo = previoDe.get(compra.codigo) ?? null;
     // Lo ya enviado no se toca (ni siquiera para marcarlo SIN_MONTO).
     if (cuentaComoEnviado(previo)) continue;
+    if (fuente === "gestion" && idsDelRespaldo(compra).some((id) => cuentaComoEnviado(previoDe.get(id)))) continue;
     const anuncio = origenDeTelefono(compra.telefono);
     const decision = decidirEnvio({
       cuando: compra.cuando,

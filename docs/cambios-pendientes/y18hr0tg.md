@@ -5,7 +5,7 @@
 - `EventoDeConversion`: desde el cambio a «primer abono / despacho», `ventaDePautaId` guarda el CÓDIGO DE LA VENTA EN GESTIÓN (o `CRM:<cotización>` en el respaldo), no el id de una `VentaDePauta`; el nombre de la columna quedó de la primera versión. Sin migración.
 
 ## Qué no existe hoy
-- `conversiones_meta_senales_gestion`: los nombres de los campos de Gestión para «contraentrega» y «despachada» (`contraentrega`, `forma_pago`, `fecha_despacho`, estado «DESPACHADA») se asumieron; no se confirmaron con datos reales. Si Gestión usa otros, las contraentregas no se avisan hasta ajustarlos en `comprasDeGestion`.
+- `conversiones_meta_senales_gestion`: los nombres de los campos de Gestión para «contraentrega» y «despachada» (`contraentrega`, `forma_pago`, `fecha_despacho`, estado «DESPACHADA» + última actualización) se asumieron; no se confirmaron con datos reales. Si Gestión usa otros, las contraentregas no se avisan hasta ajustarlos en `comprasDeGestion`.
 
 ## Advertencias de operación
 - `conversiones_meta_prueba`: antes de ponerlo en ACTIVO, correrlo en PRUEBA con una sola venta (código de «Probar eventos» en `meta-conversiones:codigo-prueba:<negocio>`) y revisar en el Administrador de eventos que salga la compra con su valor y el porcentaje de coincidencia. No cambia presupuestos ni toca campañas.
