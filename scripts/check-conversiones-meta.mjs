@@ -357,13 +357,25 @@ await pruebaAsync("si el respaldo ya avisó una venta (CRM:<cotización>) y Gest
   assert.deepEqual(f.llamadas[0].cuerpo.data.map((e) => e.event_id), ["V2"]);
 });
 
+await pruebaAsync("al revés: Gestión ya avisó la venta V1 y luego cae; el respaldo no la repite", async () => {
+  reiniciar({
+    eventos: [{ workspaceId: WS, ventaDePautaId: "V1", evento: "Purchase", modo: "ACTIVO", estado: "ENVIADO", intentos: 1 }],
+    contactos: [{ id: "k1", phoneNumber: `57${TEL}`, crmStage: "GANADO", wonAt: haceDias(1), wonQuoteRef: "COT-1" }],
+    ventasPauta: [{ cotizacion: "COT-1", monto: 800_000, ventaGestionId: "V1" }],
+  });
+  const f = fetchFalso();
+  const r = await s.mandarConversionesDePauta(WS, AHORA, { fetch: f.fn, env: LLAVES, gestion: gestionFalso({ falla: true }) });
+  assert.equal(f.llamadas.length, 0);
+  assert.equal(r.mandados, 0);
+});
+
 await pruebaAsync("Gestión caída: respaldo con los GANADO del CRM; manda solo los que tienen total conocido", async () => {
   reiniciar({
     contactos: [
       { id: "k1", phoneNumber: `57${TEL}`, crmStage: "GANADO", wonAt: haceDias(1), wonQuoteRef: "COT-1" },
       { id: "k2", phoneNumber: "573009998888", crmStage: "GANADO", wonAt: haceDias(1), wonQuoteRef: "COT-2" },
     ],
-    ventasPauta: [{ cotizacion: "COT-1", monto: 800_000 }],
+    ventasPauta: [{ cotizacion: "COT-1", monto: 800_000, ventaGestionId: "V1" }],
   });
   const f = fetchFalso();
   const r = await s.mandarConversionesDePauta(WS, AHORA, { fetch: f.fn, env: LLAVES, gestion: gestionFalso({ falla: true }) });
