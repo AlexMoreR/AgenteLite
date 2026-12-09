@@ -155,17 +155,18 @@ function CargaDeAizen1({ carga }: { carga: CargaVista }) {
   );
 }
 
-function ListaDeFila({ items }: { items: ItemDeFila[] }) {
+/** `numerar`: las tomables van con su turno (1., 2., …); cada una trae su motivo debajo. */
+function ListaDeFila({ items, numerar = false }: { items: ItemDeFila[]; numerar?: boolean }) {
   return (
     <ul className="space-y-1.5">
       {items.map((item, indice) => (
         <li key={item.tarjetaId} className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
-          {item.motivo === null ? <span className="mt-px w-5 shrink-0 text-muted-foreground tabular-nums">{indice + 1}.</span> : null}
+          {numerar ? <span className="mt-px w-5 shrink-0 text-muted-foreground tabular-nums">{indice + 1}.</span> : null}
           <div className="min-w-0">
             <Link href={linkDeLaTarjetaEnPantalla(item.tarjetaId)} className="line-clamp-2 font-medium hover:underline" title={item.titulo}>
               {item.titulo}
             </Link>
-            {item.motivo ? <span className="block text-xs text-muted-foreground">{item.motivo}</span> : null}
+            {item.motivo ? <span className="block whitespace-pre-line break-words text-xs text-muted-foreground">{item.motivo}</span> : null}
             {item.esperaA ? (
               <Link href={linkDeLaTarjetaEnPantalla(item.esperaA.tarjetaId)} className="line-clamp-1 text-xs hover:underline" title={item.esperaA.titulo}>
                 Ver «{item.esperaA.titulo}»
@@ -376,7 +377,7 @@ function Contenido({ vista, ahora, esDueno, alGuardar }: { vista: VistaDelCoordi
       </Bloque>
 
       <Bloque titulo="Fila" id="cev-fila">
-        {fila.siguientes.length ? <ListaDeFila items={fila.siguientes} /> : <p className="text-sm text-muted-foreground">No hay nada esperando su turno.</p>}
+        {fila.siguientes.length ? <ListaDeFila items={fila.siguientes} numerar /> : <p className="text-sm text-muted-foreground">No hay nada esperando su turno.</p>}
         {vista.esperanTuRespuesta?.tarjetas.length ? (
           <div className="space-y-1.5 pt-1">
             <h3 className="text-xs font-medium text-muted-foreground">Esperan tu respuesta</h3>

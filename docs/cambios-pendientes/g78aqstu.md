@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `motivo_de_la_fila`: cada tarjeta de la fila del Coordinador (panel y ver_coordinador) trae su motivo, nunca vacío: espera tu respuesta, espera a otra tarjeta, sesión sin señal (se libera a los 10 min), error, Coordinador apagado, límite de uso, sin puesto libre o «Lista, se toma en la próxima vuelta». Las que esperan respuesta van en el grupo «Esperan tu respuesta» y no cuentan como tomables.

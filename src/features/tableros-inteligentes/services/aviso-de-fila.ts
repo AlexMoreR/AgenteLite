@@ -29,6 +29,44 @@ export function motivoDeEsperaRespuesta(pregunta: { pregunta: string; categoria?
   return `Espera tu respuesta${categoria ? ` (${categoria})` : ""}: ${pregunta.pregunta.replace(/\s+/g, " ").trim()}`;
 }
 
+/** Cuántos minutos sin latido y se muestra el aviso «Sesión sin señal» en una tarjeta tomada (se libera a los MINUTOS_SIN_LATIDO). */
+export const MINUTOS_PARA_AVISAR_SIN_SENAL = 3;
+const MINUTOS_PARA_LIBERAR = 10;
+
+/**
+ * El motivo de UNA tarjeta de la fila (9-dic-2026): siempre devuelve un texto, nunca vacío. Orden: espera tu respuesta,
+ * espera a otra tarjeta, sesión sin señal, error, Coordinador apagado, límite de uso de Claude, sin puesto libre y, si nada
+ * de eso, «Lista, se toma en la próxima vuelta». `sinSenalMin`: minutos desde el último latido de la sesión que la tiene
+ * tomada (null si nadie la tiene). `trabajando` y `meta`: los puestos del Coordinador.
+ */
+export function motivoDeLaTarjetaDeLaFila(entrada: {
+  pregunta?: { pregunta: string; categoria?: string | null } | null;
+  espera?: string | null;
+  sinSenalMin?: number | null;
+  error?: string | null;
+  enLinea: boolean;
+  sesionClaudeTexto?: string | null;
+  limiteDeUso?: { alcanzado: boolean; texto?: string | null } | null;
+  trabajando?: number | null;
+  meta?: number | null;
+}): string {
+  if (entrada.pregunta) return motivoDeEsperaRespuesta(entrada.pregunta);
+  const espera = entrada.espera?.trim();
+  if (espera) return /^espera/i.test(espera) ? espera : `Espera a la tarjeta «${espera}»`;
+  const minutos = entrada.sinSenalMin;
+  if (typeof minutos === "number" && Number.isFinite(minutos) && minutos >= MINUTOS_PARA_AVISAR_SIN_SENAL) {
+    return `Sesión sin señal hace ${Math.floor(minutos)} min (se libera a los ${MINUTOS_PARA_LIBERAR})`;
+  }
+  const error = entrada.error?.replace(/\s+/g, " ").trim();
+  if (error) return `Error: ${error}`;
+  if (!entrada.enLinea) return "Coordinador apagado";
+  if (entrada.sesionClaudeTexto) return entrada.sesionClaudeTexto;
+  if (entrada.limiteDeUso?.alcanzado) return `Límite de uso de Claude${entrada.limiteDeUso.texto ? ` (${entrada.limiteDeUso.texto})` : ""}`;
+  const { trabajando, meta } = entrada;
+  if (typeof trabajando === "number" && typeof meta === "number" && trabajando >= meta) return `Sin puesto libre (${trabajando} de ${meta})`;
+  return "Lista, se toma en la próxima vuelta";
+}
+
 /** Una tarjeta APROBADO que espera la respuesta del dueño a una pregunta previa. `cuando`: ISO de la pregunta. */
 export type PreguntaEsperando = { id: string; numero: number | null; titulo: string; pregunta: string; categoria: string; ronda: number; cuando: string };
 /** Una tarjeta APROBADO / PLAN_APROBADO en la fila con el motivo por el que no se toma. `desde`: ISO de su entrada a la fila. */

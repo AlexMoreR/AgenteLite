@@ -1364,7 +1364,7 @@ export async function ejecutarHerramientaMcpTableros(
               esperando_que_el_pc_se_desocupe: vista.carga.esperandoPc,
             }
           : null,
-        // 31-oct-2026: el motivo, como en bloqueadas (null si no espera nada).
+        // 9-dic-2026: el motivo de cada tarjeta de la fila nunca viene vacío («Lista, se toma en la próxima vuelta», «Sin puesto libre…», etc.).
         fila: vista.fila.siguientes.map((item) => ({ tarjeta_id: item.tarjetaId, titulo: item.titulo, motivo: item.motivo, link: item.link })),
         bloqueadas: vista.fila.bloqueadas.map((item) => ({ tarjeta_id: item.tarjetaId, titulo: item.titulo, motivo: item.motivo, link: item.link })),
         // 8-dic-2026: las que no se planean hasta que el dueño responda (no están en `fila`), con la pregunta completa.

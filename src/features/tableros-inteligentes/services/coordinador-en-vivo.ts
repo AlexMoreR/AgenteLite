@@ -82,7 +82,7 @@ import {
 } from "./meta-de-trabajo";
 import { ErrorDelTrabajador, type ContextoTrabajador } from "./trabajador";
 import { linkDeLaTarjeta } from "./tableros";
-import { motivoDeEsperaRespuesta } from "./aviso-de-fila";
+import { motivoDeEsperaRespuesta, motivoDeLaTarjetaDeLaFila } from "./aviso-de-fila";
 import { quienTraba, type FlechaDeDependencia } from "./aviso-de-bloqueo";
 import { codigoDeTarjeta, ESTADOS_TARJETA } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
@@ -373,6 +373,8 @@ export type ItemDeFila = {
   numero?: number | null;
   estado?: string;
   enFilaDesde?: string | null;
+  /** En las tomables (9-dic-2026): minutos desde el último latido de la sesión que la tiene tomada; null si nadie la tiene. */
+  sinSenalMin?: number | null;
   /** En las que esperan tu respuesta (8-dic-2026): la pregunta completa y su categoría. */
   pregunta?: { texto: string; categoria: string; ronda: number; cuando: string };
 };
@@ -561,6 +563,22 @@ export function motivoDeLaPantalla(zonas: readonly string[], via: string | null 
   return `Espera que la apruebes en la pantalla (${faltan.map((zona) => (esZona(zona) ? NOMBRE_DE_LA_ZONA[zona] : zona)).join(", ")})`;
 }
 
+/** Minutos desde el último latido de la sesión que tiene tomada la tarjeta (candado vigente); null si nadie la tiene. */
+function minutosSinSenal(tarjeta: { trabajoIniciadoEn?: Date | null; trabajoVenceEn?: Date | null; ultimoLatidoEn?: Date | null }, ahora: Date): number | null {
+  if (!tarjeta.trabajoIniciadoEn || !tarjeta.trabajoVenceEn || tarjeta.trabajoVenceEn.getTime() <= ahora.getTime()) return null;
+  const ultimo = Math.max(tarjeta.trabajoIniciadoEn.getTime(), tarjeta.ultimoLatidoEn?.getTime() ?? 0);
+  return Math.max(0, (ahora.getTime() - ultimo) / 60_000);
+}
+
+/** El error que dejó un intento anterior en `resultado.error.motivo`, en una línea corta; null si no hay. */
+function errorDelResultado(resultado: unknown): string | null {
+  const error = resultado && typeof resultado === "object" ? (resultado as { error?: unknown }).error : null;
+  const motivo = error && typeof error === "object" ? (error as { motivo?: unknown }).motivo : null;
+  if (typeof motivo !== "string" || !motivo.trim()) return null;
+  const linea = motivo.replace(/\s+/g, " ").trim();
+  return linea.length > 200 ? `${linea.slice(0, 197)}…` : linea;
+}
+
 async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map<string, string>) {
   // La fila, lo que espera al dueño y los errores: sin los tableros archivados (no reparten trabajo).
   const vivo = await dondeTableroVivo({ workspaceId });
@@ -592,6 +610,10 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
         estado: true,
         // La pregunta previa (8-dic-2026): una APROBADO que espera tu respuesta no va en la fila tomable.
         resultado: true,
+        // El candado y el último latido (9-dic-2026): una tomada que dejó de latir dice «Sesión sin señal hace N min».
+        trabajoIniciadoEn: true,
+        trabajoVenceEn: true,
+        ultimoLatidoEn: true,
         creadoEn: true,
         urgente: true,
         prioridad: true,
@@ -690,7 +712,7 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     else if (pantalla) {
       bloqueadas.push({ ...item(tarjeta, pantalla), pasos: pasosDeLaTarjeta({ estado: tarjeta.estado, necesitaHumano: true }) });
     } else if (esperas.has(tarjeta.id)) bloqueadas.push(item(tarjeta, esperas.get(tarjeta.id) || "Espera a que termine otra tarea"));
-    else siguientes.push(item(tarjeta, null));
+    else siguientes.push({ ...item(tarjeta, null), sinSenalMin: minutosSinSenal(tarjeta, ahora), ...(errorDelResultado(tarjeta.resultado) ? { motivo: `Error: ${errorDelResultado(tarjeta.resultado)}` } : {}) });
   }
   for (const tarjeta of esperandoAlDueno) bloqueadas.push({ ...item(tarjeta, MOTIVO_DEL_DUENO[tarjeta.estado] ?? "Espera tu sí"), pasos: pasosDeLaTarjeta({ estado: tarjeta.estado }) });
   // En ERROR: el motivo es la línea para el dueño que dejó la recogida diaria, si hay una; si la revisión de los 4 no pasó
@@ -875,7 +897,22 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     nombre: latido?.nombre ?? null,
     tareas,
     carga,
-    fila: { siguientes: fila.siguientes, bloqueadas: fila.bloqueadas },
+    // Cada tarjeta tomable dice por qué no arranca (9-dic-2026): nunca motivo vacío ni null.
+    fila: {
+      siguientes: fila.siguientes.map((item) => ({
+        ...item,
+        motivo: motivoDeLaTarjetaDeLaFila({
+          error: item.motivo?.startsWith("Error: ") ? item.motivo.slice(7) : null,
+          sinSenalMin: item.sinSenalMin ?? null,
+          enLinea: !apagado,
+          sesionClaudeTexto: textoDeSesionClaude(latido?.sesionClaude ?? null),
+          limiteDeUso: { alcanzado: uso.limiteAlcanzado === true, texto: textoDelUso(uso, ahora) },
+          trabajando,
+          meta,
+        }),
+      })),
+      bloqueadas: fila.bloqueadas.map((item) => ({ ...item, motivo: item.motivo?.trim() || "Espera a que termine otra tarea" })),
+    },
     errores: fila.errores,
     esperanTuRespuesta: fila.esperanTuRespuesta,
     esperandoAOtra: fila.esperandoAOtra,

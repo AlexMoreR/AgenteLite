@@ -128,6 +128,7 @@ const mocks = {
 
 const reglas = cargar("src/features/tableros-inteligentes/services/reglas-coordinador-en-vivo.ts", mocks);
 const servicio = cargar("src/features/tableros-inteligentes/services/coordinador-en-vivo.ts", mocks);
+const reglas_fila = cargar("src/features/tableros-inteligentes/services/aviso-de-fila.ts", mocks);
 const pausaServicio = cargar("src/features/tableros-inteligentes/services/pausa-por-uso-de-claude.ts", mocks);
 const rutaLatido = cargar("src/app/api/trabajador/latido/route.ts", mocks);
 
@@ -471,6 +472,47 @@ await prueba("la fila (8-dic-2026): una APROBADO que espera tu respuesta sale de
   assert.match(mcp, /pregunta: item\.pregunta\?\.texto/);
 });
 
+await prueba("la fila (9-dic-2026): cada tarjeta dice por qué no arranca; las tomables, según apagado, límite, puestos o sesión sin señal", async () => {
+  estado.tarjetas.push(
+    tarjeta({ id: "m1", titulo: "Tomable", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(500) }),
+    tarjeta({ id: "m2", titulo: "Tomada sin latido", estado: "APROBADO", creadoEn: hace(501), trabajoIniciadoEn: hace(20), ultimoLatidoEn: hace(7) }),
+    tarjeta({ id: "m3", titulo: "Con pregunta", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(502), resultado: { preguntaPrevia: { pregunta: "¿Cuánto cobramos?", categoria: "plata", ronda: 1, cuando: hace(240).toISOString() } } }),
+  );
+  await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: false } }, hace(0.1));
+  let vista = await servicio.vistaDelCoordinador("ws1", AHORA);
+  const motivos = () => Object.fromEntries(vista.fila.siguientes.map((i) => [i.tarjetaId, i.motivo]));
+  assert.equal(motivos().m1, "Lista, se toma en la próxima vuelta");
+  assert.equal(motivos().m2, "Sesión sin señal hace 7 min (se libera a los 10)");
+  assert.ok(!("m3" in motivos()), "la que espera respuesta no cuenta como tomable");
+  const espera = vista.esperanTuRespuesta.tarjetas.find((i) => i.tarjetaId === "m3");
+  assert.equal(espera.motivo, "Espera tu respuesta (plata): ¿Cuánto cobramos?");
+  for (const item of [...vista.fila.siguientes, ...vista.fila.bloqueadas, ...vista.esperanTuRespuesta.tarjetas]) {
+    assert.ok(typeof item.motivo === "string" && item.motivo.trim(), `${item.tarjetaId} sin motivo`);
+  }
+  // Límite de uso de Claude.
+  await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: true } }, hace(0.1));
+  vista = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.match(motivos().m1, /^Límite de uso de Claude/);
+  // Sin puesto libre: ya trabajan tantas como la meta.
+  await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: false } }, hace(0.1));
+  const sinPuesto = reglas_fila.motivoDeLaTarjetaDeLaFila({ enLinea: true, trabajando: 5, meta: 5 });
+  assert.equal(sinPuesto, "Sin puesto libre (5 de 5)");
+  // El orden de la regla pura.
+  const base = { enLinea: false, trabajando: 5, meta: 5, limiteDeUso: { alcanzado: true } };
+  assert.equal(reglas_fila.motivoDeLaTarjetaDeLaFila({ ...base, error: "se cayó" }), "Error: se cayó");
+  assert.equal(reglas_fila.motivoDeLaTarjetaDeLaFila(base), "Coordinador apagado");
+  assert.equal(reglas_fila.motivoDeLaTarjetaDeLaFila({ ...base, espera: "La base", error: "x" }), "Espera a la tarjeta «La base»");
+  assert.equal(reglas_fila.motivoDeLaTarjetaDeLaFila({ ...base, enLinea: true }), "Límite de uso de Claude");
+  // ver_coordinador y el panel usan el mismo motivo y el mismo grupo.
+  const mcp = fs.readFileSync(path.join(process.cwd(), "src/lib/mcp/tableros-inteligentes.ts"), "utf8");
+  assert.match(mcp, /fila: vista\.fila\.siguientes\.map\(\(item\) => \(\{[^}]*motivo: item\.motivo/);
+  assert.match(mcp, /esperan_tu_respuesta: \{/);
+  const panel = fs.readFileSync(path.join(process.cwd(), "src/features/tableros-inteligentes/components/CoordinadorEnVivo.tsx"), "utf8");
+  assert.match(panel, /Esperan tu respuesta/);
+  // Se quitan las tarjetas de esta prueba para no tocar las siguientes.
+  estado.tarjetas = estado.tarjetas.filter((t) => !["m1", "m2", "m3"].includes(t.id));
+});
+
 await prueba("la fila: las que esperan que las apruebes en la pantalla (Meta Ads) van a bloqueadas con su motivo y «Necesita humano»; Libro V3 por voz sigue en la fila", async () => {
   const resumenDePasos = (pasos) => [pasos.actual, pasos.necesitaHumano, pasos.pasos.map((paso) => paso.estado).join(",")];
   const aprobada = (via, minutos = 30, extra = {}) => ({ creadoEn: hace(minutos), despues: { momento: "tarea", via }, ...extra });
@@ -492,10 +534,13 @@ await prueba("la fila: las que esperan que las apruebes en la pantalla (Meta Ads
     tarjeta({ id: "p7", titulo: "Sin zona", estado: "APROBADO", trabajoVenceEn: null }),
   );
   // Desde 05d6fbe (decisión del dueño, 31-oct-2026) Libro V3 y chats arrancan con la voz; solo Meta Ads espera la pantalla.
+  const sinLatido = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.ok(sinLatido.fila.siguientes.every((i) => i.motivo === "Coordinador apagado"), "sin latido reciente la tomable dice que el Coordinador está apagado");
+  await servicio.guardarLatido(contexto, { nombre: "aizen1" }, hace(0.1));
   const vista = await servicio.vistaDelCoordinador("ws1", AHORA);
   const { fila } = vista;
   assert.deepEqual(fila.siguientes.map((i) => i.tarjetaId), ["p2", "p5", "p1", "p3", "p7"], "Libro V3 y chats por voz, la pantalla y sin zona siguen en la fila, en el orden de /tomar (SUBIENDO primero)");
-  assert.ok(fila.siguientes.every((i) => i.motivo === null));
+  assert.deepEqual(fila.siguientes.map((i) => i.motivo), fila.siguientes.map(() => "Lista, se toma en la próxima vuelta"));
   const bloqueadas = Object.fromEntries(fila.bloqueadas.map((i) => [i.tarjetaId, i]));
   assert.equal(bloqueadas.p4.motivo, "Espera que la apruebes en la pantalla (Meta Ads)");
   assert.equal(bloqueadas.p4.pasos.necesitaHumano, true);
@@ -507,7 +552,8 @@ await prueba("la fila: las que esperan que las apruebes en la pantalla (Meta Ads
 
   const texto = servicio.textoDelCoordinador(vista);
   const enLaFila = texto.split("\n").find((linea) => linea.startsWith("Sigue en la fila:"));
-  assert.equal(enLaFila, "Sigue en la fila: 1. «Subida del libro por voz»; 2. «Chats por voz»; 3. «Libro por voz»; 4. «Libro en pantalla»; 5. «Sin zona».");
+  const lista = "(Lista, se toma en la próxima vuelta)";
+  assert.equal(enLaFila, `Sigue en la fila: 1. «Subida del libro por voz» ${lista}; 2. «Chats por voz» ${lista}; 3. «Libro por voz» ${lista}; 4. «Libro en pantalla» ${lista}; 5. «Sin zona» ${lista}.`);
   assert.match(texto, /Bloqueadas: [^\n]*«Las dos por voz» \(espera que la apruebes en la pantalla \(Meta Ads\)\)/);
   assert.match(texto, /«Anuncios por voz» \(espera que la apruebes en la pantalla \(Meta Ads\)\)/);
 
