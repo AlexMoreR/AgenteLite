@@ -38,7 +38,7 @@ export function interpretarRespuesta(texto: string): Respuesta {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-  if (/\bno funciona\b/.test(limpio)) return "no_funciona";
+  if (/\bno (me )?funciona\b/.test(limpio)) return "no_funciona";
   if (/\bfunciona\b/.test(limpio)) return "funciona";
   return "otra";
 }

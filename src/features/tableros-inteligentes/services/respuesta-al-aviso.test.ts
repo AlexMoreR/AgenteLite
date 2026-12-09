@@ -60,6 +60,7 @@ test("interpretarRespuesta: mayúsculas, tildes y signos; 'no funciona' antes qu
   assert.equal(interpretarRespuesta("¡¡FUNCIONA!!"), "funciona");
   assert.equal(interpretarRespuesta("No funciona"), "no_funciona");
   assert.equal(interpretarRespuesta("NO FUNCIONA."), "no_funciona");
+  assert.equal(interpretarRespuesta("No me funciona"), "no_funciona");
   assert.equal(interpretarRespuesta("más o menos"), "otra");
   assert.equal(interpretarRespuesta(""), "otra");
 });
