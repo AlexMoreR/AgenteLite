@@ -2997,3 +2997,17 @@ model Recordatorio {
   @@index([workspaceId, paraUserId, fechaHora])
   @@index([aviso, fechaHora])
 }
+
+/// La clave de la API de Claude que el dueño pega en Mi empresa → Negocio → Claude (T-1244). Cifrada con CEREBRO_CLAVE_CIFRADO; nunca vuelve al navegador, solo ultimos4. Sin llaves foráneas: workspaceId es texto simple.
+model ClaveIaNegocio {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  proveedor     String   @default("CLAUDE")
+  claveCifrada  String
+  ultimos4      String
+  guardadaPor   String?
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  @@unique([workspaceId, proveedor])
+}

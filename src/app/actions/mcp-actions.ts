@@ -69,3 +69,40 @@ export async function deshacerCambioMcpAction(cambioId: string) {
   revalidatePath(RUTA);
   return { ok: true as const, titulo: resultado.titulo };
 }
+
+/*
+  La clave de la API de Claude (la IA del CRM, T-1244). Solo dueño o administrador. La clave entra por acá y se guarda
+  cifrada; al navegador solo vuelve «termina en ····1234», nunca la clave completa.
+*/
+
+const FORMA_DE_CLAVE = /^[A-Za-z0-9_\-]{20,300}$/;
+
+export async function probarClaveClaudeAction(clave: string) {
+  const access = await accesoDeJefe();
+  if (!access) return { ok: false as const, mensaje: "Solo el dueño o un administrador" };
+  const { probarClaveClaude, claveDeClaude } = await import("@/lib/ia-claude");
+  const escrita = typeof clave === "string" ? clave.trim() : "";
+  const aProbar = escrita || (await claveDeClaude(access.workspaceId))?.clave || "";
+  return probarClaveClaude(aProbar);
+}
+
+export async function guardarClaveClaudeAction(clave: string) {
+  const access = await accesoDeJefe();
+  const session = await auth();
+  if (!access) return { ok: false as const, mensaje: "Solo el dueño o un administrador" };
+  const limpia = typeof clave === "string" ? clave.trim() : "";
+  if (!FORMA_DE_CLAVE.test(limpia)) return { ok: false as const, mensaje: "Eso no parece una clave de Claude. Pégala completa, sin espacios." };
+  const { guardarClaveClaudeDelNegocio } = await import("@/lib/ia-clave");
+  await guardarClaveClaudeDelNegocio(access.workspaceId, limpia, session?.user?.id ?? null);
+  revalidatePath(RUTA);
+  return { ok: true as const, ultimos4: limpia.slice(-4) };
+}
+
+export async function quitarClaveClaudeAction() {
+  const access = await accesoDeJefe();
+  if (!access) return { ok: false as const, mensaje: "Solo el dueño o un administrador" };
+  const { borrarClaveClaudeDelNegocio } = await import("@/lib/ia-clave");
+  await borrarClaveClaudeDelNegocio(access.workspaceId);
+  revalidatePath(RUTA);
+  return { ok: true as const };
+}

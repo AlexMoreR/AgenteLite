@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { NegocioEquipoTabs } from "@/components/negocio-equipo-tabs";
 import { AvisosAlDueno } from "@/features/tableros-inteligentes/components/AvisosAlDueno";
 import { ConexionClaudeWorkspace } from "@/features/mcp/components/ConexionClaudeWorkspace";
+import { ClaveDeLaApiClaude } from "@/features/mcp/components/ClaveDeLaApiClaude";
+import { estadoDeLaClaveClaude } from "@/lib/ia-clave";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { listarClavesMcp } from "@/lib/mcp/claves";
 import { listarCambiosMcp } from "@/lib/mcp/cambios";
@@ -33,10 +35,11 @@ export default async function ClienteClaudePage() {
     );
   }
 
-  const [claves, cambios, cabeceras] = await Promise.all([
+  const [claves, cambios, cabeceras, claveClaude] = await Promise.all([
     listarClavesMcp(access.workspaceId),
     listarCambiosMcp(access.workspaceId),
     headers(),
+    estadoDeLaClaveClaude(access.workspaceId),
   ]);
   const host = cabeceras.get("x-forwarded-host") ?? cabeceras.get("host") ?? "app.aizenbot.com";
   const protocolo = host.startsWith("localhost") ? "http" : "https";
@@ -44,6 +47,8 @@ export default async function ClienteClaudePage() {
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <NegocioEquipoTabs />
+
+      <ClaveDeLaApiClaude guardada={claveClaude.guardada} ultimos4={claveClaude.ultimos4} />
 
       <ConexionClaudeWorkspace
         direccion={`${protocolo}://${host}/api/mcp`}

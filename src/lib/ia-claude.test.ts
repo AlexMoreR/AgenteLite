@@ -1,0 +1,123 @@
+// La puerta única de la IA (T-1244): Claude del negocio -> ANTHROPIC_API_KEY -> OpenAI. Sin red ni base.
+// Correr: npm run test:ia-claude
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { cargar } from "../../scripts/supervisor-cargar.mjs";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+let claveDelNegocio: string | null = null;
+const modulo: any = cargar("src/lib/ia-claude.ts", { "@/lib/ia-clave": { leerClaveClaudeDelNegocio: async () => claveDelNegocio } });
+const fetchOriginal = globalThis.fetch;
+const llamadas: Array<{ url: string; cuerpo: any; cabeceras: any }> = [];
+const claudeOk = (texto: string) => new Response(JSON.stringify({ content: [{ type: "text", text: texto }] }), { status: 200 });
+const openaiOk = (texto: string) => new Response(JSON.stringify({ choices: [{ message: { content: texto } }] }), { status: 200 });
+const error = (estado: number, mensaje = "x") => new Response(JSON.stringify({ error: { type: "e", message: mensaje } }), { status: estado });
+function simular(responder: (url: string, n: number) => Response) {
+  llamadas.length = 0;
+  globalThis.fetch = (async (url: any, init: any) => {
+    llamadas.push({ url: String(url), cuerpo: JSON.parse(init.body), cabeceras: init.headers });
+    return responder(String(url), llamadas.length);
+  }) as any;
+}
+afterEach(() => {
+  globalThis.fetch = fetchOriginal;
+  claveDelNegocio = null;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+});
+const pedido = { workspaceId: "w1", sistema: "S", usuario: "U", origen: "prueba" };
+
+test("clave del negocio: llama a Claude Haiku con x-api-key y anthropic-version", async () => {
+  claveDelNegocio = "sk-ant-negocio";
+  simular(() => claudeOk("hola"));
+  const r = await modulo.llamarIA(pedido);
+  assert.deepEqual(r, { texto: "hola", proveedor: "claude" });
+  assert.equal(llamadas[0].url, "https://api.anthropic.com/v1/messages");
+  assert.equal(llamadas[0].cabeceras["x-api-key"], "sk-ant-negocio");
+  assert.equal(llamadas[0].cabeceras["anthropic-version"], "2023-06-01");
+  assert.equal(llamadas[0].cuerpo.model, "claude-haiku-5-5");
+  assert.equal(llamadas[0].cuerpo.system, "S");
+});
+
+test("orden: clave del negocio -> ANTHROPIC_API_KEY -> OpenAI", async () => {
+  process.env.ANTHROPIC_API_KEY = "sk-ant-servidor";
+  process.env.OPENAI_API_KEY = "sk-openai";
+  assert.equal(await modulo.proveedorDeIA("w1"), "claude");
+  simular(() => claudeOk("a"));
+  await modulo.llamarIA(pedido);
+  assert.equal(llamadas[0].cabeceras["x-api-key"], "sk-ant-servidor");
+  claveDelNegocio = "sk-ant-negocio";
+  simular(() => claudeOk("a"));
+  await modulo.llamarIA(pedido);
+  assert.equal(llamadas[0].cabeceras["x-api-key"], "sk-ant-negocio");
+  delete process.env.ANTHROPIC_API_KEY;
+  claveDelNegocio = null;
+  assert.equal(await modulo.proveedorDeIA("w1"), "openai");
+  simular(() => openaiOk("b"));
+  assert.deepEqual(await modulo.llamarIA(pedido), { texto: "b", proveedor: "openai" });
+  delete process.env.OPENAI_API_KEY;
+  assert.equal(await modulo.proveedorDeIA("w1"), null);
+  assert.equal(await modulo.llamarIA(pedido), null);
+});
+
+test("429 de Claude: reintenta una vez y funciona", async () => {
+  claveDelNegocio = "k";
+  simular((_u, n) => (n === 1 ? error(429) : claudeOk("ok")));
+  assert.equal((await modulo.llamarIA(pedido)).texto, "ok");
+  assert.equal(llamadas.length, 2);
+});
+
+test("Claude cae del todo: se intenta OpenAI en esa llamada; sin OpenAI lanza", async () => {
+  claveDelNegocio = "k";
+  process.env.OPENAI_API_KEY = "o";
+  simular((url) => (url.includes("anthropic") ? error(529, "overloaded") : openaiOk("respaldo")));
+  assert.deepEqual(await modulo.llamarIA(pedido), { texto: "respaldo", proveedor: "openai" });
+  delete process.env.OPENAI_API_KEY;
+  simular(() => error(401));
+  await assert.rejects(() => modulo.llamarIA(pedido), /claude 401/);
+  assert.equal(llamadas.length, 1); // 401 no se reintenta
+});
+
+test("json: se pide en el sistema y se limpia la respuesta con cercas", async () => {
+  claveDelNegocio = "k";
+  simular(() => claudeOk('Claro:\n```json\n{"ids":["a"]}\n```'));
+  const r = await modulo.llamarIA({ ...pedido, json: true });
+  assert.deepEqual(JSON.parse(r.texto), { ids: ["a"] });
+  assert.ok(llamadas[0].cuerpo.system.includes("JSON"));
+  simular(() => claudeOk("no hay json"));
+  await assert.rejects(() => modulo.llamarIA({ ...pedido, json: true }), /JSON/);
+});
+
+test("mensajes para Claude: alterna roles, empieza por user y convierte imágenes", () => {
+  const m = modulo.mensajesParaClaude([
+    { rol: "assistant", texto: "hola" },
+    { rol: "user", texto: "a" },
+    { rol: "user", texto: "b", imagenes: ["data:image/jpg;base64,AAAA"] },
+    { rol: "assistant", texto: "" },
+  ]);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].role, "user");
+  assert.equal(m[0].content[1].source.media_type, "image/jpeg");
+});
+
+test("probar la clave: «funciona» o el motivo en palabras sencillas; la clave no sale en el mensaje", async () => {
+  simular(() => claudeOk("OK"));
+  assert.deepEqual(await modulo.probarClaveClaude("sk-ant-secreta-1234"), { ok: true, mensaje: "Funciona." });
+  simular(() => error(401));
+  const r = await modulo.probarClaveClaude("sk-ant-secreta-1234");
+  assert.equal(r.ok, false);
+  assert.ok(!r.mensaje.includes("secreta"));
+  assert.match(r.mensaje, /no es válida/);
+});
+
+test("nunca se registra la clave", async () => {
+  claveDelNegocio = "sk-ant-MUY-SECRETA";
+  const avisos: string[] = [];
+  const original = console.warn;
+  console.warn = (...a: unknown[]) => avisos.push(a.join(" "));
+  simular(() => error(500, "boom"));
+  await assert.rejects(() => modulo.llamarIA(pedido));
+  console.warn = original;
+  assert.ok(avisos.length > 0);
+  assert.ok(!avisos.join("\n").includes("MUY-SECRETA"));
+});
