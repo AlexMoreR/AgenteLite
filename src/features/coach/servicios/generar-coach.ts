@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 
-import { conNegocioDeIA, llamarIA as llamarIAComun, MODELO_CLAUDE, proveedorDeIA } from "@/lib/ia-claude";
+import { conNegocioDeIA, ErrorDeIA, llamarIA as llamarIAComun, MODELO_CLAUDE, proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -137,7 +137,7 @@ type ErrorDuroConChat = ChatMedido["erroresDuros"][number] & { chat: ChatMedido 
 
 type ResultadoIA = { contenido: string | null; entrada: number; salida: number };
 
-type Contadores = { llamadas: number; entrada: number; salida: number; claude?: boolean };
+type Contadores = { llamadas: number; entrada: number; salida: number; llamadasClaude?: number };
 
 export type ResultadoDelCoach = {
   decision: DecisionDeCorrida | "error";
@@ -155,24 +155,37 @@ export function modeloDelCoach() {
 
 // Claude Haiku si hay clave (del negocio o del servidor); si no, OpenAI con el modelo de hoy. El workspace sale de conNegocioDeIA.
 // Con Claude no se cuentan tokens (el ayudante devuelve solo el texto), así que su costo sale en 0 USD.
+// Con OpenAI los tokens son un cálculo aproximado (4 letras por token), porque el ayudante tampoco devuelve el uso.
 async function llamarIA(sistema: string, usuario: string, maxTokens: number, contadores: Contadores): Promise<ResultadoIA> {
-  contadores.llamadas += 1;
-  const respuesta = await llamarIAComun({
-    sistema,
-    usuario,
-    maxTokens,
-    temperatura: 0.2,
-    json: true,
-    modeloOpenAI: modeloDelCoach(),
-    timeoutMs: 120_000,
-    origen: "coach",
-  });
-  if (!respuesta) {
-    contadores.llamadas -= 1;
-    return { contenido: null, entrada: 0, salida: 0 };
+  let respuesta;
+  try {
+    respuesta = await llamarIAComun({
+      sistema,
+      usuario,
+      maxTokens,
+      temperatura: 0.2,
+      json: true,
+      modeloOpenAI: modeloDelCoach(),
+      timeoutMs: 120_000,
+      origen: "coach",
+    });
+  } catch (error) {
+    contadores.llamadas += 1;
+    // Solo el proveedor y el código: el texto del proveedor puede traer pedazos de la clave y esto se guarda en el informe.
+    const estado = error instanceof ErrorDeIA && error.estado ? ` ${error.estado}` : "";
+    throw new Error(`IA ${error instanceof ErrorDeIA ? error.proveedor : "sin respuesta"}${estado}`);
   }
-  if (respuesta.proveedor === "claude") contadores.claude = true;
-  return { contenido: respuesta.texto, entrada: 0, salida: 0 };
+  if (!respuesta) return { contenido: null, entrada: 0, salida: 0 };
+  contadores.llamadas += 1;
+  if (respuesta.proveedor === "claude") {
+    contadores.llamadasClaude = (contadores.llamadasClaude ?? 0) + 1;
+    return { contenido: respuesta.texto, entrada: 0, salida: 0 };
+  }
+  const entrada = Math.ceil((sistema.length + usuario.length) / 4);
+  const salida = Math.ceil(respuesta.texto.length / 4);
+  contadores.entrada += entrada;
+  contadores.salida += salida;
+  return { contenido: respuesta.texto, entrada, salida };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -875,8 +888,8 @@ async function generarCoachDelDiaConIA(
   const informeId = turno.informeId;
   const contadores: Contadores = { llamadas: 0, entrada: 0, salida: 0 };
   const modeloDeOpenAI = modeloDelCoach();
-  // Con Claude el informe guarda claude-haiku-5-5.
-  const modeloUsado = () => (contadores.claude ? MODELO_CLAUDE : modeloDeOpenAI);
+  // Si todas las llamadas fueron con Claude, el informe guarda claude-haiku-5-5.
+  const modeloUsado = () => (contadores.llamadas > 0 && contadores.llamadasClaude === contadores.llamadas ? MODELO_CLAUDE : modeloDeOpenAI);
 
   try {
     const ahora = new Date();
