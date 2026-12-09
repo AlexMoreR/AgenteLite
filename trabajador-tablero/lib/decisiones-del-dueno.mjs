@@ -160,7 +160,8 @@ export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDel
   }
   const primera = aAvisar[0];
   // Las demás dudas no se avisan en esta pasada: quedan como supuesto y el plan las escribe en «Lo que asumí».
-  const resto = ordenadas.filter((falta) => falta !== primera).map((falta) => ({ ...comoSupuesto(falta), ...(seLePreguntaAlDueno(falta) ? {} : { sinPreguntar: true }) }));
+  // `sinPreguntar`: no se le pregunta al dueño nunca; `sinAvisar`: sí se preguntaría, pero en esta pasada solo se avisa la más importante.
+  const resto = ordenadas.filter((falta) => falta !== primera).map((falta) => ({ ...comoSupuesto(falta), ...(seLePreguntaAlDueno(falta) ? { sinAvisar: true } : { sinPreguntar: true }) }));
   return {
     accion: "avisar_y_seguir",
     pregunta: primera.pregunta,
