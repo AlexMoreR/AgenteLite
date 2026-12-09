@@ -389,11 +389,14 @@ export function completarConfig(datos, base = process.cwd()) {
           buscar: comando(repo.ciDeRama?.buscar, `repos.${clave}.ciDeRama.buscar`),
           esperar: comando(repo.ciDeRama?.esperar, `repos.${clave}.ciDeRama.esperar`),
           log: comando(repo.ciDeRama?.log, `repos.${clave}.ciDeRama.log`),
+          // Opcional: cómo consultar el estado real de la corrida si `esperar` se corta (por defecto se deduce de `gh run watch`).
+          estado: comando(repo.ciDeRama?.estado, `repos.${clave}.ciDeRama.estado`),
           minutos: Number(repo.ciDeRama?.minutos) > 0 ? Number(repo.ciDeRama.minutos) : 20,
         },
         subida: {
           ciBuscar: comando(repo.subida?.ciBuscar, `repos.${clave}.subida.ciBuscar`),
           ciEsperar: comando(repo.subida?.ciEsperar, `repos.${clave}.subida.ciEsperar`),
+          ciEstado: comando(repo.subida?.ciEstado, `repos.${clave}.subida.ciEstado`),
           ciMinutos: Number(repo.subida?.ciMinutos) || 20,
           // El workflow que publica la imagen (p. ej. "docker-image.yml"): solo su corrida decide "falló el despliegue → deshacer".
           workflowDespliegue:

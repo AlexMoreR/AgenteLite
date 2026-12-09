@@ -18,6 +18,8 @@ export const BITACORA_POR_DEFECTO = { rutaEnBoveda: RUTA_EN_BOVEDA_POR_DEFECTO, 
 /** Qué falló: los casos que se anotan (25-nov-2026: también las 4 fallas repetidas del Coordinador). */
 export const QUE_FALLO = {
   no_arranco: "no arrancó",
+  // 9-dic-2026: lo que falló fue el CI de GitHub (antes de desplegar), no el contenedor.
+  ci_fallo: "falló el CI",
   vigilancia: "la vigilancia de 30 min la deshizo",
   ensayo: "falló el ensayo de migraciones",
   nube_sin_senal: "la sesión de la nube no dio señal ni dejó su resultado",

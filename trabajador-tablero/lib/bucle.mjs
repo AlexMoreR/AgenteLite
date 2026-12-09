@@ -1368,7 +1368,7 @@ export async function resolverLaSubidaDeshecha({ crm, config, registro }, tarjet
       commit: reversion.commit ? String(reversion.commit).slice(0, 10) : null,
       // La 1.ª línea de la vigilancia empieza con "Revertida:" (deshacerSubida); la del despliegue, no.
       // 25-nov-2026: la reversión falsa se anota como tal (no es que no arrancara): se vuelve a subir el mismo commit.
-      queFallo: reversion.clase === "falsa" ? "reversion_falsa" : /^Revertida:/.test(String(error?.message ?? "")) ? "vigilancia" : "no_arranco",
+      queFallo: reversion.clase === "falsa" ? "reversion_falsa" : /^Revertida:/.test(String(error?.message ?? "")) ? "vigilancia" : reversion.ci ? "ci_fallo" : "no_arranco",
       causa: datos.causaParaLaTarjeta || datos.diagnostico?.causa,
       lineasDelError: Array.isArray(reversion.lineas) ? reversion.lineas : [],
       comoSeResolvio: como.valor ?? "no registrado",

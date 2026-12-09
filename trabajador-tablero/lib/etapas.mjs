@@ -111,8 +111,10 @@ import {
 } from "./zonas.mjs";
 
 export class ErrorDeEtapa extends Error {
-  constructor(message, { zonas = [], reversion = null, limiteDeUso = false, motor = null, categoria = null, archivosCambiados = null, esperaDeCola = false, verificarEnNube = false, paraElDueno = null, sinSesion = false, antesDeDeshacer = null } = {}) {
+  constructor(message, { zonas = [], reversion = null, limiteDeUso = false, motor = null, categoria = null, archivosCambiados = null, esperaDeCola = false, verificarEnNube = false, paraElDueno = null, sinSesion = false, antesDeDeshacer = null, ciFallo = null } = {}) {
     super(message);
+    // 9-dic-2026: el CI de GitHub fue lo que falló ({ paso, corrida }); así la reversión dice "falló el CI (paso: X)" y no "no arrancó".
+    this.ciFallo = ciFallo;
     this.zonas = zonas;
     this.reversion = reversion;
     // La causa cuando la etapa ya la sabe (una de CATEGORIAS de diagnostico.mjs): así diagnosticar no adivina.
@@ -2504,13 +2506,108 @@ const dormir = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 /** Reemplaza {commit} y {run} en un comando de la configuración. */
 const conValores = (comando, valores) => comando.map((parte) => parte.replace(/\{(\w+)\}/g, (todo, clave) => valores[clave] ?? todo));
 
+// 9-dic-2026: un `gh run watch --exit-status` que sale con código != 0 NO prueba que el CI falló (corte de red, error de la
+// API, gh que se cierra): el 8-dic la corrida 48154772190 de Gestión seguía en curso (y terminó en success) y se deshizo una
+// subida buena. Ante ese código se pregunta el estado real con `gh run view <run> --json status,conclusion,jobs`.
+const CONCLUSIONES_QUE_FALLAN = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
+const CONCLUSIONES_BUENAS = new Set(["success", "neutral", "skipped"]);
+const esperaDeLaConsultaDeCi = () => {
+  const ms = Number(process.env.TRABAJADOR_CI_ESPERA_MS);
+  return Number.isFinite(ms) && ms >= 0 ? ms : 10_000;
+};
+
+/**
+ * El comando que consulta el estado real de la corrida a partir de `esperar`: para `gh run watch {run} --repo X --exit-status`
+ * es `gh run view {run} --repo X --json status,conclusion,jobs` (mismo repo). Con `estado` configurado se usa ese. Si el
+ * comando no es de gh ni hay `estado`, null (se confía en el código de salida, como antes). Puro.
+ */
+export function comandoDeEstadoDeLaCorrida(esperar, estado = null) {
+  if (Array.isArray(estado) && estado.length) return estado;
+  if (!Array.isArray(esperar)) return null;
+  const i = esperar.findIndex((parte, k) => parte === "watch" && esperar[k - 1] === "run");
+  if (i < 1) return null;
+  const comando = [...esperar.slice(0, i), "view", "{run}"];
+  const r = esperar.findIndex((parte) => parte === "--repo" || parte === "-R");
+  if (r >= 0 && esperar[r + 1]) comando.push(esperar[r], esperar[r + 1]);
+  else {
+    const unido = esperar.find((parte) => parte.startsWith("--repo="));
+    if (unido) comando.push(unido);
+  }
+  return [...comando, "--json", "status,conclusion,jobs"];
+}
+
+/** El nombre del primer paso que falló de la respuesta de `gh run view --json …jobs` ("" si no se ve). Puro. */
+export function pasoQueFalloDeLaCorrida(datos) {
+  for (const trabajo of datos?.jobs ?? []) {
+    const paso = (trabajo?.steps ?? []).find((p) => CONCLUSIONES_QUE_FALLAN.has(String(p?.conclusion ?? "").toLowerCase()));
+    if (paso?.name) return String(paso.name);
+    if (CONCLUSIONES_QUE_FALLAN.has(String(trabajo?.conclusion ?? "").toLowerCase()) && trabajo?.name) return String(trabajo.name);
+  }
+  return "";
+}
+
+/** Una consulta del estado (hasta 3 intentos espaciados). -> { ok:true, status, conclusion, paso } | { ok:false, motivo }. */
+async function consultarEstadoDeLaCorrida(contexto, comando, valores, cwd) {
+  let motivo = "";
+  for (let intento = 1; intento <= 3; intento += 1) {
+    const r = await correr(conValores(comando, valores), { cwd, timeoutMs: 60_000, senal: contexto.senal });
+    if (r.cancelado) return { ok: false, cancelado: true, motivo: "cancelado" };
+    if (r.codigo === 0) {
+      try {
+        const datos = JSON.parse(r.salida.trim());
+        const status = String(datos?.status ?? "").toLowerCase();
+        if (status) return { ok: true, status, conclusion: String(datos?.conclusion ?? "").toLowerCase(), paso: pasoQueFalloDeLaCorrida(datos) };
+        motivo = "la respuesta no trae status";
+      } catch {
+        motivo = "la respuesta no es JSON";
+      }
+    } else motivo = (String(r.errores || r.salida || "").trim().split("\n")[0] || `código ${r.codigo}`).slice(0, 200);
+    if (intento < 3) await dormir(esperaDeLaConsultaDeCi());
+  }
+  return { ok: false, motivo };
+}
+
+/**
+ * Espera a que termine la corrida con `esperar` (gh run watch) hasta `limite` (ms epoch) y decide con el ESTADO REAL, no con el
+ * código de salida del watch. -> { estado: "ok" | "fallo" | "vencido" | "cancelado" | "sin_consulta", paso, motivo, resultado }.
+ *  - watch sale 0: ok. Vencido o cancelado: se devuelve tal cual (como siempre).
+ *  - watch sale != 0: se consulta la corrida (3 intentos). En curso: se vuelve a esperar hasta el límite. success: ok.
+ *    failure/cancelled/timed_out: fallo. Consulta que no responde: sin_consulta (NUNCA cuenta como CI fallado).
+ *  - sin forma de consultar (comando que no es de gh y sin `estado`): se confía en el código, como antes.
+ */
+export async function esperarFinDeCorrida(contexto, { esperar, estado = null, valores, cwd, limite }) {
+  const consulta = comandoDeEstadoDeLaCorrida(esperar, estado);
+  for (;;) {
+    const resultado = await correr(conValores(esperar, valores), { cwd, timeoutMs: Math.max(1, limite - Date.now()), senal: contexto.senal });
+    if (resultado.cancelado) return { estado: "cancelado", resultado };
+    if (resultado.codigo === 0) return { estado: "ok", resultado };
+    if (resultado.vencido) return { estado: "vencido", resultado };
+    if (!consulta) return { estado: "fallo", paso: "", resultado };
+    const visto = await consultarEstadoDeLaCorrida(contexto, consulta, valores, cwd);
+    if (visto.cancelado) return { estado: "cancelado", resultado };
+    if (!visto.ok) {
+      contexto.registro?.aviso?.(`el seguimiento del CI se cortó (código ${resultado.codigo}) y no se pudo consultar la corrida: ${visto.motivo}`);
+      return { estado: "sin_consulta", motivo: visto.motivo, resultado };
+    }
+    if (visto.status !== "completed") {
+      if (Date.now() >= limite) return { estado: "vencido", resultado: { ...resultado, vencido: true } };
+      contexto.registro?.aviso?.(`el seguimiento del CI se cortó (código ${resultado.codigo}) pero la corrida sigue ${visto.status}: se sigue esperando`);
+      await dormir(Math.min(esperaDeLaConsultaDeCi(), Math.max(0, limite - Date.now())));
+      continue;
+    }
+    if (CONCLUSIONES_BUENAS.has(visto.conclusion)) return { estado: "ok", resultado };
+    if (CONCLUSIONES_QUE_FALLAN.has(visto.conclusion)) return { estado: "fallo", paso: visto.paso, conclusion: visto.conclusion, resultado };
+    return { estado: "sin_consulta", motivo: `conclusión "${visto.conclusion}" que no se sabe leer`, resultado };
+  }
+}
+
 /**
  * Espera el CI del commit (si está configurado): busca la corrida y la mira hasta que termine.
  * Solo lanza si el CI corrió y FALLÓ. Si no se pudo consultar GitHub (gh sin sesión, que pasa cuando el
  * Coordinador corre como tarea programada, o la corrida no aparece) devuelve el motivo y sigue: la prueba
  * de verdad es que /api/version diga el commit nuevo (22-10-2026: por esto se deshizo un cambio bueno).
  */
-async function esperarCi(contexto, repo, commit, cwd, reloj) {
+export async function esperarCi(contexto, repo, commit, cwd, reloj) {
   const { ciEsperar, ciMinutos, workflowDespliegue } = repo.subida;
   // Solo cuenta la corrida del workflow que DESPLIEGA (26-oct-2026: el mismo commit tenía una corrida fallida de
   // "CI tablero" por lint viejo, se tomó por el despliegue y se deshizo una subida que sí desplegaba).
@@ -2539,22 +2636,23 @@ async function esperarCi(contexto, repo, commit, cwd, reloj) {
   // Panel "Coordinador en vivo": mientras espera las pruebas automáticas, la tarea figura en GitHub Actions.
   const web = webDeGithub(await urlDelRemoto(repo));
   contexto.fase?.("subiendo", { lugar: "github", linkWorkflow: web ? `${web}/actions/runs/${corrida}` : null });
-  let resultado;
+  let fin;
   try {
-    resultado = await correr(conValores(ciEsperar, { commit, run: corrida }), {
-      cwd,
-      timeoutMs: Math.max(1, limite - Date.now()),
-      senal: contexto.senal,
-    });
+    fin = await esperarFinDeCorrida(contexto, { esperar: ciEsperar, estado: repo.subida.ciEstado, valores: { commit, run: corrida }, cwd, limite });
   } finally {
     contexto.fase?.("subiendo", { lugar: "aizen1", linkWorkflow: null });
   }
-  if (resultado.codigo !== 0) {
+  if (fin.estado === "cancelado") throw new ErrorDeEtapa("Se canceló la espera del CI: la tarjeta venció en el CRM.");
+  if (fin.estado === "sin_consulta") return `CI: no se pudo consultar (${fin.motivo}; se revisa la versión)`;
+  if (fin.estado !== "ok") {
+    const resultado = fin.resultado;
+    const paso = fin.paso ? ` (paso: ${fin.paso})` : "";
     throw new ErrorDeEtapa(
-      `Subió a ${repo.ramaBase} (commit ${commit.slice(0, 10)}) pero el CI ${resultado.vencido ? "se pasó del tiempo" : "falló"}: ${ultimasLineas(
+      `Subió a ${repo.ramaBase} (commit ${commit.slice(0, 10)}) pero ${fin.estado === "vencido" ? "el CI se pasó del tiempo" : `falló el CI${paso}`}: ${ultimasLineas(
         `${resultado.errores}\n${resultado.salida}`,
         20,
       )}`,
+      fin.estado === "fallo" ? { ciFallo: { paso: fin.paso || "", corrida } } : {},
     );
   }
   return `CI ${corrida}${workflowDespliegue ? ` (${workflowDespliegue})` : ""}: ok`;
@@ -2626,15 +2724,17 @@ export async function esperarCiDeRama(contexto, repo, commit, cwd, reloj) {
   const link = web ? `${web}/actions/runs/${corrida}` : null;
   // Panel "Coordinador en vivo": mientras GitHub prueba, la tarea figura "en GitHub".
   contexto.fase?.("probando", { lugar: "github", linkWorkflow: link });
-  let resultado;
+  let fin;
   try {
-    resultado = await correr(conValores(esperar, { commit, run: corrida }), { cwd, timeoutMs: Math.max(1, limite - Date.now()), senal: contexto.senal });
+    fin = await esperarFinDeCorrida(contexto, { esperar, estado: repo.ciDeRama.estado, valores: { commit, run: corrida }, cwd, limite });
   } finally {
     contexto.fase?.("probando", { lugar: "aizen1", linkWorkflow: null });
   }
-  if (resultado.cancelado) throw new ErrorDeEtapa("Se canceló la espera de Actions: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
-  if (resultado.vencido) return { estado: "sin_respuesta", motivo: `la corrida ${corrida} se pasó del tiempo` };
-  if (resultado.codigo === 0) return { estado: "ok", corrida, link };
+  if (fin.estado === "cancelado") throw new ErrorDeEtapa("Se canceló la espera de Actions: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
+  if (fin.estado === "vencido") return { estado: "sin_respuesta", motivo: `la corrida ${corrida} se pasó del tiempo` };
+  // Una consulta fallida nunca cuenta como CI fallado: se compila en aizen1 como siempre.
+  if (fin.estado === "sin_consulta") return { estado: "sin_respuesta", motivo: `no se pudo consultar la corrida ${corrida} (${fin.motivo})` };
+  if (fin.estado === "ok") return { estado: "ok", corrida, link };
 
   // Falló: el log del paso que falló. Sin ese log (corrida cancelada, gh sin red) no se puede decir qué falló: se compila aquí.
   const traido = await correr(conValores(log, { commit, run: corrida }), { cwd, timeoutMs: 120_000, senal: contexto.senal });
@@ -3180,7 +3280,7 @@ export async function subir(contexto, tarjeta) {
       registro.info(`${ci}; ${comprobada.texto}`);
     } catch (error) {
       // Se subió y no arrancó: se deshace lo subido para que producción vuelva a la versión anterior.
-      throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: error instanceof Error ? error.message : String(error), antesDeDeshacer: error?.antesDeDeshacer ?? null });
+      throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: error instanceof Error ? error.message : String(error), antesDeDeshacer: error?.antesDeDeshacer ?? null, ciFallo: error?.ciFallo ?? null });
     }
     let vigilancia = null;
     if (foto) {
@@ -3527,8 +3627,8 @@ export async function revertQueLoDeshace(carpeta, base, commit) {
  * Deshacer lo subido; si no se sabe con seguridad desde dónde (ramaYaEnMain sin `antes`), no se revierte nada a ciegas: el
  * error lo dice para revisarlo a mano.
  */
-async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null }) {
-  if (antes) return deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia, antesDeDeshacer });
+async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null }) {
+  if (antes) return deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia, antesDeDeshacer, ciFallo });
   contexto.registro.error(`URGENTE: ${commit.slice(0, 10)} ya estaba en ${repo.ramaBase}, falló y no se puede deshacer solo: ${motivo}`);
   return new ErrorDeEtapa(
     `URGENTE: no se pudo deshacer solo, revisar a mano. Lo de la tarea ya estaba en ${repo.ramaBase} (commit ${commit.slice(0, 10)}) junto con otros cambios o con merges, y ${vigilancia ? "la vigilancia vio una falla" : "el despliegue falló"}.\nDetalle técnico: ${motivo}`,
@@ -3536,7 +3636,7 @@ async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo,
   );
 }
 
-async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null }) {
+async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null }) {
   const { config, registro } = contexto;
   registro.error(`${vigilancia ? "la vigilancia de" : "el despliegue de"} ${commit.slice(0, 10)} ${vigilancia ? "vio una falla" : "falló"}; se deshace: ${motivo}`);
   try {
@@ -3547,14 +3647,18 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
       commit,
       carpetaMigraciones: repo.carpetaMigraciones,
       identidad: config.git,
-      razon: vigilancia ? "la vigilancia de 30 min vio una falla" : "el despliegue falló",
+      razon: vigilancia ? "la vigilancia de 30 min vio una falla" : ciFallo ? "falló el CI" : "el despliegue falló",
     });
     registro.info(`deshecho: revert ${revert.slice(0, 10)} de ${commit.slice(0, 10)} en ${repo.ramaBase}`);
     // Recién ahora (producción ya vuelve a la versión anterior) se leen los logs para decir la causa en sencillo. Nunca lanza.
     // 25-nov-2026: la versión se deshizo antes de que el servidor la bajara (el log de actualizar.sh no dice "listo" con el
     // commit, o fue antes del piso de 15 min): reversión "falsa", no es falla del código. En la vuelta siguiente se sube el
     // mismo commit (revertQueLoDeshace) y no suma al tope de subidas.
-    const causa = antesDeDeshacer?.falsa
+    // 9-dic-2026: si lo que falló fue el CI de GitHub (no el contenedor) no se lee el log de arranque: la causa es el paso del CI.
+    const pasoCi = ciFallo?.paso ? ` (paso: ${ciFallo.paso})` : "";
+    const causa = ciFallo
+      ? { clase: "codigo", ci: true, sencilla: `Falló el CI de GitHub${pasoCi}: el cambio tiene un error en el programa y no se llegó a desplegar.`, lineas: [], ultimas: [] }
+      : antesDeDeshacer?.falsa
       ? { clase: "falsa", sencilla: FRASES_DE_LA_CAUSA.falsa, lineas: (antesDeDeshacer.lineas ?? []).slice(-8).map((linea) => recortar(linea, 300)), ultimas: [] }
       : await causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia });
     if (causa.clase === "falsa") registro.info(`causa de la subida que se deshizo: falsa — ${causa.sencilla}`);
@@ -3573,8 +3677,8 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
     return new ErrorDeEtapa(
       vigilancia
         ? `Revertida: ${motivo}\n${sencilla}\nSubió sola, la vigilancia de 30 min vio la falla y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).`
-        : `Se subió, no arrancó y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).\n${sencilla}\nDetalle técnico: ${motivo}`,
-      { reversion: { ok: true, commit, revert, clase: causa.clase, sencilla: causa.sencilla, lineas: causa.lineas, ultimas }, ...(vigilancia ? { categoria: "otra" } : {}) },
+        : `Se subió, ${ciFallo ? `falló el CI${pasoCi}` : "no arrancó"} y se deshizo; producción vuelve a la versión anterior.\nCommit deshecho: ${commit.slice(0, 10)} (revert ${revert.slice(0, 10)}).\n${sencilla}\nDetalle técnico: ${motivo}`,
+      { reversion: { ok: true, commit, revert, clase: causa.clase, ...(causa.ci ? { ci: true } : {}), sencilla: causa.sencilla, lineas: causa.lineas, ultimas }, ...(vigilancia ? { categoria: "otra" } : {}) },
     );
   } catch (error) {
     registro.error(`URGENTE: no se pudo deshacer ${commit}: ${error.message}`);
