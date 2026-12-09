@@ -1,9 +1,12 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
 type ProductCreativeContext = {
+  /** El negocio: de ahí sale la clave de Claude para redactar los textos (la imagen sigue en OpenAI). */
+  workspaceId?: string | null;
   productId: string;
   name: string;
   description?: string | null;
@@ -266,7 +269,6 @@ function sanitizeCreativeOption(option: CreativeCopyOption, fallback: CreativeCo
 
 async function generateCreativeCopyOptions(
   context: ProductCreativeContext,
-  apiKey: string,
 ): Promise<CreativeCopyOption[]> {
   const fallback = buildFallbackCreativeOptions(context);
   const requestedCount = Math.max(1, Math.min(context.creativeCount ?? 3, 10));
@@ -296,35 +298,18 @@ async function generateCreativeCopyOptions(
     .filter(Boolean)
     .join("\n");
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      instructions:
-        "Eres un director creativo experto en anuncios para Meta Ads. Devuelve solo JSON valido.",
-      input: [
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      temperature: 0.9,
-      max_output_tokens: 400,
-    }),
-    cache: "no-store",
+  const respuesta = await llamarIA({
+    workspaceId: context.workspaceId,
+    origen: "ad-creatives-textos",
+    sistema: "Eres un director creativo experto en anuncios para Meta Ads. Devuelve solo JSON valido.",
+    usuario: prompt,
+    temperatura: 0.9,
+    maxTokens: 1200,
+    json: "suave",
+    modeloOpenAI: "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
-    throw new Error(`OpenAI copy ${response.status}: ${errorBody || response.statusText}`);
-  }
-
-  const data = (await response.json()) as OpenAIResponsesApiResponse;
-  const rawText = extractOpenAIText(data);
+  if (!respuesta) throw new Error("No hay clave de IA para redactar los textos");
+  const rawText = respuesta.texto;
   const parsed = creativeCopySchema.parse(JSON.parse(cleanJsonText(rawText)));
 
   return Array.from({ length: requestedCount }).map((_, index) => {
@@ -699,7 +684,7 @@ export async function generateAdCreativesForProduct(
   let creativeOptions = buildFallbackCreativeOptions(context);
 
   try {
-    creativeOptions = await generateCreativeCopyOptions(context, apiKey);
+    creativeOptions = await generateCreativeCopyOptions(context);
   } catch (error) {
     console.warn("[AD_CREATIVE_COPY_FALLBACK]", error);
   }

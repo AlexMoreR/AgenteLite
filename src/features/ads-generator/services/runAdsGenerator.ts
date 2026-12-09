@@ -6,8 +6,8 @@ import { buildMetaOutput } from "./buildMetaOutput";
 import { createAdCopies } from "./createAdCopies";
 import { generateAdStrategy } from "./generateAdStrategy";
 
-export async function runAdsGenerator(input: AdProductInput): Promise<AdsGeneratorResult> {
-  const aiBundle = await generateAdsGeneratorAiBundle(input);
+export async function runAdsGenerator(input: AdProductInput, workspaceId?: string | null): Promise<AdsGeneratorResult> {
+  const aiBundle = await generateAdsGeneratorAiBundle(input, workspaceId);
   const analysis = await analyzeProduct(input, aiBundle);
   const strategy = await generateAdStrategy(input, analysis, aiBundle);
   const copies = await createAdCopies(analysis, strategy, aiBundle);

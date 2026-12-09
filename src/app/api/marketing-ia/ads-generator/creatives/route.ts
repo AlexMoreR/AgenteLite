@@ -137,6 +137,7 @@ export async function POST(request: Request) {
 
     const creatives = await generateAdCreativesForProduct(
       {
+        workspaceId: access.workspaceId,
         productId: `ads-generator-${randomUUID()}`,
         name: productName,
         description: productDescription,

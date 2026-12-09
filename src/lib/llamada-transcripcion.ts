@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -66,7 +67,7 @@ function hoyEnBogota() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 }
 
-async function resumir(transcripcion: string, apiKey: string) {
+async function resumir(transcripcion: string, workspaceId: string) {
   const resultados = CALL_RESULTS.map((opcion) => `- ${opcion.value}: ${opcion.label}`).join("\n");
   const motivos = CRM_LOST_REASONS.map((opcion) => `- ${opcion.value}: ${opcion.label}`).join("\n");
   const sistema = [
@@ -81,27 +82,19 @@ async function resumir(transcripcion: string, apiKey: string) {
     "No inventes nada que no este en la llamada.",
   ].join("\n");
 
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      temperature: 0,
-      max_tokens: 300,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: transcripcion.slice(0, 30_000) || "(vacia)" },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "llamada-resumen",
+    sistema: sistema,
+    usuario: transcripcion.slice(0, 30_000) || "(vacia)",
+    temperatura: 0,
+    maxTokens: 300,
+    json: true,
+    modeloOpenAI: "gpt-4.1-mini",
+    timeoutMs: 60_000,
   });
-  if (!respuesta.ok) {
-    throw new Error(`El resumen respondio ${respuesta.status}`);
-  }
-  const cuerpo = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const datos = JSON.parse(cuerpo.choices?.[0]?.message?.content ?? "{}") as Record<string, unknown>;
+  if (!respuesta) throw new Error("El resumen no tiene IA configurada");
+  const datos = JSON.parse(respuesta.texto) as Record<string, unknown>;
 
   const resultado = CALL_RESULTS.some((opcion) => opcion.value === datos.resultado) ? String(datos.resultado) : null;
   const motivo =
@@ -125,7 +118,7 @@ async function resumir(transcripcion: string, apiKey: string) {
  * Pasa a texto la grabacion de un intento y deja la sugerencia guardada. Si ya estaba, la devuelve.
  *
  * Devuelve null cuando no hay nada que escuchar (sin grabacion, archivo borrado o demasiado largo) o
- * falta la clave de OpenAI.
+ * falta la clave de OpenAI (el audio se pasa a texto con Whisper; el resumen lo hace Claude con la clave del negocio).
  */
 export async function transcribirYResumirLlamada(attemptId: string): Promise<SugerenciaDeLlamada | null> {
   const guardada = await leerSugerenciaDeLlamada(attemptId);
@@ -134,7 +127,7 @@ export async function transcribirYResumirLlamada(attemptId: string): Promise<Sug
   }
 
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  const intento = await prisma.callAttempt.findUnique({ where: { id: attemptId }, select: { recordingUrl: true } });
+  const intento = await prisma.callAttempt.findUnique({ where: { id: attemptId }, select: { recordingUrl: true, workspaceId: true } });
   const url = intento?.recordingUrl ?? "";
   // Solo archivos propios de la carpeta de grabaciones: el valor sale de la base, pero se lee del disco.
   if (!apiKey || !/^\/uploads\/grabaciones\/[A-Za-z0-9_-]+\.wav$/.test(url)) {
@@ -147,7 +140,7 @@ export async function transcribirYResumirLlamada(attemptId: string): Promise<Sug
   }
 
   const transcripcion = await pasarATexto(audio, apiKey);
-  const resumen = await resumir(transcripcion, apiKey);
+  const resumen = await resumir(transcripcion, intento?.workspaceId ?? "");
   const sugerencia: SugerenciaDeLlamada = {
     transcripcion: transcripcion.slice(0, 20_000),
     ...resumen,

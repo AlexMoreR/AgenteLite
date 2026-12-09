@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { randomUUID } from "crypto";
 
 import { Prisma, type ReportSentiment } from "@prisma/client";
@@ -228,27 +229,19 @@ function heuristicInsight(metrics: DailyReportMetrics): ReportInsight {
   };
 }
 
-async function callOpenAIInsight(input: string, apiKey: string): Promise<ReportInsight | null> {
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      temperature: 0.3,
-      max_tokens: 200,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: INSIGHT_SYSTEM_PROMPT },
-        { role: "user", content: `Métricas:\n${input}` },
-      ],
-    }),
-    cache: "no-store",
+async function callIAInsight(input: string, workspaceId?: string | null): Promise<ReportInsight | null> {
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "daily-report",
+    sistema: INSIGHT_SYSTEM_PROMPT,
+    usuario: `Métricas:
+${input}`,
+    temperatura: 0.3,
+    maxTokens: 200,
+    json: true,
+    modeloOpenAI: "gpt-4o-mini",
   });
-  if (!response.ok) {
-    throw new Error(`OpenAI ${response.status}`);
-  }
-  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
-  return parseInsight(data.choices?.[0]?.message?.content);
+  return parseInsight(respuesta?.texto);
 }
 
 async function callGeminiInsight(input: string, apiKey: string): Promise<ReportInsight | null> {
@@ -295,15 +288,13 @@ function parseInsight(raw: string | null | undefined): ReportInsight | null {
   }
 }
 
-export async function generateReportInsight(metrics: DailyReportMetrics): Promise<ReportInsight> {
-  const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
+export async function generateReportInsight(metrics: DailyReportMetrics, workspaceId?: string | null): Promise<ReportInsight> {
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
   const input = buildInsightInput(metrics);
 
   const attempts: Array<{ provider: string; run: () => Promise<ReportInsight | null> }> = [];
-  if (openAiApiKey) {
-    attempts.push({ provider: "openai", run: () => callOpenAIInsight(input, openAiApiKey) });
-  }
+  // Claude Haiku primero (clave del negocio o ANTHROPIC_API_KEY); OpenAI de respaldo, dentro del helper.
+  attempts.push({ provider: "ia", run: () => callIAInsight(input, workspaceId) });
   if (geminiApiKey) {
     attempts.push({ provider: "gemini", run: () => callGeminiInsight(input, geminiApiKey) });
   }
@@ -369,7 +360,7 @@ export async function generateDailyReportForWorkspace(
   const { dayStart, dayEnd, reportDate } = resolveBogotaDayRange(options.date);
 
   const metrics = await computeDailyMetrics(workspaceId, dayStart, dayEnd);
-  const insight = await generateReportInsight(metrics);
+  const insight = await generateReportInsight(metrics, workspaceId);
 
   const shareToken = randomUUID().replace(/-/g, "");
 

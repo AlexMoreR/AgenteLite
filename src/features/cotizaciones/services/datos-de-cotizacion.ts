@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 /**
  * Sacar del chat los datos que hacen falta para cotizar.
  *
@@ -299,40 +300,27 @@ type RespuestaIA = {
 const CAMPOS_DE_IA: CampoDeFicha[] = ["fullName", "address", "department", "products"];
 
 export async function buscarConIA(input: {
+  workspaceId?: string | null;
   transcripcion: string;
   faltantes: CampoDeFicha[];
   model?: string;
 }): Promise<Sugerencias> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
   const aBuscar = CAMPOS_DE_IA.filter((campo) => input.faltantes.includes(campo));
-  if (!apiKey || !input.transcripcion.trim() || aBuscar.length === 0) {
+  if (!input.transcripcion.trim() || aBuscar.length === 0) {
     return {};
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: input.model?.trim() || "gpt-4.1-mini",
-      temperature: 0,
-      max_tokens: 400,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: input.transcripcion },
-      ],
-    }),
-    cache: "no-store",
+  const respuesta = await llamarIA({
+    workspaceId: input.workspaceId,
+    origen: "datos-de-cotizacion",
+    sistema: SISTEMA,
+    usuario: input.transcripcion,
+    temperatura: 0,
+    maxTokens: 400,
+    json: true,
+    modeloOpenAI: input.model?.trim() || "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const crudo = payload.choices?.[0]?.message?.content?.trim();
+  const crudo = respuesta?.texto.trim();
   if (!crudo) {
     return {};
   }

@@ -129,6 +129,7 @@ export async function generateProductFacebookAdsAction(
 
     const creatives = await generateAdCreativesForProduct(
       {
+        workspaceId: product.workspaceId,
         productId: product.id,
         name: product.name,
         description: product.description,

@@ -180,7 +180,7 @@ export async function POST(request: Request) {
   const entryId = "input" in parsed.data ? parsed.data.entryId : undefined;
   const input = "input" in parsed.data ? parsed.data.input : parsed.data;
   const assets = "input" in parsed.data ? parsed.data.assets : undefined;
-  const result = await runAdsGenerator(input);
+  const result = await runAdsGenerator(input, access.workspaceId);
   const currentHistory = await getAdsGeneratorHistory(access.workspaceId);
   const currentEntry = entryId ? currentHistory.find((item) => item.id === entryId) : null;
   const entry = {

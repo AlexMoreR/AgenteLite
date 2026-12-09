@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import { PRODUCT_FUNNEL_STAGES } from "@/lib/product-funnel-stages";
 
@@ -90,38 +91,25 @@ export function estaMuerta(input: {
 }
 
 export async function analyzeConversation(input: {
+  workspaceId?: string | null;
   transcript: string;
   model?: string;
 }): Promise<ConversationInsightResult | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey || !input.transcript.trim()) {
+  if (!input.transcript.trim()) {
     return null;
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: input.model?.trim() || "gpt-4.1-mini",
-      temperature: 0,
-      max_tokens: 220,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: input.transcript },
-      ],
-    }),
-    cache: "no-store",
+  const respuesta = await llamarIA({
+    workspaceId: input.workspaceId,
+    origen: "conversation-insight",
+    sistema: SISTEMA,
+    usuario: input.transcript,
+    temperatura: 0,
+    maxTokens: 220,
+    json: true,
+    modeloOpenAI: input.model?.trim() || "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const crudo = payload.choices?.[0]?.message?.content?.trim();
+  const crudo = respuesta?.texto.trim();
   if (!crudo) {
     return null;
   }

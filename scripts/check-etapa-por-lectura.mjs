@@ -74,6 +74,7 @@ const prisma = {
 
 const mocks = {
   "@/lib/prisma": { prisma },
+  "@/lib/ia-clave": { leerClaveClaudeDelNegocio: async () => null },
   "@/lib/historial-etapa": { registrarCambioDeEtapa: async (c) => void db.historial.push(c) },
   "@/lib/conversation-activity": { recordConversationActivity: async (c) => void db.notas.push(c) },
   "@/features/seguimientos/services/follows": { createFollowsFromRulesForSource: async () => void (db.seguimientos += 1) },
@@ -481,8 +482,10 @@ await prueba("si la IA o la base no contestan, el registro queda en una línea y
       throw new TypeError("fetch failed");
     };
     const sinIA = await registroDe(() => leer("quisiera saber más de la camilla doble para mi spa"));
-    assert.equal(sinIA.length, 1);
-    assert.match(sinIA[0], /la IA no contestó .*causa=sin-conexion/);
+    // El helper de la IA (src/lib/ia-claude.ts) agrega su propia línea «[ia] ...»; la del CRM sigue siendo una sola.
+    const delCrm = sinIA.filter((linea) => !linea.startsWith("[ia]"));
+    assert.equal(delCrm.length, 1, sinIA.join(" | "));
+    assert.match(delCrm[0], /la IA no contestó .*causa=sin-conexion/);
 
     const fallaDePrisma = Object.assign(new Error("\nInvalid `prisma.contact.findFirst()` invocation:\n\nTimed out fetching a new connection"), { code: "P2024" });
     prisma.contact.findFirst = async () => {

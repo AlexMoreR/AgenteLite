@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { prisma as prismaReal } from "@/lib/prisma";
 import {
   causaCorta,
@@ -58,7 +59,7 @@ export function claveContadorDeIA(workspaceId: string): string {
 }
 
 /** Recibe el chat ya armado ("Cliente: …" / "Nosotros: …") y devuelve la respuesta cruda de la IA. */
-export type PreguntaALaIA = (chat: string) => Promise<string | null>;
+export type PreguntaALaIA = (chat: string, workspaceId?: string) => Promise<string | null>;
 
 type Db = typeof prismaReal;
 
@@ -83,28 +84,19 @@ FRIO si pregunta el precio o pide fotos.
 NADA si solo saluda, pregunta información general o no se sabe.
 Nunca contestes otra cosa.`;
 
-/** La IA de verdad (la misma barata de etapa-por-lectura). Sin clave, no pregunta. */
-const iaReal: PreguntaALaIA = async (chat) => {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0,
-      max_tokens: 3,
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: chat.slice(0, 4_000) },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_IA_MS),
+/** La IA de verdad (Claude Haiku por src/lib/ia-claude.ts; OpenAI de respaldo). Sin ninguna clave, no pregunta. */
+const iaReal: PreguntaALaIA = async (chat, workspaceId) => {
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "barrido-de-etapas",
+    sistema: SISTEMA,
+    usuario: chat.slice(0, 4_000),
+    temperatura: 0,
+    maxTokens: 8,
+    modeloOpenAI: MODELO,
+    timeoutMs: ESPERA_IA_MS,
   });
-  if (!respuesta.ok) throw new Error(`OpenAI respondió ${respuesta.status}`);
-  const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return datos.choices?.[0]?.message?.content ?? null;
+  return respuesta?.texto ?? null;
 };
 
 function leerMetadata(valor: unknown): Record<string, unknown> {
@@ -296,7 +288,7 @@ async function barrerConIA(
       leidos += 1;
       let respuesta: string | null;
       try {
-        respuesta = await ia(chatParaLaIA(mensajes));
+        respuesta = await ia(chatParaLaIA(mensajes), workspaceId);
       } catch (falla) {
         // Sin respuesta no se marca como leído: se intenta en la próxima vuelta.
         console.info(`[barrido-de-etapas] la IA no contestó conversationId=${conversacion.id} causa=${causaCorta(falla)}`);

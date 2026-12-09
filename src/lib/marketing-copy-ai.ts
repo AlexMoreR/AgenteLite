@@ -1,3 +1,4 @@
+import { llamarIA, proveedorDeIA } from "@/lib/ia-claude";
 type OpenAIResponsesApiResponse = {
   output_text?: string;
   output?: Array<{
@@ -12,6 +13,7 @@ type OpenAIResponsesApiResponse = {
 export type MarketingImprovementField = "whatSells" | "idealCustomer" | "painPoints";
 
 type ImproveMarketingFieldInput = {
+  workspaceId?: string | null;
   field: MarketingImprovementField;
   businessName?: string;
   value: string;
@@ -81,36 +83,17 @@ function buildPrompt(input: ImproveMarketingFieldInput) {
     .join("\n");
 }
 
-async function improveWithOpenAI(input: ImproveMarketingFieldInput, apiKey: string) {
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      instructions:
-        "Eres un redactor de marketing para pequenos negocios. Escribes frases claras, concretas, creibles y utiles para formularios comerciales.",
-      input: [
-        {
-          role: "user",
-          content: buildPrompt(input),
-        },
-      ],
-      temperature: 0.5,
-      max_output_tokens: 140,
-    }),
-    cache: "no-store",
+async function improveWithIA(input: ImproveMarketingFieldInput) {
+  const respuesta = await llamarIA({
+    workspaceId: input.workspaceId,
+    origen: "marketing-copy",
+    sistema: "Eres un redactor de marketing para pequenos negocios. Escribes frases claras, concretas, creibles y utiles para formularios comerciales.",
+    usuario: buildPrompt(input),
+    temperatura: 0.5,
+    maxTokens: 140,
+    modeloOpenAI: "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
-    throw new Error(`OpenAI ${response.status}: ${errorBody || response.statusText}`);
-  }
-
-  const data = (await response.json()) as OpenAIResponsesApiResponse;
-  return normalizeOutput(extractOpenAIText(data));
+  return normalizeOutput(respuesta?.texto ?? "");
 }
 
 async function improveWithGemini(input: ImproveMarketingFieldInput, apiKey: string) {
@@ -173,15 +156,15 @@ export async function improveMarketingFieldWithAI(input: ImproveMarketingFieldIn
     return "";
   }
 
-  const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
 
-  if (!openAiApiKey && !geminiApiKey) {
+  const proveedor = await proveedorDeIA(input.workspaceId);
+  if (!proveedor && !geminiApiKey) {
     throw new Error("NO_AI_PROVIDER");
   }
 
-  if (openAiApiKey) {
-    const text = await improveWithOpenAI(input, openAiApiKey);
+  if (proveedor) {
+    const text = await improveWithIA(input);
     if (text) {
       return text;
     }

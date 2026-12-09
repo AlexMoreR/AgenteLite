@@ -14,6 +14,7 @@ import {
   deleteSheetRowByContent,
 } from "@/lib/google-sheets";
 import { formatMoney } from "@/lib/currency";
+import { completarChat, type ChatMessage, type ChatTool } from "@/lib/ia-chat-claude";
 import { DEFAULT_FINANCE_SYSTEM_PROMPT } from "@/features/finanzas/constants";
 
 type ActionResult = { ok: true; count?: number } | { ok: false; error: string };
@@ -597,9 +598,6 @@ export async function sendFinanceMessageAction(
   }
   await requireClientWorkspaceAccess("finanzas");
 
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return { ok: false, error: "OpenAI no configurado" };
-
   const membership = await getPrimaryWorkspaceForUser(session.user.id);
   if (!membership) return { ok: false, error: "Workspace no encontrado" };
 
@@ -702,32 +700,20 @@ Fecha actual: ${new Date().toLocaleDateString("es-CO")}`;
   let shouldClearContext = false;
 
   for (let iter = 0; iter < 6; iter++) {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4.1-mini",
-        messages,
-        tools: OPENAI_TOOLS,
-        tool_choice: "auto",
-        max_tokens: 512,
-      }),
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      return { ok: false, error: (err as { error?: { message?: string } }).error?.message ?? "Error de OpenAI" };
+    let data;
+    try {
+      data = await completarChat({
+        workspaceId,
+        origen: "finanzas",
+        mensajes: messages as ChatMessage[],
+        herramientas: OPENAI_TOOLS as unknown as ChatTool[],
+        maxTokens: 512,
+        modeloOpenAI: "gpt-4.1-mini",
+      });
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Error de la IA" };
     }
-
-    const data = (await res.json()) as {
-      choices: Array<{
-        finish_reason: string;
-        message: { role: string; content: string | null; tool_calls?: OAToolCall[] };
-      }>;
-    };
+    if (!data) return { ok: false, error: "La IA no está configurada: pega la clave de Claude en Negocio → Claude." };
 
     const choice = data.choices[0];
     const msg = choice.message;

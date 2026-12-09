@@ -275,18 +275,18 @@ function resolveImproveBusinessDescriptionError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
 
   if (message === "NO_AI_PROVIDER") {
-    return "La mejora con IA no esta disponible todavia. Configura OPENAI_API_KEY o GEMINI_API_KEY.";
+    return "La mejora con IA no esta disponible todavia. Pega la clave de Claude en Negocio → Claude.";
   }
 
   if (message === "EMPTY_AI_RESPONSE") {
     return "La IA no devolvio una mejora valida. Intenta escribir un poco mas de contexto.";
   }
 
-  if (message.includes("OpenAI 401") || message.includes("Gemini 401")) {
+  if (message.includes("OpenAI 401") || message.includes("Gemini 401") || message.includes("claude 401")) {
     return "La integracion de IA no esta autorizada.";
   }
 
-  if (message.includes("OpenAI 429") || message.includes("Gemini 429")) {
+  if (message.includes("OpenAI 429") || message.includes("Gemini 429") || message.includes("claude 429")) {
     return "La IA esta recibiendo demasiadas solicitudes. Intenta de nuevo en un momento.";
   }
 
@@ -562,7 +562,7 @@ export async function improveMarketingBusinessDescriptionAction(input: {
   idealCustomer?: string;
 }): Promise<ImproveMarketingBusinessDescriptionResult> {
   try {
-    await requireMarketingWorkspace();
+    const membership = await requireMarketingWorkspace();
 
     const parsed = improveMarketingBusinessDescriptionSchema.safeParse(input);
     if (!parsed.success) {
@@ -574,6 +574,7 @@ export async function improveMarketingBusinessDescriptionAction(input: {
     }
 
     const value = await improveMarketingFieldWithAI({
+      workspaceId: membership.workspace.id,
       field: parsed.data.field,
       businessName: parsed.data.businessName,
       value: parsed.data.value,
@@ -600,7 +601,7 @@ export async function generateFacebookAdsFromImageAction(
   formData: FormData,
 ): Promise<FacebookAdsGeneratorState> {
   try {
-    await requireMarketingWorkspace();
+    const membershipDeMarketing = await requireMarketingWorkspace();
 
     const parsed = generateFacebookAdsSchema.safeParse({
       creativeMode: formData.get("creativeMode") || "real",
@@ -638,6 +639,7 @@ export async function generateFacebookAdsFromImageAction(
     const sourceImageUrl = await saveMarketingSourceImage(image);
     const creatives = await generateAdCreativesForProduct(
       {
+        workspaceId: membershipDeMarketing.workspace.id,
         productId: `marketing-${randomUUID()}`,
         name: parsed.data.productName,
         description: parsed.data.productDescription,

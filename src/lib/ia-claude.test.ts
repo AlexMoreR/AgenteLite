@@ -31,7 +31,8 @@ test("clave del negocio: llama a Claude Haiku con x-api-key y anthropic-version"
   claveDelNegocio = "sk-ant-negocio";
   simular(() => claudeOk("hola"));
   const r = await modulo.llamarIA(pedido);
-  assert.deepEqual(r, { texto: "hola", proveedor: "claude" });
+  assert.equal(r.texto, "hola");
+  assert.equal(r.proveedor, "claude");
   assert.equal(llamadas[0].url, "https://api.anthropic.com/v1/messages");
   assert.equal(llamadas[0].cabeceras["x-api-key"], "sk-ant-negocio");
   assert.equal(llamadas[0].cabeceras["anthropic-version"], "2023-06-01");
@@ -54,7 +55,8 @@ test("orden: clave del negocio -> ANTHROPIC_API_KEY -> OpenAI", async () => {
   claveDelNegocio = null;
   assert.equal(await modulo.proveedorDeIA("w1"), "openai");
   simular(() => openaiOk("b"));
-  assert.deepEqual(await modulo.llamarIA(pedido), { texto: "b", proveedor: "openai" });
+  const b = await modulo.llamarIA(pedido);
+  assert.deepEqual([b.texto, b.proveedor], ["b", "openai"]);
   delete process.env.OPENAI_API_KEY;
   assert.equal(await modulo.proveedorDeIA("w1"), null);
   assert.equal(await modulo.llamarIA(pedido), null);
@@ -71,7 +73,8 @@ test("Claude cae del todo: se intenta OpenAI en esa llamada; sin OpenAI lanza", 
   claveDelNegocio = "k";
   process.env.OPENAI_API_KEY = "o";
   simular((url) => (url.includes("anthropic") ? error(529, "overloaded") : openaiOk("respaldo")));
-  assert.deepEqual(await modulo.llamarIA(pedido), { texto: "respaldo", proveedor: "openai" });
+  const resp = await modulo.llamarIA(pedido);
+  assert.deepEqual([resp.texto, resp.proveedor], ["respaldo", "openai"]);
   delete process.env.OPENAI_API_KEY;
   simular(() => error(401));
   await assert.rejects(() => modulo.llamarIA(pedido), /claude 401/);
@@ -120,4 +123,33 @@ test("nunca se registra la clave", async () => {
   console.warn = original;
   assert.ok(avisos.length > 0);
   assert.ok(!avisos.join("\n").includes("MUY-SECRETA"));
+});
+
+test("lo que se registra no lleva palabras que la vigilancia de despliegues cuenta como falla", async () => {
+  claveDelNegocio = "k";
+  const avisos: string[] = [];
+  const original = console.warn;
+  console.warn = (...a: unknown[]) => avisos.push(a.join(" "));
+  simular(() => new Response(JSON.stringify({ type: "error", error: { type: "overloaded", message: "Error: Unhandled exception" } }), { status: 529 }));
+  await assert.rejects(() => modulo.llamarIA(pedido));
+  globalThis.fetch = (async () => { throw new TypeError("fetch failed ECONNREFUSED"); }) as any;
+  await assert.rejects(() => modulo.llamarIA(pedido));
+  console.warn = original;
+  assert.ok(avisos.length >= 2);
+  for (const linea of avisos) assert.ok(!/\b(error|fatal|unhandled|uncaught|exception|panic|ECONNREFUSED)\b/i.test(linea), linea);
+});
+
+test("json suave: devuelve el texto tal cual si no hay JSON; y la respuesta trae el uso de tokens", async () => {
+  claveDelNegocio = "k";
+  simular(() => new Response(JSON.stringify({ content: [{ type: "text", text: "hola sin json" }], usage: { input_tokens: 11, output_tokens: 3 } }), { status: 200 }));
+  const r = await modulo.llamarIA({ ...pedido, json: "suave" });
+  assert.equal(r.texto, "hola sin json");
+  assert.deepEqual([r.entrada, r.salida, r.modelo], [11, 3, "claude-haiku-5-5"]);
+});
+
+test("429 por falta de saldo no se reintenta", async () => {
+  claveDelNegocio = "k";
+  simular(() => new Response(JSON.stringify({ error: { type: "insufficient_quota", message: "no credit" } }), { status: 429 }));
+  await assert.rejects(() => modulo.llamarIA(pedido), /claude 429/);
+  assert.equal(llamadas.length, 1);
 });

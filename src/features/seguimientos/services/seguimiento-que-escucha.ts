@@ -1,3 +1,4 @@
+import { llamarIA, proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import type { ActiveProductContext } from "@/lib/agent-product-flow";
 import { esNotaInternaDelAgente } from "@/lib/notas-internas-del-agente";
@@ -140,8 +141,7 @@ export async function redactarSeguimientoQueEscucha(input: {
   /** De donde viene ("follow", "flujo"): solo para el registro. */
   origen: string;
 }): Promise<SeguimientoRedactado> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return textoFijoTalCual(input.textoFijo, "sin clave de OpenAI: texto fijo");
+  if (!(await proveedorDeIA(input.workspaceId))) return textoFijoTalCual(input.textoFijo, "sin clave de IA: texto fijo");
 
   try {
     const interruptor = await prisma.appSetting.findUnique({ where: { key: CLAVE_APAGADO } });
@@ -208,7 +208,7 @@ export async function redactarSeguimientoQueEscucha(input: {
       // Una promesa de llegada, pago o contraentrega solo vale si el texto agendado ya la trae.
       textoAgendado: input.textoFijo,
     };
-    const propuestas = await pedirPropuestas(apiKey, pedido, revision);
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision);
 
     const elegido = elegirTexto({
       propuestas,
@@ -273,14 +273,14 @@ function pasoDelSilencio(fechas: Date[], ultimoDelCliente: Date | null): number 
  * otra. Termina en la primera que pasa (o si la IA no responde).
  */
 async function pedirPropuestas(
-  apiKey: string,
+  workspaceId: string,
   pedido: { instrucciones: string; contexto: string },
   revision: RevisionDelSeguimiento,
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
   for (let intento = 0; intento < INTENTOS_MAXIMOS; intento += 1) {
-    const respuesta = await pedirAlModelo(apiKey, pedido.instrucciones, mensajes);
+    const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes);
     if (!respuesta) break;
     const texto = limpiarRespuesta(respuesta);
     if (!texto) break;
@@ -313,24 +313,19 @@ function limpiarRespuesta(texto: string): string {
 
 type MensajeDelModelo = { role: "user" | "assistant"; content: string };
 
-async function pedirAlModelo(apiKey: string, sistema: string, mensajes: MensajeDelModelo[]): Promise<string | null> {
+async function pedirAlModelo(workspaceId: string, sistema: string, mensajes: MensajeDelModelo[]): Promise<string | null> {
   try {
-    const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(PLAZO_MS),
-      body: JSON.stringify({
-        model: MODELO,
-        temperature: 0.5,
-        messages: [{ role: "system", content: sistema }, ...mensajes],
-      }),
+    const respuesta = await llamarIA({
+      workspaceId,
+      origen: "seguimiento-que-escucha",
+      sistema,
+      mensajes: mensajes.map((m) => ({ rol: m.role, texto: m.content })),
+      temperatura: 0.5,
+      maxTokens: 400,
+      modeloOpenAI: MODELO,
+      timeoutMs: PLAZO_MS,
     });
-    if (!respuesta.ok) {
-      console.warn("[seguimiento-que-escucha] el modelo respondio", respuesta.status);
-      return null;
-    }
-    const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return datos.choices?.[0]?.message?.content?.trim() || null;
+    return respuesta?.texto.trim() || null;
   } catch (error) {
     console.warn("[seguimiento-que-escucha] fallo la llamada", error instanceof Error ? error.message : String(error));
     return null;

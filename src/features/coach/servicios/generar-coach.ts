@@ -1,3 +1,4 @@
+import { conNegocioDeIA, llamarIA as preguntarAIA, MODELO_CLAUDE, proveedorDeIA } from "@/lib/ia-claude";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
@@ -152,38 +153,23 @@ export function modeloDelCoach() {
   return process.env.COACH_MODEL?.trim() || POLITICA_COACH.ia.modelo;
 }
 
+/** El coach usa Claude Haiku (el negocio se toma de conNegocioDeIA en generarCoachDelDia); OpenAI queda de respaldo. */
 async function llamarIA(sistema: string, usuario: string, maxTokens: number, contadores: Contadores): Promise<ResultadoIA> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return { contenido: null, entrada: 0, salida: 0 };
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: modeloDelCoach(),
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: usuario },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(120_000),
+  const respuesta = await preguntarAIA({
+    origen: "coach",
+    sistema,
+    usuario,
+    temperatura: 0.2,
+    maxTokens,
+    json: true,
+    modeloOpenAI: modeloDelCoach(),
+    timeoutMs: 120_000,
   });
+  if (!respuesta) return { contenido: null, entrada: 0, salida: 0 };
   contadores.llamadas += 1;
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
-  }
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  const entrada = data.usage?.prompt_tokens ?? 0;
-  const salida = data.usage?.completion_tokens ?? 0;
-  contadores.entrada += entrada;
-  contadores.salida += salida;
-  return { contenido: data.choices?.[0]?.message?.content ?? null, entrada, salida };
+  contadores.entrada += respuesta.entrada;
+  contadores.salida += respuesta.salida;
+  return { contenido: respuesta.texto || null, entrada: respuesta.entrada, salida: respuesta.salida };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -537,7 +523,7 @@ async function analizarAsesora(input: {
 }> {
   const analisis = new Map<string, AnalisisDeChat>();
   const transcripciones = new Map<string, string>();
-  if (!process.env.OPENAI_API_KEY?.trim() || !input.chats.length) {
+  if (!(await proveedorDeIA()) || !input.chats.length) {
     return { analisis, resumen: null, iaUsada: false, transcripciones };
   }
   const fichas: FichaParaIA[] = input.chats.map((chat) => ({
@@ -608,7 +594,7 @@ async function redactarHabilidad(input: {
   transcripciones: Map<string, string>;
   contadores: Contadores;
 }): Promise<HabilidadDelDia> {
-  if (!process.env.OPENAI_API_KEY?.trim()) return input.habilidad;
+  if (!(await proveedorDeIA())) return input.habilidad;
   const chats = input.habilidad.evidencia
     .map((e) => ({ ref: e.ref, transcripcion: (input.transcripciones.get(e.ref) ?? "").slice(-3000) }))
     .filter((c) => c.transcripcion);
@@ -746,7 +732,7 @@ async function resumirEquipo(input: {
 }): Promise<ResumenDelEquipo> {
   let resumen = "";
   let fallas = input.fallas;
-  if (process.env.OPENAI_API_KEY?.trim()) {
+  if (await proveedorDeIA()) {
     try {
       const respuesta = await llamarIA(
         [
@@ -866,7 +852,16 @@ async function tomarTurno(
   }
 }
 
-export async function generarCoachDelDia(
+export function generarCoachDelDia(
+  workspaceId: string,
+  dia: string,
+  opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
+): Promise<ResultadoDelCoach> {
+  // Toda IA que se llame adentro usa la clave de Claude de este negocio.
+  return conNegocioDeIA(workspaceId, () => generarElCoachDelDia(workspaceId, dia, opciones));
+}
+
+async function generarElCoachDelDia(
   workspaceId: string,
   dia: string,
   opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
@@ -876,7 +871,7 @@ export async function generarCoachDelDia(
   if (turno.decision !== "generar" || !turno.informeId) return turno;
   const informeId = turno.informeId;
   const contadores: Contadores = { llamadas: 0, entrada: 0, salida: 0 };
-  const modelo = modeloDelCoach();
+  const modelo = (await proveedorDeIA()) === "claude" ? MODELO_CLAUDE : modeloDelCoach();
 
   try {
     const ahora = new Date();

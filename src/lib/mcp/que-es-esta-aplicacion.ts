@@ -1,3 +1,4 @@
+import { proveedorDeIA } from "@/lib/ia-claude";
 import { negociosConGestion } from "@/lib/sincronizacion-gestion";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -991,11 +992,11 @@ async function automatizaciones(
       : transcripcionApagada === "si"
         ? "apagada (transcripcion-de-audios:apagada = si)"
         : "activa",
-    seguimientos_que_escuchan: !process.env.OPENAI_API_KEY?.trim()
-      ? "apagada: falta la clave de OpenAI (los seguimientos salen con su texto fijo)"
+    seguimientos_que_escuchan: !(await proveedorDeIA(workspaceId))
+      ? "apagada: falta la clave de IA, Claude (Negocio → Claude) u OpenAI (los seguimientos salen con su texto fijo)"
       : seguimientosQueEscuchanApagado?.trim().toLowerCase() === "si"
         ? "apagada (seguimientos-que-escuchan:apagado = si): los seguimientos salen con su texto fijo"
-        : "activa: la IA escribe el texto de los seguimientos automáticos leyendo el chat y los audios",
+        : "activa: la IA (Claude Haiku; OpenAI de respaldo) escribe el texto de los seguimientos automáticos leyendo el chat y los audios",
     purga_de_webhooks: sinInterruptor,
     informe_diario: ultimoInforme
       ? `activa: ultimo informe del ${ultimoInforme.reportDate.toISOString().slice(0, 10)}`

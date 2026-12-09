@@ -1,5 +1,6 @@
+import { llamarIA } from "@/lib/ia-claude";
 /*
-  EL ACTA DE UNA REUNIÓN, hecha por un modelo de OpenAI de bajo costo (gpt-4o-mini) a partir de la
+  EL ACTA DE UNA REUNIÓN, hecha por Claude Haiku (OpenAI gpt-4o-mini de respaldo) a partir de la
   transcripción con nombres. Cuesta centavos.
 
   Trae: resumen corto, decisiones, tareas con responsable y fecha, puntos de mejora en ventas y
@@ -79,37 +80,30 @@ export const ACTA_SIN_AUDIO: Acta = {
   mejorasDelDueno: [],
 };
 
-export async function hacerActa(datos: { titulo: string; transcripcion: string }, apiKey: string): Promise<Acta> {
+export async function hacerActa(datos: { titulo: string; transcripcion: string }, workspaceId?: string | null): Promise<Acta> {
   if (!datos.transcripcion.trim()) {
     return ACTA_SIN_AUDIO;
   }
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: INSTRUCCIONES },
-        { role: "user", content: `Reunión: ${datos.titulo}\n\n${datos.transcripcion.slice(0, TOPE_DE_TEXTO)}` },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(3 * 60_000),
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "reuniones-acta",
+    sistema: INSTRUCCIONES,
+    usuario: `Reunión: ${datos.titulo}
+
+${datos.transcripcion.slice(0, TOPE_DE_TEXTO)}`,
+    temperatura: 0.2,
+    json: true,
+    maxTokens: 4000,
+    modeloOpenAI: MODELO,
+    timeoutMs: 3 * 60_000,
   });
-  if (!respuesta.ok) {
-    const detalle = (await respuesta.text().catch(() => "")).slice(0, 200);
-    throw new Error(`OpenAI respondió ${respuesta.status} al hacer el acta: ${detalle}`);
-  }
-  const datosDeOpenAI = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const crudo = datosDeOpenAI.choices?.[0]?.message?.content?.trim();
+  const crudo = respuesta?.texto.trim();
   if (!crudo) {
-    throw new Error("OpenAI no devolvió el acta.");
+    throw new Error("No hay clave de IA (Claude u OpenAI) para hacer el acta.");
   }
   try {
     return normalizarActa(JSON.parse(crudo));
   } catch {
-    throw new Error("OpenAI devolvió un acta que no se pudo leer.");
+    throw new Error("La IA devolvió un acta que no se pudo leer.");
   }
 }

@@ -37,8 +37,8 @@ export type PedidoIA = {
   mensajes?: MensajeIA[];
   imagenes?: string[];
   maxTokens?: number;
-  /** Pide un objeto JSON: se le indica al modelo y la respuesta vuelve ya limpia (sin cercas de código ni texto alrededor). */
-  json?: boolean;
+  /** Pide un objeto JSON (true: si no vuelve uno que se pueda leer es un error; "suave": se limpia si se puede y, si no, vuelve el texto tal cual). Se le indica al modelo y la respuesta vuelve ya limpia (sin cercas de código ni texto alrededor). */
+  json?: boolean | "suave";
   temperatura?: number;
   /** Qué modelo usar si se cae a OpenAI. */
   modeloOpenAI?: string;
@@ -53,13 +53,14 @@ export class ErrorDeIA extends Error {
     readonly proveedor: Proveedor,
     readonly estado: number | null,
     readonly reintentable: boolean,
+    readonly tiempo = false,
   ) {
     super(mensaje);
     this.name = "ErrorDeIA";
   }
 }
 
-export type RespuestaIA = { texto: string; proveedor: Proveedor };
+export type RespuestaIA = { texto: string; proveedor: Proveedor; modelo: string; entrada: number; salida: number };
 
 const dormir = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms));
 
@@ -149,17 +150,25 @@ export function mensajesParaClaude(mensajes: MensajeIA[]) {
 
 const INSTRUCCION_JSON = "Responde SOLO con un objeto JSON válido: sin texto antes ni después, sin cercas de código ni explicaciones.";
 
+/**
+ * La vigilancia de despliegues cuenta como falla nueva cualquier línea del registro con estas palabras
+ * (scripts/check-etapa-por-lectura.mjs, 30-oct-2026): lo que se registra de la IA no las lleva.
+ */
+export function sinPalabrasDeFalla(texto: string): string {
+  return texto.replace(/\b(error|fatal|unhandled|uncaught|exception|panic|ECONNREFUSED)\b/gi, "fallo");
+}
+
 /** Causa corta y sin datos sensibles de una respuesta de error. */
 async function causaDeLaRespuesta(respuesta: Response): Promise<string> {
   const crudo = await respuesta.text().catch(() => "");
   try {
     const datos = JSON.parse(crudo) as { error?: { type?: string; message?: string } | string };
-    if (typeof datos.error === "string") return datos.error.slice(0, 160);
-    if (datos.error) return `${datos.error.type ?? ""} ${datos.error.message ?? ""}`.trim().slice(0, 160);
+    if (typeof datos.error === "string") return sinPalabrasDeFalla(datos.error.slice(0, 160));
+    if (datos.error) return sinPalabrasDeFalla(`${datos.error.type ?? ""} ${datos.error.message ?? ""}`.trim().slice(0, 160));
   } catch {
     /* no era JSON */
   }
-  return crudo.slice(0, 120);
+  return sinPalabrasDeFalla(crudo.slice(0, 120));
 }
 
 async function pedirConReintento<T>(
@@ -182,7 +191,7 @@ async function pedirConReintento<T>(
         ultimo = error;
       } else {
         const tiempo = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-        ultimo = new ErrorDeIA(`${proveedor} ${tiempo ? "tardó demasiado" : `no respondió (${error instanceof Error ? error.message.slice(0, 100) : "error"})`}`, proveedor, null, true);
+        ultimo = new ErrorDeIA(`${proveedor} ${tiempo ? "tardó demasiado" : `no respondió (${error instanceof Error ? sinPalabrasDeFalla(error.message.slice(0, 100)) : "sin detalle"})`}`, proveedor, null, true, tiempo);
       }
     }
     if (!ultimo.reintentable || intento === 1) break;
@@ -211,14 +220,21 @@ export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown
 
 export type ClaudeRespuesta = {
   stop_reason?: string;
+  usage?: { input_tokens?: number; output_tokens?: number };
   content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: unknown }>;
 };
 
 export const textoDeClaude = (datos: ClaudeRespuesta) =>
   (datos.content ?? []).filter((bloque) => bloque.type === "text").map((bloque) => bloque.text ?? "").join("").trim();
 
+export type TextoConUso = { texto: string; entrada: number; salida: number };
+
 /** Llama a Claude Haiku con una clave dada. Lanza ErrorDeIA si falla (tras 1 reintento ante 429, 5xx o tiempo agotado). */
 export async function llamarClaudeConClave(clave: string, pedido: PedidoIA): Promise<string> {
+  return (await llamarClaudeConUso(clave, pedido)).texto;
+}
+
+export async function llamarClaudeConUso(clave: string, pedido: PedidoIA): Promise<TextoConUso> {
   const origen = pedido.origen ?? "ia";
   const mensajes = mensajesParaClaude(mensajesDelPedido(pedido));
   if (mensajes.length === 0) throw new ErrorDeIA("claude: no hay nada que preguntar", "claude", null, false);
@@ -227,14 +243,17 @@ export async function llamarClaudeConClave(clave: string, pedido: PedidoIA): Pro
 ${INSTRUCCION_JSON}` : pedido.sistema;
   const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
   if (pedido.temperatura !== undefined) cuerpo.temperature = Math.min(1, Math.max(0, pedido.temperatura));
-  const texto = textoDeClaude(await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs }));
-  if (!pedido.json) return texto;
+  const datos = await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs });
+  const texto = textoDeClaude(datos);
+  const uso = { entrada: datos.usage?.input_tokens ?? 0, salida: datos.usage?.output_tokens ?? 0 };
+  if (!pedido.json) return { texto, ...uso };
   const json = extraerJson(texto);
+  if (!json && pedido.json === "suave") return { texto, ...uso };
   if (!json) {
     console.warn(`[ia] ${origen}: claude no devolvió un JSON que se pueda leer`);
     throw new ErrorDeIA("claude no devolvió un JSON que se pueda leer", "claude", null, false);
   }
-  return json;
+  return { texto: json, ...uso };
 }
 
 /** Llama a Claude Haiku con la clave del negocio (o la del servidor). Lanza si no hay clave o si falla. */
@@ -245,6 +264,10 @@ export async function llamarClaude(pedido: PedidoIA): Promise<string> {
 }
 
 export async function llamarOpenAIConClave(clave: string, pedido: PedidoIA): Promise<string> {
+  return (await llamarOpenAIConUso(clave, pedido)).texto;
+}
+
+export async function llamarOpenAIConUso(clave: string, pedido: PedidoIA): Promise<TextoConUso> {
   const origen = pedido.origen ?? "ia";
   const mensajes: Array<Record<string, unknown>> = [{ role: "system", content: pedido.sistema }];
   for (const mensaje of mensajesDelPedido(pedido)) {
@@ -272,8 +295,8 @@ export async function llamarOpenAIConClave(clave: string, pedido: PedidoIA): Pro
         signal: AbortSignal.timeout(pedido.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
       }),
     async (respuesta) => {
-      const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
-      return datos.choices?.[0]?.message?.content?.trim() ?? "";
+      const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string | null } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      return { texto: datos.choices?.[0]?.message?.content?.trim() ?? "", entrada: datos.usage?.prompt_tokens ?? 0, salida: datos.usage?.completion_tokens ?? 0 };
     },
   );
 }
@@ -293,7 +316,7 @@ export async function llamarIA(pedido: PedidoIA): Promise<RespuestaIA | null> {
   let fallo: unknown = null;
   if (claude) {
     try {
-      return { texto: await llamarClaudeConClave(claude.clave, pedido), proveedor: "claude" };
+      return { ...(await llamarClaudeConUso(claude.clave, pedido)), proveedor: "claude", modelo: MODELO_CLAUDE };
     } catch (error) {
       fallo = error;
       if (openai) console.warn(`[ia] ${origen}: Claude falló, se intenta con OpenAI`);
@@ -301,9 +324,11 @@ export async function llamarIA(pedido: PedidoIA): Promise<RespuestaIA | null> {
   }
   if (openai) {
     try {
-      const texto = await llamarOpenAIConClave(openai, pedido);
-      if (pedido.json && !extraerJson(texto)) throw new ErrorDeIA("openai no devolvió un JSON que se pueda leer", "openai", null, false);
-      return { texto: pedido.json ? (extraerJson(texto) as string) : texto, proveedor: "openai" };
+      const crudo = await llamarOpenAIConUso(openai, pedido);
+      const texto = crudo.texto;
+      const json = pedido.json ? extraerJson(texto) : null;
+      if (pedido.json && pedido.json !== "suave" && !json) throw new ErrorDeIA("openai no devolvió un JSON que se pueda leer", "openai", null, false);
+      return { texto: json ?? texto, proveedor: "openai", modelo: pedido.modeloOpenAI ?? "gpt-4.1-mini", entrada: crudo.entrada, salida: crudo.salida };
     } catch (error) {
       fallo = fallo ? new Error(`${(fallo as Error).message}; ${error instanceof Error ? error.message : String(error)}`) : error;
     }

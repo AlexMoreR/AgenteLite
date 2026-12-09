@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 
 // Cuantos mensajes del historial se envian al modelo para resumir.
@@ -35,34 +36,20 @@ function truncateSummary(text: string) {
   return `${normalized.slice(0, MAX_SUMMARY_LENGTH - 1).trimEnd()}…`;
 }
 
-async function summarizeWithOpenAI(transcript: string, apiKey: string) {
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      temperature: 0.2,
-      max_tokens: 160,
-      messages: [
-        { role: "system", content: SUMMARY_SYSTEM_PROMPT },
-        { role: "user", content: `Conversacion:\n${transcript}\n\nResumen:` },
-      ],
-    }),
-    cache: "no-store",
+async function summarizeWithIA(transcript: string, workspaceId: string) {
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "contact-summary",
+    sistema: SUMMARY_SYSTEM_PROMPT,
+    usuario: `Conversacion:
+${transcript}
+
+Resumen:`,
+    temperatura: 0.2,
+    maxTokens: 160,
+    modeloOpenAI: "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI ${response.status}: ${await response.text().catch(() => response.statusText)}`);
-  }
-
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-  };
-
-  return data.choices?.[0]?.message?.content?.trim() || "";
+  return respuesta?.texto || "";
 }
 
 async function summarizeWithGemini(transcript: string, apiKey: string) {
@@ -91,14 +78,12 @@ async function summarizeWithGemini(transcript: string, apiKey: string) {
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text?.trim() || "").find(Boolean) || "";
 }
 
-async function generateSummary(transcript: string) {
-  const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
+async function generateSummary(transcript: string, workspaceId: string) {
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
 
   const attempts: Array<{ provider: string; run: () => Promise<string> }> = [];
-  if (openAiApiKey) {
-    attempts.push({ provider: "openai", run: () => summarizeWithOpenAI(transcript, openAiApiKey) });
-  }
+  // Claude Haiku primero (clave del negocio o ANTHROPIC_API_KEY); OpenAI de respaldo, dentro del helper.
+  attempts.push({ provider: "ia", run: () => summarizeWithIA(transcript, workspaceId) });
   if (geminiApiKey) {
     attempts.push({ provider: "gemini", run: () => summarizeWithGemini(transcript, geminiApiKey) });
   }
@@ -147,7 +132,7 @@ export async function summarizeContactHistory(input: {
     return null;
   }
 
-  const summary = await generateSummary(transcript);
+  const summary = await generateSummary(transcript, input.workspaceId);
   if (!summary) {
     return null;
   }

@@ -203,6 +203,7 @@ export async function buscarDatosEnElChatAction(input: {
   if (paraLaIA.length > 0) {
     try {
       const porIA = await buscarConIA({
+        workspaceId: ctx.workspaceId,
         transcripcion: armarTranscripcion(turnos),
         faltantes: paraLaIA,
       });

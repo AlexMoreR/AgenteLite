@@ -1,3 +1,4 @@
+import { llamarIA, proveedorDeIA } from "@/lib/ia-claude";
 import { z } from "zod";
 import type { AdProductInput } from "../types/ad-input";
 
@@ -174,36 +175,18 @@ function buildPrompt(input: AdProductInput) {
   ].join("\n");
 }
 
-async function generateWithOpenAI(prompt: string, apiKey: string) {
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      instructions:
-        "Eres un estratega y copywriter senior de Meta Ads para pequenos negocios. Respondes siempre con JSON valido.",
-      input: [
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      temperature: 0.7,
-      max_output_tokens: 1800,
-    }),
-    cache: "no-store",
+async function generateWithIA(prompt: string, workspaceId?: string | null) {
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "ads-generator",
+    sistema: "Eres un estratega y copywriter senior de Meta Ads para pequenos negocios. Respondes siempre con JSON valido.",
+    usuario: prompt,
+    temperatura: 0.7,
+    maxTokens: 1800,
+    json: "suave",
+    modeloOpenAI: "gpt-4.1-mini",
   });
-
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
-    throw new Error(`OpenAI ${response.status}: ${errorBody || response.statusText}`);
-  }
-
-  const data = (await response.json()) as OpenAIResponsesApiResponse;
-  return extractOpenAIText(data);
+  return respuesta?.texto ?? "";
 }
 
 async function generateWithGemini(prompt: string, apiKey: string) {
@@ -275,19 +258,20 @@ function normalizeBundle(bundle: AdsGeneratorAiBundle): AdsGeneratorAiBundle {
 
 export async function generateAdsGeneratorAiBundle(
   input: AdProductInput,
+  workspaceId?: string | null,
 ): Promise<AdsGeneratorAiBundle | null> {
-  const openAiApiKey = process.env.OPENAI_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
 
-  if (!openAiApiKey && !geminiApiKey) {
+  const proveedor = await proveedorDeIA(workspaceId);
+  if (!proveedor && !geminiApiKey) {
     return null;
   }
 
   const prompt = buildPrompt(input);
   const attempts: Array<() => Promise<string>> = [];
 
-  if (openAiApiKey) {
-    attempts.push(() => generateWithOpenAI(prompt, openAiApiKey));
+  if (proveedor) {
+    attempts.push(() => generateWithIA(prompt, workspaceId));
   }
 
   if (geminiApiKey) {
@@ -303,8 +287,9 @@ export async function generateAdsGeneratorAiBundle(
       if (validated.success) {
         return normalizeBundle(validated.data);
       }
-    } catch {
-      // Keep fallback heuristics available if AI is unavailable or malformed.
+    } catch (error) {
+      // Keep fallback heuristics available if AI is unavailable or malformed (the cause is logged).
+      console.warn("[ads-generator] la IA falló:", error instanceof Error ? error.message : String(error));
     }
   }
 

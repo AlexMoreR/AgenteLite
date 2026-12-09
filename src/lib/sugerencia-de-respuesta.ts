@@ -1,3 +1,4 @@
+import { ErrorDeIA, llamarIA, proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import type { ActiveProductContext } from "@/lib/agent-product-flow";
 import { esNotaInternaDelAgente } from "@/lib/notas-internas-del-agente";
@@ -97,8 +98,7 @@ export async function generarSugerenciaDeRespuesta(input: {
   /** El agente no propone flujos: solo la estrella, donde una persona decide si mandarlos. */
   conFlujos?: boolean;
 }): Promise<SugerenciaGenerada> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!(await proveedorDeIA(input.workspaceId))) {
     return { error: "La IA no está configurada" };
   }
 
@@ -125,7 +125,7 @@ export async function generarSugerenciaDeRespuesta(input: {
   );
 
   const resultado = await redactarSugerencia({
-    apiKey,
+    workspaceId: input.workspaceId,
     comoHablamos: libro?.comoHablamos?.trim() || "",
     producto,
     catalogo,
@@ -193,7 +193,8 @@ export type LoEnviado = {
 
 /** La redaccion pura, sin base: prompt, comprobacion de reglas, hasta dos correcciones y arreglos finales. */
 export async function redactarSugerencia(input: {
-  apiKey: string;
+  /** El negocio: de ahí sale la clave de Claude. */
+  workspaceId?: string | null;
   comoHablamos: string;
   producto: ProductoParaSugerir | null;
   /** Los productos activos de Gestion: lo que se vende y a que precio. */
@@ -207,7 +208,7 @@ export async function redactarSugerencia(input: {
 }): Promise<
   { texto: string; flujo: FlujoSugerido | null; faltaDato: boolean; problemas: string[] } | { causa: CausaDeFalla }
 > {
-  const { apiKey, comoHablamos, producto, lineas, enviado } = input;
+  const { workspaceId, comoHablamos, producto, lineas, enviado } = input;
   const flujosDisponibles = input.flujos.filter((flujo) => !enviado.flujosEnviados.has(flujo.id));
   const catalogo = input.catalogo ?? [];
   const delCatalogo = textoDelCatalogo(catalogo);
@@ -253,7 +254,7 @@ export async function redactarSugerencia(input: {
     .filter(Boolean)
     .join("\n\n");
 
-  const primera = await pedirAlModelo(apiKey, sistema, [{ role: "user", content: pedido }]);
+  const primera = await pedirAlModelo(workspaceId, sistema, [{ role: "user", content: pedido }]);
   if (primera.contenido === null) {
     return { causa: primera.causa };
   }
@@ -286,7 +287,7 @@ export async function redactarSugerencia(input: {
   for (let intento = 0; intento < 2; intento += 1) {
     const problemas = revisar(borrador.texto);
     if (problemas.length === 0) break;
-    const correccion = await pedirAlModelo(apiKey, sistema, [
+    const correccion = await pedirAlModelo(workspaceId, sistema, [
       { role: "user", content: pedido },
       { role: "assistant", content: respuesta },
       {
@@ -487,42 +488,35 @@ type MensajeDelModelo = { role: "user" | "assistant"; content: string };
 
 /** El texto del modelo, o null con la causa de por qué no llegó (cada causa queda en el registro). */
 async function pedirAlModelo(
-  apiKey: string,
+  workspaceId: string | null | undefined,
   sistema: string,
   mensajes: MensajeDelModelo[],
 ): Promise<{ contenido: string; causa: null } | { contenido: null; causa: CausaDeFalla }> {
   try {
-    const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(PLAZO_MS),
-      body: JSON.stringify({
-        model: MODELO,
-        temperature: 0.4,
-        response_format: { type: "json_object" },
-        messages: [{ role: "system", content: sistema }, ...mensajes],
-      }),
+    const respuesta = await llamarIA({
+      workspaceId,
+      origen: "sugerencia",
+      sistema,
+      mensajes: mensajes.map((m) => ({ rol: m.role, texto: m.content })),
+      temperatura: 0.4,
+      json: "suave",
+      maxTokens: 1000,
+      modeloOpenAI: MODELO,
+      timeoutMs: PLAZO_MS,
     });
-    if (!respuesta.ok) {
-      console.warn("[sugerencia] la IA respondió", respuesta.status);
-      return { contenido: null, causa: `la IA respondió ${respuesta.status}` };
-    }
-    const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
-    const contenido = datos.choices?.[0]?.message?.content;
-    const texto = typeof contenido === "string" ? contenido.trim() : "";
+    const texto = respuesta?.texto.trim() ?? "";
     if (!texto) {
-      console.warn("[sugerencia] respuesta vacía: la IA no mandó choices[0].message.content");
+      console.warn("[sugerencia] respuesta vacía: la IA no mandó texto");
       return { contenido: null, causa: "respuesta vacía" };
     }
     return { contenido: texto, causa: null };
   } catch (error) {
-    // AbortSignal.timeout da TimeoutError; algunas versiones de Node dan AbortError.
-    const nombre = typeof error === "object" && error !== null && "name" in error ? String(error.name) : "";
     const detalle = error instanceof Error ? error.message : String(error);
-    if (nombre === "TimeoutError" || nombre === "AbortError") {
+    if (error instanceof ErrorDeIA && error.tiempo) {
       console.warn("[sugerencia] tiempo de espera", `(${PLAZO_MS / 1000} s)`, detalle);
       return { contenido: null, causa: "tiempo de espera" };
     }
+    if (error instanceof ErrorDeIA && error.estado !== null) return { contenido: null, causa: `la IA respondió ${error.estado}` };
     console.warn("[sugerencia] fallo de conexión", detalle);
     return { contenido: null, causa: "fallo de conexión" };
   }

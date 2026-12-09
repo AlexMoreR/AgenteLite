@@ -132,6 +132,7 @@ async function procesarReunion(reunionId: string, apiKey: string) {
   const reunion = await prisma.reunion.findUniqueOrThrow({
     where: { id: reunionId },
     select: {
+      workspaceId: true,
       titulo: true,
       empezoEn: true,
       pistas: {
@@ -176,7 +177,7 @@ async function procesarReunion(reunionId: string, apiKey: string) {
     data: { estado: "HACIENDO_ACTA", transcripcion: frases as unknown as Prisma.InputJsonValue, textoTranscripcion: texto },
   });
 
-  const acta = await hacerActa({ titulo: reunion.titulo, transcripcion: texto }, apiKey);
+  const acta = await hacerActa({ titulo: reunion.titulo, transcripcion: texto }, reunion.workspaceId);
   await prisma.reunion.update({
     where: { id: reunionId },
     data: {

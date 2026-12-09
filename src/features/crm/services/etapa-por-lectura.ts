@@ -1,3 +1,4 @@
+import { llamarIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import {
   CLAVE_DESCARTE_POR_LECTURA,
@@ -51,27 +52,19 @@ FRIO si pregunta el precio o pide fotos.
 NADA si solo saluda, pregunta información general o no se sabe.
 Nunca contestes otra cosa.`;
 
-async function preguntarALaIA(texto: string): Promise<IntencionDeLaIA | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0,
-      max_tokens: 3,
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: texto.slice(0, 600) },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_IA_MS),
+async function preguntarALaIA(texto: string, workspaceId: string): Promise<IntencionDeLaIA | null> {
+  const respuesta = await llamarIA({
+    workspaceId,
+    origen: "etapa-por-lectura",
+    sistema: SISTEMA,
+    usuario: texto.slice(0, 600),
+    temperatura: 0,
+    maxTokens: 8,
+    modeloOpenAI: MODELO,
+    timeoutMs: ESPERA_IA_MS,
   });
-  if (!respuesta.ok) throw new Error(`OpenAI respondió ${respuesta.status}`);
-  const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return interpretarRespuestaDeLaIA(datos.choices?.[0]?.message?.content);
+  if (!respuesta) return null;
+  return interpretarRespuestaDeLaIA(respuesta.texto);
 }
 
 /** La nota de cada respuesta de la IA. */
@@ -108,7 +101,7 @@ export async function etapaPorLectura(input: {
       const etapa = await etapaQueSePuedeLeer(input);
       if (etapa && !SIN_IA.includes(etapa)) {
         // Si la IA no contesta (sin conexión, demora), no se mueve nada: lo intenta el próximo mensaje.
-        const ia = await preguntarALaIA(texto).catch((falla) => {
+        const ia = await preguntarALaIA(texto, input.workspaceId).catch((falla) => {
           console.info(`[etapa-por-lectura] la IA no contestó conversationId=${input.conversationId} causa=${causaCorta(falla)}`);
           return null;
         });

@@ -48,8 +48,8 @@ const lineas = [
 
 function redactar(respuestas: unknown[]) {
   const pedidos = openAiFalso(respuestas);
+  process.env.OPENAI_API_KEY = "falsa";
   const resultado = redactarSugerencia({
-    apiKey: "falsa",
     comoHablamos: "Forma de pago: anticipo del 50% y el resto antes del despacho.",
     producto: null,
     catalogo,

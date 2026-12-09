@@ -132,13 +132,15 @@ export const POLITICA_COACH = {
   ],
 
   ia: {
-    /** El mismo proveedor y la misma llave del repo (OPENAI_API_KEY). Se puede cambiar con COACH_MODEL. */
+    /** Desde el 9-dic-2026 contesta Claude Haiku (src/lib/ia-claude.ts); este modelo de OpenAI es el respaldo. Se puede cambiar con COACH_MODEL. */
     modelo: "gpt-4.1-mini",
     /** US$ por millon de tokens. Para estimar el costo de cada corrida. */
     precios: {
       "gpt-4.1-mini": { entrada: 0.4, salida: 1.6 },
       "gpt-4o-mini": { entrada: 0.15, salida: 0.6 },
       "gpt-4.1-nano": { entrada: 0.1, salida: 0.4 },
+      // Estimado (9-dic-2026): el precio de Claude Haiku 5.5 aún no está confirmado; ajustar cuando se vea la factura.
+      "claude-haiku-5-5": { entrada: 1, salida: 5 },
     } as Record<string, { entrada: number; salida: number }>,
     /** Tope de chats leidos por corrida (control de costo). */
     maxChats: 150,

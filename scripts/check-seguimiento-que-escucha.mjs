@@ -719,6 +719,7 @@ const libroFalso = {
 };
 
 const redactor = cargar("src/features/seguimientos/services/seguimiento-que-escucha.ts", {
+  "@/lib/ia-clave": { leerClaveClaudeDelNegocio: async () => null },
   "@/lib/prisma": { prisma: prismaFalso },
   "@/lib/transcripcion-de-audios": audiosFalsos,
   "@/features/agente-v3/servicios/almacen": libroFalso,
@@ -997,6 +998,7 @@ const reglaV3 = (id, minutos, texto) => ({
 });
 
 const relojV3 = cargar("src/features/agente-v3/servicios/seguimientos.ts", {
+  "@/lib/ia-clave": { leerClaveClaudeDelNegocio: async () => null },
   "@/lib/prisma": { prisma: prismaFalso },
   "@/features/embudo/servicios/eventos": { registrarSeguimientoEnviado: () => {} },
   "@/lib/chat-resuelto-sql": { WHERE_CHAT_ABIERTO: {} },
