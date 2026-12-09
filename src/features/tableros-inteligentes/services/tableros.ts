@@ -211,7 +211,7 @@ const NO_BORRADA = { borradoEn: null } as const;
 const VISIBLE = { borradoEn: null, archivadaEn: null } as const;
 
 /** Lo que se agrega al guardar un estado: si queda abierto (ni HECHO ni FALLIDO), la tarjeta se desarchiva sola. */
-export const alReabrir = (estado: string) => (estaTerminada(estado) ? {} : { archivadaEn: null, terminadaEn: null });
+const alReabrir = (estado: string) => (estaTerminada(estado) ? {} : { archivadaEn: null, terminadaEn: null });
 
 /** Lo que la pantalla necesita de cada tarjeta (también es lo que viaja en el refresco). */
 export type TarjetaVista = {
