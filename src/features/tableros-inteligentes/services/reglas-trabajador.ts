@@ -2766,6 +2766,8 @@ export type DudaQueSigue = {
   /* Duda en dos pasos (T-1200 ajuste): saludo, y solo si la persona contesta, la pregunta corta. Todo opcional: las dudas viejas (avisadaEn) no se tocan. */
   /** Usuario de la persona del Equipo a la que va la duda. */
   para?: string;
+  /** Agente que pregunta, en mayúsculas sin acentos (p. ej. «TECNICO»): sale en la firma. Sin él, COORDINADOR. */
+  de?: string;
   saludoEn?: string;
   insistidoEn?: string;
   contestoEn?: string;
@@ -2798,9 +2800,9 @@ export function tieneDudaQueSigue(resultado: unknown): boolean {
  * El resultado con una duda que sigue nueva: queda en `dudasQueSiguen[]` con respondida:false. NO toca `preguntaPrevia` ni
  * `preguntasPrevias` (por eso no cuenta para el tope de rondas ni deja la tarjeta «esperando respuesta») y no quita el error.
  */
-export function resultadoConDudaQueSigue(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon: string; para?: string }, ahora: Date) {
+export function resultadoConDudaQueSigue(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon: string; para?: string; de?: string }, ahora: Date) {
   const previo = objetoDe(resultado);
-  const nueva: DudaQueSigue = { pregunta: entrada.pregunta, categoria: entrada.categoria, sigueCon: entrada.sigueCon, cuando: ahora.toISOString(), respondida: false, ...(entrada.para ? { para: entrada.para } : {}) };
+  const nueva: DudaQueSigue = { pregunta: entrada.pregunta, categoria: entrada.categoria, sigueCon: entrada.sigueCon, cuando: ahora.toISOString(), respondida: false, ...(entrada.para ? { para: entrada.para } : {}), ...(entrada.de ? { de: entrada.de } : {}) };
   return { ...previo, dudasQueSiguen: [...dudasQueSiguen(resultado), nueva] };
 }
 

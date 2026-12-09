@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `firma_de_las_dudas`: todo WhatsApp de una duda por la línea Admin (saludo, insistencia, pregunta corta, explicaciones, confirmación, «no» y confirmación de la T-1200) empieza con la firma «👩‍💻 *COORDINADOR*» (o la del agente que pregunta, campo opcional `de` de la duda, p. ej. «TECNICO»). La firma la pone el código; la conversación guardada en la tarjeta va sin ella.

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
 import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
-import { textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
+import { conFirma, textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
 import { resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
 import {
   conMensajeDeConversacion,
@@ -240,23 +240,27 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
   const quien = hallada.esDueno
     ? { etiqueta: "Alexander (WhatsApp)", historial: "whatsapp-dueno", nota: "respuesta del dueño por WhatsApp" }
     : { etiqueta: `${hallada.nombre || "Equipo"} (WhatsApp)`, historial: "whatsapp-equipo", nota: `respuesta de ${hallada.nombre || "una persona del equipo"} por WhatsApp` };
+  // Todo mensaje lleva la firma de quien pregunta; la conversación guardada queda SIN firma (la IA no la repite ni la lee como dicha).
+  const de = hallada.duda.de;
   const enviarYAnotar = async (duda: DudaQueSigue, envio: string) => {
-    if (await enviarPorLaLinea(instancia, numero, envio)) await cambiarDuda(tarjeta.id, duda, (f) => ({ conversacion: conversacionCon(f, "agente", envio, new Date()) }));
+    if (await enviarPorLaLinea(instancia, numero, conFirma(envio, de))) await cambiarDuda(tarjeta.id, duda, (f) => ({ conversacion: conversacionCon(f, "agente", envio, new Date()) }));
   };
 
   // Paso 1: todavía no se le hizo la pregunta. Un «no» cierra; cualquier otra cosa abre la pregunta corta.
   if (!hallada.duda.preguntadaEn) {
     if (esUnNo(texto)) {
       const cerrada = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ cerradaEn: iso, conversacion: conversacionCon(f, "persona", texto, ahora) }));
-      if (cerrada) await enviarPorLaLinea(instancia, numero, TEXTO_DEL_NO);
+      if (cerrada) await enviarPorLaLinea(instancia, numero, conFirma(TEXTO_DEL_NO, de));
       return;
     }
     const corta = hallada.duda.preguntaCorta || (await resumirPregunta(hallada.duda.pregunta));
     const abierta = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ contestoEn: f.contestoEn ?? iso, preguntaCorta: corta, conversacion: conversacionCon(f, "persona", texto, ahora) }));
     if (!abierta) return;
-    const pregunta = textoDeLaPreguntaDeLaDuda(corta, abierta.sigueCon);
+    const pregunta = textoDeLaPreguntaDeLaDuda(corta, abierta.sigueCon, de);
     if (await enviarPorLaLinea(instancia, numero, pregunta)) {
-      await cambiarDuda(tarjeta.id, abierta, (f) => ({ preguntadaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", pregunta, new Date()) }));
+      // Se guarda sin la firma (primera línea).
+      const sinFirma = pregunta.split("\n").slice(1).join("\n");
+      await cambiarDuda(tarjeta.id, abierta, (f) => ({ preguntadaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", sinFirma, new Date()) }));
     }
     return;
   }
@@ -285,7 +289,7 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
   }
   if (!guardada) return;
   await cambiarDuda(tarjeta.id, conMensaje, (f) => ({ cerradaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", paso.texto, new Date()) }));
-  await enviarPorLaLinea(instancia, numero, paso.texto);
+  await enviarPorLaLinea(instancia, numero, conFirma(paso.texto, de));
 }
 
 export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): Promise<void> {
@@ -316,7 +320,7 @@ export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): P
       await sendEvolutionTextMessageWithReconnect({
         instanceName: mensaje.instancia,
         phoneNumber: guardado,
-        text: `Listo, lo anoté en la T-${tarjeta.numero} y ajusto lo que haga falta.`,
+        text: conFirma(`Listo, lo anoté en la T-${tarjeta.numero} y ajusto lo que haga falta.`),
       });
     } catch (error) {
       console.warn("[respuesta-por-whatsapp] la respuesta se guardó pero no salió la confirmación", {

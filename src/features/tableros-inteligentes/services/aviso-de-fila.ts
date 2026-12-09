@@ -200,16 +200,44 @@ export function nombreParaSaludarLaDuda(nombre: string | null | undefined): stri
   return clave === "alexander" ? "Alex" : primero;
 }
 
-/** Primer paso: el saludo, 2 líneas. Sin nombre (o solo el de la empresa) va «Hola, ¿me ayudas con una duda?». */
-export function textoDelSaludoDeLaDuda(nombre: string | null | undefined): string {
-  const primero = nombreParaSaludarLaDuda(nombre);
-  return ["👩‍💻 *COORDINADOR*", `Hola${primero ? ` ${primero}` : ""}, ¿me ayudas con una duda?`].join("\n");
+/** Quién firma una duda cuando no trae `de` (las dudas guardadas antes son todas del Coordinador). */
+export const AGENTE_POR_OMISION = "COORDINADOR";
+
+/** El nombre del agente para la firma: mayúsculas, sin acentos, solo letras, números y «_» (máximo 30). Vacío o raro → COORDINADOR. */
+export function nombreDeLaFirma(agente: string | null | undefined): string {
+  const limpio = String(agente ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 30);
+  return limpio || AGENTE_POR_OMISION;
 }
 
-/** Segundo paso (si la persona contesta): la pregunta corta y «Mientras tanto sigo con …». 2 líneas, sin encabezado, T-n, categoría ni link. */
-export function textoDeLaPreguntaDeLaDuda(preguntaCorta: string, sigueCon: string | null | undefined): string {
+/** La línea de la firma: «👩‍💻 *COORDINADOR*» (o la de otro agente). */
+export const firmaDe = (agente?: string | null) => `👩‍💻 *${nombreDeLaFirma(agente)}*`;
+
+/**
+ * Pone la firma de quien pregunta como primera línea del mensaje. La pone el código, no la IA. Si el texto ya empieza con una firma
+ * («👩‍💻 *…*») no se repite.
+ */
+export function conFirma(texto: string, agente?: string | null): string {
+  const limpio = texto.replace(/^\s+/, "");
+  if (/^👩‍💻 \*[^*\n]+\*(\n|$)/.test(limpio)) return limpio;
+  return `${firmaDe(agente)}\n${limpio}`;
+}
+
+/** Primer paso: la firma y el saludo, 2 líneas. Sin nombre (o solo el de la empresa) va «Hola, ¿me ayudas con una duda?». */
+export function textoDelSaludoDeLaDuda(nombre: string | null | undefined, agente?: string | null): string {
+  const primero = nombreParaSaludarLaDuda(nombre);
+  return conFirma(`Hola${primero ? ` ${primero}` : ""}, ¿me ayudas con una duda?`, agente);
+}
+
+/** Segundo paso (si la persona contesta): la firma, la pregunta corta y «Mientras tanto sigo con …». 3 líneas, sin T-n, categoría ni link. */
+export function textoDeLaPreguntaDeLaDuda(preguntaCorta: string, sigueCon: string | null | undefined, agente?: string | null): string {
   const sigue = unaLinea(sigueCon ?? "").replace(/[.\s]+$/, "");
-  return [cortarA15Palabras(preguntaCorta), sigue ? `Mientras tanto sigo con ${sigue}.` : LINEA_SIGUE_POR_OMISION].join("\n");
+  return conFirma([cortarA15Palabras(preguntaCorta), sigue ? `Mientras tanto sigo con ${sigue}.` : LINEA_SIGUE_POR_OMISION].join("\n"), agente);
 }
 
 /* ─────────────── VIGILANTE DE LA FILA (9-dic-2026, parte 3 de 4): que la fila nunca se quede parada en silencio ── */

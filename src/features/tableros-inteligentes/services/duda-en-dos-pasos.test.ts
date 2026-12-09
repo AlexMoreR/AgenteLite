@@ -26,16 +26,28 @@ test("saludo exacto para Alexander, Ingrid y sin nombre", () => {
   assert.equal(aviso.textoDelSaludoDeLaDuda("Ingrid").split("\n").length, 2);
 });
 
-test("la pregunta tiene 2 líneas y no trae link, T-n, categoría ni «dile a Claude»", () => {
+test("la pregunta tiene 3 líneas (firma, pregunta, «Mientras tanto») y no trae link, T-n, categoría ni «dile a Claude»", () => {
   const larga = "¿Uso la opción A que cambia la pantalla de las asesoras o la opción B que deja todo como está hoy en día?";
   const texto = aviso.textoDeLaPreguntaDeLaDuda(larga, "la opción B.");
   const lineas = texto.split("\n");
-  assert.equal(lineas.length, 2);
-  assert.ok(lineas[0].replace(/…$/, "").split(" ").length <= 15);
-  assert.ok(lineas[1].startsWith("Mientras tanto"));
-  assert.equal(lineas[1], "Mientras tanto sigo con la opción B.");
+  assert.equal(lineas.length, 3);
+  assert.equal(lineas[0], "👩‍💻 *COORDINADOR*");
+  assert.ok(lineas[1].replace(/…$/, "").split(" ").length <= 15);
+  assert.equal(lineas[2], "Mientras tanto sigo con la opción B.");
   for (const prohibido of ["http", "T-", "categoría", "dile a Claude"]) assert.ok(!texto.includes(prohibido), prohibido);
   assert.equal(aviso.cortarA15Palabras("uno dos tres").split(" ").length, 3);
+});
+
+test("conFirma: firma por omisión, la de otro agente, sin duplicar y sin acentos ni basura", () => {
+  assert.equal(aviso.conFirma("Hola"), "👩‍💻 *COORDINADOR*\nHola");
+  assert.ok(aviso.conFirma("Hola", "TECNICO").startsWith("👩‍💻 *TECNICO*\n"));
+  assert.equal(aviso.conFirma("Hola", "Técnico"), "👩‍💻 *TECNICO*\nHola");
+  assert.equal(aviso.conFirma("Hola", "*x*\nmal"), "👩‍💻 *X_MAL*\nHola");
+  const ya = "👩‍💻 *COORDINADOR*\nHola";
+  assert.equal(aviso.conFirma(ya), ya);
+  assert.equal(aviso.conFirma(ya, "TECNICO"), ya);
+  assert.equal(aviso.textoDelSaludoDeLaDuda("Ingrid", "TECNICO"), "👩‍💻 *TECNICO*\nHola Ingrid, ¿me ayudas con una duda?");
+  assert.ok(aviso.textoDeLaPreguntaDeLaDuda("¿A o B?", "A", "TECNICO").startsWith("👩‍💻 *TECNICO*\n"));
 });
 
 test("insistencia: 10:00 → 12:00, 20:00 → 7:00 siguiente, 23:00 → 7:00 siguiente (hora de Colombia)", () => {

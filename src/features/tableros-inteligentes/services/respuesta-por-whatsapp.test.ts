@@ -95,8 +95,19 @@ test("primer mensaje: pregunta corta por la línea Admin, contestoEn y preguntad
   assert.equal(d.preguntaCorta, "corta: ¿Usamos A o B?");
   assert.equal(mundo.enviados.length, 1);
   assert.equal(mundo.enviados[0].numero, ingrid);
-  assert.equal(mundo.enviados[0].texto, "corta: ¿Usamos A o B?\nMientras tanto sigo con A.");
+  assert.equal(mundo.enviados[0].texto, "👩‍💻 *COORDINADOR*\ncorta: ¿Usamos A o B?\nMientras tanto sigo con A.");
   assert.deepEqual(d.conversacion.map((m: any) => m.quien), ["persona", "agente"]);
+  // lo guardado va SIN la firma
+  assert.equal(d.conversacion[1].texto, "corta: ¿Usamos A o B?\nMientras tanto sigo con A.");
+});
+
+test("una duda con `de: TECNICO` firma como TECNICO; sin `de` firma como COORDINADOR", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [duda({ para: "ingrid", de: "TECNICO" })])]);
+  await escribir(ingrid, "dime");
+  assert.ok(mundo.enviados[0].texto.startsWith("👩‍💻 *TECNICO*\n"));
+  const otra = armar([tarjeta(1, [duda({ para: "ingrid" })])]);
+  await otra.escribir(ingrid, "dime");
+  assert.ok(otra.mundo.enviados[0].texto.startsWith("👩‍💻 *COORDINADOR*\n"));
 });
 
 test("sin `para` la duda es del dueño; la de Ingrid no la lee él", async () => {
@@ -110,7 +121,7 @@ test("sin `para` la duda es del dueño; la de Ingrid no la lee él", async () =>
 test("un «no» responde que sigue el plan y cierra", async () => {
   const { mundo, escribir } = armar([tarjeta(1, [duda({ para: "ingrid" })])]);
   await escribir(ingrid, "Ahora no");
-  assert.equal(mundo.enviados[0].texto, "Listo, sigo con lo que dice el plan.");
+  assert.equal(mundo.enviados[0].texto, "👩‍💻 *COORDINADOR*\nListo, sigo con lo que dice el plan.");
   assert.ok(dudaDe(mundo.tarjetas[0]).cerradaEn);
   assert.equal(mundo.guardadas.length, 0);
   await escribir(ingrid, "hola otra vez");
@@ -135,7 +146,8 @@ test("explicar y preguntar: manda el texto, lo agrega a la conversación y NO gu
   const { mundo, escribir } = armar([tarjeta(1, [yaPreguntada()])]);
   mundo.paso = { tipo: "explicar", texto: "Es como… por ejemplo…" };
   await escribir(ingrid, "¿qué es eso?");
-  assert.equal(mundo.enviados[0].texto, "Es como… por ejemplo…");
+  assert.equal(mundo.enviados[0].texto, "👩‍💻 *COORDINADOR*\nEs como… por ejemplo…");
+  assert.equal(dudaDe(mundo.tarjetas[0]).conversacion.at(-1).texto, "Es como… por ejemplo…");
   assert.equal(mundo.guardadas.length, 0);
   const d = dudaDe(mundo.tarjetas[0]);
   assert.equal(d.cerradaEn, undefined);
@@ -148,7 +160,8 @@ test("respuesta: se guarda por la ruta de la T-1200, se confirma y se cierra", a
   mundo.paso = { tipo: "respuesta", respuesta: "el B", texto: "Listo, queda el B." };
   await escribir(ingrid, "el B");
   assert.deepEqual(mundo.guardadas, [{ numero: 1, texto: "el B" }]);
-  assert.equal(mundo.enviados[0].texto, "Listo, queda el B.");
+  assert.equal(mundo.enviados[0].texto, "👩‍💻 *COORDINADOR*\nListo, queda el B.");
+  assert.equal(dudaDe(mundo.tarjetas[0]).conversacion.at(-1).texto, "Listo, queda el B.");
   assert.ok(dudaDe(mundo.tarjetas[0]).cerradaEn);
 });
 
@@ -174,7 +187,7 @@ test("dudas viejas (sin saludo) siguen con la lectura de la T-1200: este flujo n
   await escribir(dueno, "el B");
   assert.equal(mundo.ia.length, 0);
   assert.deepEqual(mundo.guardadas, [{ numero: 1, texto: "el B" }]);
-  assert.equal(mundo.enviados.at(-1)?.texto, "Listo, lo anoté en la T-1 y ajusto lo que haga falta.");
+  assert.equal(mundo.enviados.at(-1)?.texto, "👩‍💻 *COORDINADOR*\nListo, lo anoté en la T-1 y ajusto lo que haga falta.");
 });
 
 test("con «T-n» se usa esa tarjeta", async () => {

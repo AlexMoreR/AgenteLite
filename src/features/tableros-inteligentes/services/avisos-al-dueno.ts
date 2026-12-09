@@ -1299,7 +1299,7 @@ export async function avisarDudasQueSiguen(workspaceId: string, ahora: Date): Pr
   };
   const mandar = async (duda: DudaQueSigue): Promise<boolean> => {
     const { numero, nombre } = aQuien(duda);
-    const texto = textoDelSaludoDeLaDuda(nombre);
+    const texto = textoDelSaludoDeLaDuda(nombre, duda.de);
     const envio = numero ? await enviarDesdeAdmin(workspaceId, numero, texto, LINEAS_DE_LA_DUDA) : await enviarAlDueno(workspaceId, texto, LINEAS_DE_LA_DUDA);
     if (!envio.salio) console.warn("[avisos-al-dueno] no salió el saludo de la duda que sigue", envio.motivo);
     return envio.salio;

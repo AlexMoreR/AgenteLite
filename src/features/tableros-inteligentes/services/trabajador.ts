@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { archivarAlTerminar } from "./archivadas";
+import { nombreDeLaFirma } from "./aviso-de-fila";
 import { codigoDeTarjeta, esEstado, PEDIDA_POR_AGENTE, type EstadoTarjetaTablero } from "./reglas";
 import {
   AL_TOMAR,
@@ -2500,10 +2501,13 @@ async function preguntarAntesDePlanear(contexto: ContextoTrabajador, actual: Fil
   // `para`: el usuario de la persona del Equipo a la que va la duda (opcional); solo se usa con `sigueCon`. Un valor que no es texto da 400.
   if (cuerpo.para !== undefined && cuerpo.para !== null && typeof cuerpo.para !== "string") throw new ErrorDelTrabajador("para tiene que ser un texto: el usuario de una persona del Equipo.", 400);
   const para = typeof cuerpo.para === "string" ? cuerpo.para.trim().slice(0, 100) : "";
+  // `de`: el agente que pregunta (opcional, p. ej. «TECNICO»): firma los WhatsApp de la duda. Sin él, COORDINADOR.
+  if (cuerpo.de !== undefined && cuerpo.de !== null && typeof cuerpo.de !== "string") throw new ErrorDelTrabajador("de tiene que ser un texto: el agente que pregunta.", 400);
+  const de = typeof cuerpo.de === "string" && cuerpo.de.trim() ? nombreDeLaFirma(cuerpo.de) : "";
   const estadoAntes = actual.estado;
   // Con `sigueCon` la duda no frena la tarjeta: no cambia el estado ni `intentos`, no cuenta para el tope de rondas y se guarda aparte.
   if (entrada.sigueCon) {
-    const conDuda = resultadoConDudaQueSigue(actual.resultado, { ...entrada, sigueCon: entrada.sigueCon, ...(para ? { para } : {}) }, ahora);
+    const conDuda = resultadoConDudaQueSigue(actual.resultado, { ...entrada, sigueCon: entrada.sigueCon, ...(para ? { para } : {}), ...(de ? { de } : {}) }, ahora);
     return prisma.$transaction(async (tx) => {
       const hecho = await tx.tarjetaTablero.updateMany({
         where: { id: actual.id, estado: estadoAntes, borradoEn: null },

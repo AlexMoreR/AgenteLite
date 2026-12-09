@@ -627,6 +627,7 @@ await pruebaAsync("duda que sigue: no se repite en la siguiente vuelta; insiste 
   await vuelta(new Date(DIA.getTime() + 2 * HORA));
   assert.equal(estado.enviados.length, 2, "la insistencia");
   assert.equal(estado.enviados[1].text, estado.enviados[0].text, "el mismo saludo");
+  assert.ok(estado.enviados[1].text.startsWith("👩‍💻 *COORDINADOR*\n"), "la insistencia lleva la firma");
   assert.ok(estado.dudas[0].resultado.dudasQueSiguen[0].insistidoEn);
   await vuelta(new Date(DIA.getTime() + 4 * HORA));
   assert.equal(estado.enviados.length, 2, "una sola insistencia");
