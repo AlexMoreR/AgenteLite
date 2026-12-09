@@ -1,3 +1,4 @@
+import { textoDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import {
   CLAVE_DESCARTE_POR_LECTURA,
@@ -51,27 +52,20 @@ FRIO si pregunta el precio o pide fotos.
 NADA si solo saluda, pregunta información general o no se sabe.
 Nunca contestes otra cosa.`;
 
-async function preguntarALaIA(texto: string): Promise<IntencionDeLaIA | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0,
-      max_tokens: 3,
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: texto.slice(0, 600) },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_IA_MS),
+async function preguntarALaIA(texto: string, workspaceId: string): Promise<IntencionDeLaIA | null> {
+  // Claude Haiku si hay clave del negocio (o del servidor); si no, OpenAI como hasta hoy. Sin clave no pregunta.
+  const respuesta = await textoDeIA({
+    workspaceId,
+    sistema: SISTEMA,
+    usuario: texto.slice(0, 600),
+    temperatura: 0,
+    maxTokens: 8,
+    timeoutMs: ESPERA_IA_MS,
+    modeloOpenAI: MODELO,
+    origen: "etapa-por-lectura",
+    silencioso: true, // el que llama ya deja su línea con la causa
   });
-  if (!respuesta.ok) throw new Error(`OpenAI respondió ${respuesta.status}`);
-  const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return interpretarRespuestaDeLaIA(datos.choices?.[0]?.message?.content);
+  return interpretarRespuestaDeLaIA(respuesta);
 }
 
 /** La nota de cada respuesta de la IA. */
@@ -108,7 +102,7 @@ export async function etapaPorLectura(input: {
       const etapa = await etapaQueSePuedeLeer(input);
       if (etapa && !SIN_IA.includes(etapa)) {
         // Si la IA no contesta (sin conexión, demora), no se mueve nada: lo intenta el próximo mensaje.
-        const ia = await preguntarALaIA(texto).catch((falla) => {
+        const ia = await preguntarALaIA(texto, input.workspaceId).catch((falla) => {
           console.info(`[etapa-por-lectura] la IA no contestó conversationId=${input.conversationId} causa=${causaCorta(falla)}`);
           return null;
         });
@@ -165,6 +159,8 @@ export type CalientesDelDia = { fecha: string; calientes: number };
 export type EstadoDeEtapaPorLectura = {
   /** La línea de siempre: prendida o apagada y la medición de 7 días. */
   estado: string;
+  /** Qué IA lee los mensajes hoy ("IA: Claude Haiku", "IA: OpenAI" o falta la clave). Nunca la clave. Lo agrega el manual en vivo. */
+  ia?: string;
   /** Contactos que pasaron a Caliente hoy (hora de Colombia), según HistorialEtapa. */
   calientes_hoy: number | null;
   /** Los 7 últimos días (hoy al final), con los contactos que pasaron a Caliente cada día. */

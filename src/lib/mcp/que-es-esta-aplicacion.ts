@@ -7,6 +7,7 @@ import { estadoDelArchivado } from "@/features/tableros-inteligentes/services/ar
 import { agenteActivo } from "@/features/agentes-de-area/servicios/config";
 import { leerUltimosResumenes } from "@/features/agentes-de-area/servicios/resumenes";
 import { coachOpusActivo, diasSaltados } from "@/features/coach/revision-opus/servicio";
+import { proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import postgresDeProduccion from "@/lib/postgres-produccion.json";
 import {
@@ -522,6 +523,14 @@ async function estadoDelCoach(workspaceId: string) {
   return `${bandera?.value === "1" ? "activa: cada noche a las 11:30 p. m." : "apagada (solo con Generar ahora)"}${cuando}`;
 }
 
+/** Qué IA usan los procesos internos hoy (resúmenes, coach, informe, etapas). Nunca muestra la clave. */
+async function textoDeLaIA(workspaceId: string): Promise<string> {
+  const proveedor = await proveedorDeIA(workspaceId).catch(() => undefined);
+  if (proveedor === undefined) return "IA: no se pudo leer";
+  if (proveedor === "claude") return "IA: Claude Haiku";
+  return proveedor === "openai" ? "IA: OpenAI" : "IA: falta la clave de IA";
+}
+
 /** El Coach con Opus (aizen1): si el interruptor está prendido, la última revisión y el último día saltado. */
 async function estadoDelCoachOpus(workspaceId: string) {
   const [activo, ultima, saltados] = await Promise.all([
@@ -791,8 +800,8 @@ async function estadoDeConversionesMeta(workspaceId: string) {
 }
 
 /** El barrido de etapas (cada 10 minutos): prendido o no, el interruptor del Ganado y lo que hizo hoy. */
-function estadoDelBarrido(etapaAuto: string | null, lectura: EstadoDeEtapaPorLectura | null): string {
-  if (etapaAuto === "off") return "apagada (crm:etapa-automatica:<negocio> = off)";
+function estadoDelBarrido(etapaAuto: string | null, lectura: EstadoDeEtapaPorLectura | null, iaEnUso: string): string {
+  if (etapaAuto === "off") return `apagada (crm:etapa-automatica:<negocio> = off); ${iaEnUso}`;
   const barrido = lectura?.barrido;
   const ganado =
     barrido?.ganado_automatico_prendido === false
@@ -809,7 +818,7 @@ function estadoDelBarrido(etapaAuto: string | null, lectura: EstadoDeEtapaPorLec
   const numero = (n: number | null | undefined) => (n == null ? "?" : String(n));
   return (
     `activa: cada 30 minutos pone Ganado desde las ventas de Gestión${ganado} y la IA lee hasta 20 chats sin etapa por vuelta (300 al día)${ia}. ` +
-    `Hoy: ${numero(barrido?.chats_leidos_por_ia_hoy)} chats leídos por la IA y ${numero(barrido?.ganados_de_gestion_hoy)} Ganado de Gestión`
+    `Hoy: ${numero(barrido?.chats_leidos_por_ia_hoy)} chats leídos por la IA y ${numero(barrido?.ganados_de_gestion_hoy)} Ganado de Gestión; ${iaEnUso}`
   );
 }
 
@@ -933,6 +942,7 @@ async function automatizaciones(
   ]);
 
   const lectura = await estadoDeEtapaPorLectura(workspaceId).catch(() => null);
+  const iaEnUso = await textoDeLaIA(workspaceId);
   const sinInterruptor = "activa (no tiene interruptor: corre siempre)";
   const estados: Record<
     string,
@@ -983,8 +993,8 @@ async function automatizaciones(
         : "activa: pasa a Frio al asignar un chat en NUEVO y a Caliente al cotizar o enviar el total; nunca pone Ganado ni Perdido ni baja a un lead",
     // Trae la línea de estado y los números del dueño: calientes_hoy, calientes_por_dia y
     // porcentaje_sin_etapa_semana (meta: menos de 10 %), más el estado del barrido.
-    etapa_por_lectura: lectura ?? "no se pudo leer",
-    barrido_de_etapas: estadoDelBarrido(etapaAuto, lectura),
+    etapa_por_lectura: lectura ? { ...lectura, ia: iaEnUso } : `no se pudo leer (${iaEnUso})`,
+    barrido_de_etapas: estadoDelBarrido(etapaAuto, lectura, iaEnUso),
     campanas: campanasEnCurso > 0 ? `activa: ${campanasEnCurso} en curso` : "sin campañas en curso",
     transcripcion_de_audios: !process.env.OPENAI_API_KEY?.trim()
       ? "apagada: falta la clave de OpenAI"
@@ -998,9 +1008,9 @@ async function automatizaciones(
         : "activa: la IA escribe el texto de los seguimientos automáticos leyendo el chat y los audios",
     purga_de_webhooks: sinInterruptor,
     informe_diario: ultimoInforme
-      ? `activa: ultimo informe del ${ultimoInforme.reportDate.toISOString().slice(0, 10)}`
-      : "sin informes generados",
-    coach_de_ventas: await estadoDelCoach(workspaceId).catch(() => "no se pudo leer"),
+      ? `activa: ultimo informe del ${ultimoInforme.reportDate.toISOString().slice(0, 10)}; ${iaEnUso}`
+      : `sin informes generados; ${iaEnUso}`,
+    coach_de_ventas: `${await estadoDelCoach(workspaceId).catch(() => "no se pudo leer")}; ${iaEnUso}`,
     coach_opus: await estadoDelCoachOpus(workspaceId).catch(() => "no se pudo leer"),
     reuniones_transcripcion: await estadoDeLasReuniones(workspaceId).catch(() => "no se pudo leer"),
     aprobacion_automatica_tablero: await estadoDeLaAprobacionAutomatica(workspaceId).catch(() => "no se pudo leer"),

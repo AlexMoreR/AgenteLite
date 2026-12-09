@@ -121,7 +121,7 @@ export async function POST(request: Request) {
         ultimoHabloElCliente ? "EL CLIENTE" : "NOSOTROS"
       }.]`;
 
-      const resultado = await analyzeConversation({ transcript, model: MODELO });
+      const resultado = await analyzeConversation({ transcript, model: MODELO, workspaceId: access.workspaceId });
       if (!resultado) {
         fallidas += 1;
         continue;

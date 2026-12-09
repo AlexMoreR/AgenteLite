@@ -1,3 +1,4 @@
+import { conNegocioDeIA, textoDeIA } from "@/lib/ia-claude";
 import { prisma as prismaReal } from "@/lib/prisma";
 import {
   causaCorta,
@@ -85,26 +86,16 @@ Nunca contestes otra cosa.`;
 
 /** La IA de verdad (la misma barata de etapa-por-lectura). Sin clave, no pregunta. */
 const iaReal: PreguntaALaIA = async (chat) => {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0,
-      max_tokens: 3,
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: chat.slice(0, 4_000) },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_IA_MS),
+  // Claude Haiku si hay clave (la del negocio la pone conNegocioDeIA); si no, OpenAI como hasta hoy. Sin clave, no pregunta.
+  return textoDeIA({
+    sistema: SISTEMA,
+    usuario: chat.slice(0, 4_000),
+    temperatura: 0,
+    maxTokens: 8,
+    timeoutMs: ESPERA_IA_MS,
+    modeloOpenAI: MODELO,
+    origen: "barrido-de-etapas",
   });
-  if (!respuesta.ok) throw new Error(`OpenAI respondió ${respuesta.status}`);
-  const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return datos.choices?.[0]?.message?.content ?? null;
 };
 
 function leerMetadata(valor: unknown): Record<string, unknown> {
@@ -366,7 +357,7 @@ export async function barrerEtapas(workspaceId: string, deps: Dependencias = {})
   }
   try {
     if (await iaDelBarridoPrendida(workspaceId)) {
-      const ia = await barrerConIA(db, workspaceId, ahora, deps.ia ?? iaReal);
+      const ia = await conNegocioDeIA(workspaceId, () => barrerConIA(db, workspaceId, ahora, deps.ia ?? iaReal));
       resultado.leidosPorIA = ia.leidos;
       resultado.movidosPorIA = ia.movidos;
     }

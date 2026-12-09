@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { conNegocioDeIA, llamarIA as llamarIADelCrm, MODELO_CLAUDE, proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -136,7 +137,7 @@ type ErrorDuroConChat = ChatMedido["erroresDuros"][number] & { chat: ChatMedido 
 
 type ResultadoIA = { contenido: string | null; entrada: number; salida: number };
 
-type Contadores = { llamadas: number; entrada: number; salida: number };
+type Contadores = { llamadas: number; entrada: number; salida: number; claude?: boolean };
 
 export type ResultadoDelCoach = {
   decision: DecisionDeCorrida | "error";
@@ -153,37 +154,23 @@ export function modeloDelCoach() {
 }
 
 async function llamarIA(sistema: string, usuario: string, maxTokens: number, contadores: Contadores): Promise<ResultadoIA> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return { contenido: null, entrada: 0, salida: 0 };
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: modeloDelCoach(),
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: usuario },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(120_000),
-  });
+  // Claude Haiku si hay clave del negocio (o del servidor); si no, OpenAI con el modelo del coach. Sin ninguna clave: sin contenido.
+  // El negocio lo pone conNegocioDeIA en la corrida. Si Claude falla, la puerta ya cae a OpenAI sola y deja el error en el registro.
   contadores.llamadas += 1;
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
-  }
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  const entrada = data.usage?.prompt_tokens ?? 0;
-  const salida = data.usage?.completion_tokens ?? 0;
-  contadores.entrada += entrada;
-  contadores.salida += salida;
-  return { contenido: data.choices?.[0]?.message?.content ?? null, entrada, salida };
+  const respuesta = await llamarIADelCrm({
+    sistema,
+    usuario,
+    maxTokens,
+    temperatura: 0.2,
+    json: true,
+    timeoutMs: 120_000,
+    modeloOpenAI: modeloDelCoach(),
+    origen: "coach",
+  });
+  if (!respuesta) return { contenido: null, entrada: 0, salida: 0 };
+  // La puerta devuelve solo el texto, sin los tokens: con Claude el costo queda en 0 USD.
+  if (respuesta.proveedor === "claude") contadores.claude = true;
+  return { contenido: respuesta.texto, entrada: 0, salida: 0 };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -537,7 +524,7 @@ async function analizarAsesora(input: {
 }> {
   const analisis = new Map<string, AnalisisDeChat>();
   const transcripciones = new Map<string, string>();
-  if (!process.env.OPENAI_API_KEY?.trim() || !input.chats.length) {
+  if (!input.chats.length || (await proveedorDeIA()) === null) {
     return { analisis, resumen: null, iaUsada: false, transcripciones };
   }
   const fichas: FichaParaIA[] = input.chats.map((chat) => ({
@@ -608,7 +595,7 @@ async function redactarHabilidad(input: {
   transcripciones: Map<string, string>;
   contadores: Contadores;
 }): Promise<HabilidadDelDia> {
-  if (!process.env.OPENAI_API_KEY?.trim()) return input.habilidad;
+  if ((await proveedorDeIA()) === null) return input.habilidad;
   const chats = input.habilidad.evidencia
     .map((e) => ({ ref: e.ref, transcripcion: (input.transcripciones.get(e.ref) ?? "").slice(-3000) }))
     .filter((c) => c.transcripcion);
@@ -746,7 +733,7 @@ async function resumirEquipo(input: {
 }): Promise<ResumenDelEquipo> {
   let resumen = "";
   let fallas = input.fallas;
-  if (process.env.OPENAI_API_KEY?.trim()) {
+  if ((await proveedorDeIA()) !== null) {
     try {
       const respuesta = await llamarIA(
         [
@@ -866,7 +853,16 @@ async function tomarTurno(
   }
 }
 
+/** Toda la corrida usa la clave de IA de este negocio (Claude si la pegó en Mi empresa → Negocio → Claude). */
 export async function generarCoachDelDia(
+  workspaceId: string,
+  dia: string,
+  opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
+): Promise<ResultadoDelCoach> {
+  return conNegocioDeIA(workspaceId, () => corridaDelCoach(workspaceId, dia, opciones));
+}
+
+async function corridaDelCoach(
   workspaceId: string,
   dia: string,
   opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
@@ -1046,7 +1042,7 @@ export async function generarCoachDelDia(
       where: { id: informeId },
       data: {
         estado: "LISTO",
-        modelo: contadores.llamadas ? modelo : null,
+        modelo: contadores.llamadas ? (contadores.claude ? MODELO_CLAUDE : modelo) : null,
         versionPolitica: POLITICA_COACH.version,
         resumenEquipo: resumenEquipo as unknown as Prisma.InputJsonValue,
         chatsLeidos: chats.length,
