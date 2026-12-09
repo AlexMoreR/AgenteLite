@@ -2695,9 +2695,26 @@ export function esperaPreguntaPrevia({ estado, resultado }: { estado: string; re
   return previa !== null && !previa.respondidaEn;
 }
 
-/** La pregunta previa que la tarjeta espera que el dueño conteste (esperaPreguntaPrevia); null si no espera ninguna. */
-export function preguntaPreviaQueEspera({ estado, resultado }: { estado: string; resultado?: unknown }): PreguntaPrevia | null {
-  return esperaPreguntaPrevia({ estado, resultado }) ? preguntaPreviaDe(resultado) : null;
+/** Horas sin respuesta a partir de las cuales una pregunta de caso raro o de la clienta deja de frenar la tarjeta (9-dic-2026). */
+export const HORAS_PARA_SOLTAR_PREGUNTA_PREVIA = 12;
+/** Las categorías que se sueltan a las 12 h (SEO se trata como caso raro). Plata y política esperan sin límite. */
+export const CATEGORIAS_QUE_SE_SUELTAN = ["caso_raro", "clienta"] as const;
+
+/**
+ * ¿La pregunta previa ya no frena la tarjeta? Sí si es de caso raro o de la clienta y lleva más de 12 h sin respuesta (cuenta desde
+ * `cuando`; sin fecha válida sigue esperando). Las de plata y política nunca se sueltan. La MISMA regla está en sql-trabajador.ts.
+ */
+export function preguntaPreviaVencida(previa: Pick<PreguntaPrevia, "categoria" | "cuando"> | null, ahora: Date = new Date()): boolean {
+  if (!previa || !(CATEGORIAS_QUE_SE_SUELTAN as readonly string[]).includes(previa.categoria)) return false;
+  const desde = typeof previa.cuando === "string" ? Date.parse(previa.cuando) : Number.NaN;
+  return Number.isFinite(desde) && ahora.getTime() - desde > HORAS_PARA_SOLTAR_PREGUNTA_PREVIA * 3_600_000;
+}
+
+/** La pregunta previa que FRENA la tarjeta (esperaPreguntaPrevia y todavía no vencida a las 12 h); null si no frena ninguna. */
+export function preguntaPreviaQueEspera({ estado, resultado }: { estado: string; resultado?: unknown }, ahora: Date = new Date()): PreguntaPrevia | null {
+  if (!esperaPreguntaPrevia({ estado, resultado })) return null;
+  const previa = preguntaPreviaDe(resultado);
+  return preguntaPreviaVencida(previa, ahora) ? null : previa;
 }
 
 /** Un texto (para el 409) si la tarjeta ya hizo TOPE_DE_RONDAS_PREVIAS rondas; null si todavía puede preguntar. */

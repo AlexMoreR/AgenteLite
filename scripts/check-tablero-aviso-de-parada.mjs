@@ -2,6 +2,7 @@
 // y un WhatsApp FALSOS (cuándo sale, una vez por parada, de noche, sin tope, siempre al dueño). No necesita base ni red.
 // Correr: npm run test:tablero-aviso-de-parada
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { cargar } from "./supervisor-cargar.mjs";
 
 // El prisma se comparte entre las dos partes (el cargador guarda los módulos ya cargados): la parte 2 lo llena con el falso.
@@ -97,6 +98,7 @@ const reiniciar = () => {
     alertas: [],
     enviados: [],
     fallaElEnvio: false,
+    liberaciones: 0,
   });
 };
 reiniciar();
@@ -385,67 +387,203 @@ await pruebaAsync("pregunta previa: si el WhatsApp no sale no se anota y se rein
   assert.equal(estado.enviados.length, 1);
 });
 
-const itemDeFila = (id, titulo, estadoDeLaTarjeta, horas, motivo = null, extra = {}) => ({
-  tarjetaId: id, titulo, numero: 500 + horas, estado: estadoDeLaTarjeta, motivo, link: `https://app.aizenbot.com/cliente/tablero-ia?tarjeta=${id}`,
-  enFilaDesde: new Date(DIA.getTime() - horas * HORA).toISOString(), ...extra,
+/* ------------------------------------------------------------------ vigilante de la fila (9-dic-2026, parte 3 de 4) */
+
+const vigilanteMocks = {
+  "@/lib/prisma": { prisma: prismaFalso },
+  "./avisos-al-dueno": avisos,
+  "./coordinador-en-vivo": {
+    vistaDelCoordinador: async () => estado.vista,
+    dejarSenalRecuperate: async (workspaceId, ahora) => {
+      const key = `tablero:vigilante-recuperate:${workspaceId}`;
+      if (!estado.ajustes.has(key)) estado.ajustes.set(key, JSON.stringify({ cuando: ahora.toISOString() }));
+    },
+  },
+  "./trabajador": {
+    liberarCandadosSinLatido: async () => {
+      estado.liberaciones = (estado.liberaciones ?? 0) + 1;
+      return { liberadas: ["tarjeta-vieja"] };
+    },
+  },
+  "./tableros": mocks["./tableros"],
+};
+const vigilante = cargar("src/features/tableros-inteligentes/services/vigilante-de-la-fila.ts", vigilanteMocks);
+const filaReglas = cargar("src/features/tableros-inteligentes/services/aviso-de-fila.ts", { "./tableros": mocks["./tableros"] });
+
+const itemDeFila = (id, titulo, motivo = "Lista, se toma en la próxima vuelta") => ({
+  tarjetaId: id, titulo, numero: 500, estado: "APROBADO", motivo, link: `https://app.aizenbot.com/cliente/tablero-ia?tarjeta=${id}`, enFilaDesde: DIA.toISOString(),
 });
-const vistaCon = ({ siguientes = [], bloqueadas = [], esperando = [], ...extra }) => ({
-  trabajando: 2, meta: 10, motivoBajoMeta: null, enLinea: true, tareas: [], trabaMas: null,
+const vistaCon = ({ siguientes = [], tareas = [], ...extra }) => ({
+  trabajando: 2, meta: 10, motivoBajoMeta: null, enLinea: true, tareas, trabaMas: null,
   sesionClaude: { vencida: false, desde: null, texto: null }, uso: { limiteAlcanzado: false, reiniciaEn: null, motor: null, texto: "sin límite" },
-  fila: { siguientes, bloqueadas }, esperandoAOtra: { cantidad: esperando.length, esperanTuSiFinal: 0, tarjetas: esperando }, ...extra,
+  fila: { siguientes, bloqueadas: [] }, ...extra,
+});
+const senal = () => estado.ajustes.get("tablero:vigilante-recuperate:ws1");
+const vigilar = (cuando) => vigilante.vigilarLaFila("ws1", cuando);
+const delVigilante = () => estado.enviados.filter((m) => m.text.includes("nada arranca"));
+
+await pruebaAsync("vigilante: con una tomable y puesto libre, a los 15 min deja la señal y suelta candados; a los 30 sale el WhatsApp con el motivo; a los 31 y 90 no; a las 2 h sí", async () => {
+  guardarNumero();
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una tarea")] });
+  await vigilar(DIA);
+  await vigilar(new Date(DIA.getTime() + 14 * MIN));
+  assert.equal(senal(), undefined, "a los 14 min todavía no");
+  assert.equal(estado.liberaciones ?? 0, 0);
+  await vigilar(new Date(DIA.getTime() + 15 * MIN));
+  assert.equal(JSON.parse(senal()).cuando, new Date(DIA.getTime() + 15 * MIN).toISOString(), "la señal lleva su hora");
+  assert.equal(estado.liberaciones, 1, "soltó los candados sin latido");
+  assert.equal(guardado().historial[0].tipo, "vigilante_recuperate", "anotado en el historial");
+  assert.equal(delVigilante().length, 0, "a los 15 min no hay WhatsApp");
+  await vigilar(new Date(DIA.getTime() + 20 * MIN));
+  assert.equal(estado.liberaciones, 1, "la señal sale una sola vez por episodio");
+  await vigilar(new Date(DIA.getTime() + 29 * MIN));
+  assert.equal(delVigilante().length, 0);
+  await vigilar(new Date(DIA.getTime() + 30 * MIN));
+  assert.equal(delVigilante().length, 1);
+  const { text, phoneNumber, instanceName } = delVigilante()[0];
+  assert.equal(phoneNumber, NUMERO_DUENO);
+  assert.equal(instanceName, "admin-inst");
+  assert.ok(text.startsWith("👩‍💻 *COORDINADOR*"));
+  assert.ok(text.includes("Lista, se toma en la próxima vuelta"), "el motivo exacto de la fila");
+  assert.ok(text.includes("1 tarea lista para tomar") && text.includes("30 min"));
+  assert.equal(text.split("\n").length, 3);
+  await vigilar(new Date(DIA.getTime() + 31 * MIN));
+  await vigilar(new Date(DIA.getTime() + 90 * MIN));
+  assert.equal(delVigilante().length, 1, "a los 31 y a los 90 min no sale otro");
+  await vigilar(new Date(DIA.getTime() + 149 * MIN));
+  assert.equal(delVigilante().length, 1);
+  await vigilar(new Date(DIA.getTime() + 150 * MIN)); // 2 h después del primero
+  assert.equal(delVigilante().length, 2, "a las 2 h del primero sí");
+  assert.ok(guardado().historial.some((h) => h.tipo === "vigilante_fila" && h.salio));
 });
 
-await pruebaAsync("fila quieta: APROBADO o PLAN_APROBADO con más de 1 hora avisa con el motivo exacto, juntas en un mensaje y máximo 1 cada 2 h", async () => {
+await pruebaAsync("vigilante: sin puesto libre, con el límite de uso, sin tomables o con algo que arranca, no hace nada", async () => {
   guardarNumero();
-  estado.vista = vistaCon({
-    siguientes: [itemDeFila("libre", "Libre hace 3 h", "APROBADO", 3), itemDeFila("nueva", "Recién aprobada", "APROBADO", 0.5), itemDeFila("sube", "Subiendo", "SUBIENDO", 5)],
-    bloqueadas: [
-      itemDeFila("dep", "Depende", "PLAN_APROBADO", 2, "Espera a la tarjeta «La base»"),
-      itemDeFila("choca", "Choca", "APROBADO", 2, "toca la misma zona que otra tarea"),
-      { tarjetaId: "dueno", titulo: "Plan listo", motivo: "Espera tu aprobación del plan", link: "x" },
-    ],
-    esperando: [itemDeFila("dep", "Depende", "PLAN_APROBADO", 2, "Esperando a «La base», que está en error")],
-    motivoBajoMeta: "pausado por el uso de Claude (96 % de 95 %) — 2 de 10 trabajando",
-  });
-  await vuelta(DIA);
-  assert.equal(estado.enviados.length, 1);
-  const { text } = estado.enviados[0];
-  assert.match(text, /⏳ \*T-503 «Libre hace 3 h»\* lleva 3 h en la fila sin que se tome: pausado por el uso de Claude \(96 % de 95 %\)\n/);
-  assert.match(text, /«Depende»\* lleva 2 h en la fila sin que se tome: Esperando a «La base», que está en error/);
-  assert.match(text, /«Choca»\* lleva 2 h en la fila sin que se tome: toca la misma zona que otra tarea/);
-  for (const fuera of ["Recién aprobada", "Subiendo", "Plan listo"]) assert.ok(!text.includes(fuera), fuera);
-  await vuelta(new Date(DIA.getTime() + HORA));
-  assert.equal(estado.enviados.length, 2, "la de 0,5 h cumple su hora y avisa sola");
-  assert.ok(estado.enviados[1].text.includes("Recién aprobada"));
-  assert.ok(!estado.enviados[1].text.includes("Libre hace 3 h"), "las ya avisadas no repiten antes de 2 h");
-  await vuelta(new Date(DIA.getTime() + 2 * HORA));
-  assert.equal(estado.enviados.length, 3, "a las 2 h vuelven las primeras");
-  assert.ok(estado.enviados[2].text.includes("Libre hace 3 h"));
-  assert.ok(!estado.enviados[2].text.includes("Recién aprobada"));
-  // Se tomó: se olvida.
-  estado.vista = vistaCon({});
-  await vuelta(new Date(DIA.getTime() + 2 * HORA + MIN));
-  assert.deepEqual(deLaFila().tarjetas, {});
-});
-
-await pruebaAsync("fila quieta: el motivo de la libre (apagado, sesión vencida, límite, sin puesto) y una que espera respuesta no sale dos veces", async () => {
-  const libre = (extra) => avisos.motivoDeLaFilaLibre({ enLinea: true, sesionClaude: { texto: null }, uso: { limiteAlcanzado: false, texto: "" }, motivoBajoMeta: null, ...extra });
-  assert.equal(libre({ enLinea: false }), "el Coordinador está apagado o sin conexión");
-  assert.equal(libre({ sesionClaude: { texto: "En pausa: sesión de Claude vencida" } }), "En pausa: sesión de Claude vencida");
-  assert.match(libre({ uso: { limiteAlcanzado: true, texto: "vuelve a las 3 p. m." } }), /límite de uso \(vuelve a las 3 p\. m\.\)/);
-  assert.match(libre({}), /sin puesto libre/);
-  guardarNumero();
-  estado.previas = [previa(1, "¿Cuánto?")];
-  estado.vista = vistaCon({ siguientes: [itemDeFila("pre1", "Abonos", "APROBADO", 5)] });
-  await vuelta(DIA);
-  assert.equal(estado.enviados.length, 1);
-  assert.equal(estado.enviados[0].text.match(/Abonos/g).length, 1, "va como pregunta, no también como quieta");
-  // De noche las quietas esperan.
+  const sigue = async (vista) => {
+    estado.vista = vista;
+    for (const minutos of [0, 15, 30, 45]) await vigilar(new Date(DIA.getTime() + minutos * MIN));
+  };
+  await sigue(vistaCon({ siguientes: [itemDeFila("t1", "Una")], trabajando: 10, meta: 10 }));
+  await sigue(vistaCon({ siguientes: [itemDeFila("t1", "Una")], uso: { limiteAlcanzado: true, reiniciaEn: null, motor: null, texto: "vuelve a las 3 p. m." } }));
+  await sigue(vistaCon({ siguientes: [] }));
+  assert.equal(senal(), undefined, "ni señal");
+  assert.equal(estado.enviados.length, 0, "ni WhatsApp");
+  assert.equal(estado.liberaciones ?? 0, 0);
+  // Algo arranca a los 14 min: la cuenta empieza de nuevo.
   reiniciar();
   guardarNumero();
-  estado.vista = vistaCon({ siguientes: [itemDeFila("libre", "Libre", "APROBADO", 3)] });
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")] });
+  await vigilar(DIA);
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")], tareas: [{ tarjetaId: "nueva" }] });
+  await vigilar(new Date(DIA.getTime() + 14 * MIN));
+  await vigilar(new Date(DIA.getTime() + 15 * MIN));
+  assert.equal(senal(), undefined, "arrancó una: se reinicia la cuenta");
+  await vigilar(new Date(DIA.getTime() + 29 * MIN));
+  assert.equal(senal() !== undefined, true, "15 min después de la que arrancó");
+});
+
+await pruebaAsync("vigilante: de noche no avisa (sale a las 7 a. m. si sigue) pero la señal sí queda; con avisos apagados no hay WhatsApp", async () => {
+  guardarNumero();
+  const ocho45 = new Date("2026-11-28T01:45:00Z"); // 8:45 p. m. de Bogotá
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")] });
+  await vigilar(ocho45);
+  await vigilar(new Date(ocho45.getTime() + 15 * MIN)); // 9:00 p. m.
+  assert.ok(senal(), "la señal no espera a la mañana");
+  await vigilar(new Date(ocho45.getTime() + 40 * MIN)); // 9:25 p. m.
+  await vigilar(new Date("2026-11-28T11:59:00Z")); // 6:59 a. m.
+  assert.equal(delVigilante().length, 0, "en el silencio no sale");
+  await vigilar(new Date("2026-11-28T12:00:00Z")); // 7:00 a. m.
+  assert.equal(delVigilante().length, 1, "a las 7 a. m. sale");
+  reiniciar();
+  guardarNumero();
+  estado.ajustes.set("tablero:avisos-dueno:activo:ws1", "false");
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")] });
+  await vigilar(DIA);
+  await vigilar(new Date(DIA.getTime() + 40 * MIN));
+  assert.equal(estado.enviados.length, 0);
+  assert.ok(senal(), "la recuperación no es un aviso: igual queda");
+});
+
+await pruebaAsync("vigilante: el motivo sale de la primera tomable; sin motivo, el de la fila libre; el estado vacío y dañado no rompen", async () => {
+  assert.equal(vigilante.motivoDelVigilante(vistaCon({ siguientes: [itemDeFila("a", "A", null), itemDeFila("b", "B", "Sesión sin señal hace 5 min (se libera a los 10)")] })), "Sesión sin señal hace 5 min (se libera a los 10)");
+  assert.match(vigilante.motivoDelVigilante(vistaCon({ siguientes: [itemDeFila("a", "A", null)], enLinea: false })), /apagado/);
+  estado.ajustes.set("tablero:vigilante-fila:ws1", "no es json");
+  assert.deepEqual(await vigilante.leerEstadoDelVigilante("ws1"), { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null });
+  assert.deepEqual(filaReglas.decidirVigilante({ estado: filaReglas.ESTADO_DEL_VIGILANTE_VACIO, tomables: 0, puestoLibre: true, limiteDeUso: false, enCurso: [], ahora: DIA, enSilencio: false }).avisar, false);
+});
+
+await pruebaAsync("vigilarLaFilaDeTodos: recorre los negocios y un fallo en uno no frena al resto", async () => {
+  guardarNumero();
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")] });
+  await vigilante.vigilarLaFilaDeTodos(DIA);
+  const resultado = await vigilante.vigilarLaFilaDeTodos(new Date(DIA.getTime() + 15 * MIN));
+  assert.equal(resultado.recuperaciones, 1);
+  estado.vista = null; // la vista rompe: no lanza
+  assert.deepEqual(await vigilante.vigilarLaFilaDeTodos(new Date(DIA.getTime() + 16 * MIN)), { recuperaciones: 0, avisos: 0 });
+});
+
+await pruebaAsync("ya no hay aviso de «1 hora en la fila»: una tomable vieja en la fila no manda nada por ese camino", async () => {
+  guardarNumero();
+  estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Vieja")] });
+  await vuelta(DIA);
+  assert.equal(estado.enviados.filter((m) => m.text.includes("en la fila sin que se tome")).length, 0);
+});
+
+/* ------------------------------------------------------------------ regla de las 12 horas (9-dic-2026) */
+
+prueba("regla de las 12 h: caso raro y clienta se sueltan con más de 12 h; plata y política nunca; sin fecha, sigue esperando", () => {
+  const { preguntaPreviaVencida, preguntaPreviaQueEspera } = reglas;
+  const hace = (h) => new Date(DIA.getTime() - h * HORA).toISOString();
+  assert.equal(preguntaPreviaVencida({ categoria: "caso_raro", cuando: hace(13) }, DIA), true);
+  assert.equal(preguntaPreviaVencida({ categoria: "clienta", cuando: hace(12.5) }, DIA), true);
+  assert.equal(preguntaPreviaVencida({ categoria: "caso_raro", cuando: hace(11) }, DIA), false);
+  assert.equal(preguntaPreviaVencida({ categoria: "plata", cuando: hace(300) }, DIA), false);
+  assert.equal(preguntaPreviaVencida({ categoria: "politica", cuando: hace(300) }, DIA), false);
+  assert.equal(preguntaPreviaVencida({ categoria: "caso_raro", cuando: "no es fecha" }, DIA), false);
+  const tarjeta = (categoria, h) => ({ estado: "APROBADO", resultado: { preguntaPrevia: { pregunta: "¿x?", categoria, ronda: 1, cuando: hace(h) } } });
+  assert.equal(preguntaPreviaQueEspera(tarjeta("caso_raro", 13), DIA), null, "vuelve a la fila tomable");
+  assert.ok(preguntaPreviaQueEspera(tarjeta("caso_raro", 2), DIA));
+  assert.ok(preguntaPreviaQueEspera(tarjeta("plata", 40), DIA), "plata sigue esperando");
+});
+
+prueba("regla de las 12 h en /candidatas y /tomar: el SQL suelta caso_raro y clienta, no plata ni política", () => {
+  const fuente = fs.readFileSync("src/features/tableros-inteligentes/services/sql-trabajador.ts", "utf8");
+  const bloque = fuente.slice(fuente.indexOf("const ESPERA_PREGUNTA_PREVIA"), fuente.indexOf("const whereSinLaVia"));
+  assert.ok(bloque.includes("IN ('caso_raro', 'clienta')"));
+  assert.ok(bloque.includes("interval '12 hours'"));
+  assert.ok(!bloque.includes("'plata'") && !bloque.includes("'politica'"));
+});
+
+const previaDe = (categoria, horas, extra = {}) => ({
+  id: "pre1", numero: 77, titulo: "Abonos", detalle: "", estado: "APROBADO", plan: null, zonaProtegida: [],
+  resultado: { preguntaPrevia: { pregunta: "¿Cuánto?", categoria, ronda: 1, cuando: new Date(DIA.getTime() - horas * HORA).toISOString(), ...extra } },
+});
+
+await pruebaAsync("regla de las 12 h en los avisos: una de caso raro con más de 12 h deja de avisar y de recordarse; una de plata sigue con su recordatorio cada 2 h", async () => {
+  guardarNumero();
+  estado.previas = [previaDe("caso_raro", 11)];
+  await vuelta(DIA);
+  assert.equal(estado.enviados.length, 1, "con 11 h todavía espera y avisa");
+  await vuelta(new Date(DIA.getTime() + 2 * HORA)); // ya lleva 13 h
+  assert.equal(estado.enviados.length, 1, "pasó las 12 h: no hay recordatorio");
+  assert.equal(deLaFila().tarjetas.pre1, undefined, "se olvida: ya no espera");
+  reiniciar();
+  guardarNumero();
+  estado.previas = [previaDe("plata", 40)];
+  await vuelta(DIA);
+  await vuelta(new Date(DIA.getTime() + 2 * HORA));
+  await vuelta(new Date(DIA.getTime() + 4 * HORA));
+  assert.equal(estado.enviados.length, 3, "plata: sale y se recuerda cada 2 h sin límite");
+  assert.match(estado.enviados[2].text, /recordatorio/);
+});
+
+await pruebaAsync("una pregunta previa nueva genera su WhatsApp con el motivo a cualquier hora (también de noche)", async () => {
+  guardarNumero();
+  estado.previas = [previa(1, "¿Se paga a Laura la comisión CMB008?")];
   await vuelta(NOCHE);
-  assert.equal(estado.enviados.filter((m) => m.text.includes("⏳")).length, 0);
+  assert.equal(estado.enviados.length, 1);
+  assert.ok(estado.enviados[0].text.includes("¿Se paga a Laura la comisión CMB008?"));
+  assert.ok(estado.enviados[0].text.includes("(plata)"));
 });
 
 /* ------------------------------------------------------------------ dudas que siguen (9-dic-2026, parte 2 de 4) */

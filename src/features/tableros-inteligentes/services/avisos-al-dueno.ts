@@ -46,7 +46,6 @@ import {
   textoDelAvisoDeLaFila,
   type EstadoDeRecordatorios,
   type PreguntaEsperando,
-  type TarjetaEnFila,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
 import { REPOS_DEL_TRABAJADOR, MUERTES_PARA_AVISAR, TOPE_DE_REPARACIONES, debeAvisarSesionesMuertas, sesionesMuertasSeguidas, textoDelAvisoDeSesionMuerta, dudaQueSigueSinAvisar, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaAvisada, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
@@ -140,6 +139,10 @@ import { linkDeHoy, linkDeLaTarjeta, linkDelCoordinador, pendientesDelDueno, tod
   nuevo). Por eso se salta el silencio de 9 p. m. a 7 a. m., el tope de 1 aviso cada 3 horas, «solo urgentes», «aprobaciones sin
   WhatsApp» y el desvío a Emanuel: siempre va al dueño, por la línea Admin. SÍ respeta el interruptor general de avisos. Va en su
   propio try/catch (revisarParadas): si falla, los demás avisos siguen. Los demás avisos no cambian en nada.
+
+  VIGILANTE DE LA FILA (9-dic-2026, parte 3 de 4): el aviso de «1 hora en la fila» se quitó; lo reemplaza vigilante-de-la-fila.ts
+  (con tomables, puesto libre y sin límite de uso: a los 15 min suelta candados y deja la señal «recupérate»; a los 30 min avisa
+  con el motivo exacto, máx. 1 cada 2 h, sin noche). Lo demás de este párrafo sigue igual, menos las «quietas».
 
   PREGUNTAS ANTES DE PLANEAR Y FILA QUIETA (8-dic-2026, aprobado por el dueño; reglas en aviso-de-fila.ts): cuando el Coordinador
   pregunta antes de planear (acción `preguntar`), al dueño le llega enseguida un WhatsApp con el código T-n, el título, la pregunta
@@ -371,7 +374,7 @@ export async function leerEstadoDeAvisos(workspaceId: string): Promise<EstadoDeA
   }
 }
 
-async function guardarEstadoDeAvisos(workspaceId: string, estado: EstadoDeAvisos) {
+export async function guardarEstadoDeAvisos(workspaceId: string, estado: EstadoDeAvisos) {
   await guardarAjuste(claveEstadoDeAvisos(workspaceId), JSON.stringify({ ...estado, historial: estado.historial.slice(0, MAXIMO_HISTORIAL) }));
 }
 
@@ -382,7 +385,7 @@ export function yaSeAvisoDe(estado: Pick<EstadoDeAvisos, "avisados">, clave: str
 }
 
 /** Anota en el historial; un mismo fallo seguido se anota una vez cada 3 horas, para no llenar la caja. */
-function anotarEnHistorial(estado: EstadoDeAvisos, nuevo: AvisoAnotado) {
+export function anotarEnHistorial(estado: EstadoDeAvisos, nuevo: AvisoAnotado) {
   const ultimo = estado.historial[0];
   const repetido = !nuevo.salio && ultimo && !ultimo.salio && ultimo.motivo === nuevo.motivo && Date.parse(nuevo.cuando) - Date.parse(ultimo.cuando) < HORAS_PARA_REPETIR * MS_HORA;
   if (!repetido) estado.historial.unshift(nuevo);
@@ -916,7 +919,7 @@ const MAXIMO_DE_APROBADAS_A_LEER = 300;
  * sin el filtro por la ruta del JSON (`preguntaPrevia`): se leen las APROBADO y se filtra en el código (preguntaPreviaQueEspera).
  * Lanza si la base falla (quien llama decide).
  */
-export async function leerPreguntasEsperando(workspaceId: string): Promise<PreguntaEsperando[]> {
+export async function leerPreguntasEsperando(workspaceId: string, ahora: Date = new Date()): Promise<PreguntaEsperando[]> {
   const filas = await prisma.tarjetaTablero.findMany({
     where: { borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }), repo: { not: null }, estado: "APROBADO" },
     orderBy: { actualizadoEn: "desc" },
@@ -925,7 +928,7 @@ export async function leerPreguntasEsperando(workspaceId: string): Promise<Pregu
   });
   const preguntas: PreguntaEsperando[] = [];
   for (const fila of filas) {
-    const previa = preguntaPreviaQueEspera({ estado: fila.estado, resultado: fila.resultado });
+    const previa = preguntaPreviaQueEspera({ estado: fila.estado, resultado: fila.resultado }, ahora);
     if (!previa) continue;
     const ronda = Number.isFinite(Number(previa.ronda)) ? Number(previa.ronda) : 1;
     const cuando = typeof previa.cuando === "string" && previa.cuando ? previa.cuando : (fila.actualizadoEn?.toISOString?.() ?? "");
@@ -1183,48 +1186,30 @@ export function motivoDeLaFilaLibre(vista: Pick<VistaDelCoordinador, "enLinea" |
   return "sin puesto libre: el Coordinador está ocupado con otras tareas";
 }
 
-/**
- * Las APROBADO / PLAN_APROBADO de la vista con el motivo exacto por el que no se toman (null si la vista no trae la fila). Las
- * bloqueadas llevan el suyo (espera a otra tarjeta —«…, que está en error»—, la pantalla, un choque o lo que dijo el Coordinador
- * en su latido); las libres, motivoDeLaFilaLibre. Las que esperan tu respuesta no van: las cubre su recordatorio.
- */
-export function tarjetasQuietasDeLaVista(vista: Partial<Pick<VistaDelCoordinador, "fila" | "esperandoAOtra" | "enLinea" | "sesionClaude" | "uso" | "motivoBajoMeta">> | null | undefined): TarjetaEnFila[] | null {
-  if (!vista?.fila) return null;
-  const libre = motivoDeLaFilaLibre({ enLinea: vista.enLinea ?? false, sesionClaude: vista.sesionClaude ?? { vencida: false, desde: null, texto: null }, uso: vista.uso ?? { limiteAlcanzado: false, reiniciaEn: null, motor: null, texto: "" }, motivoBajoMeta: vista.motivoBajoMeta ?? null });
-  const deEsperandoAOtra = new Map((vista.esperandoAOtra?.tarjetas ?? []).map((item) => [item.tarjetaId, item.motivo]));
-  const quietas: TarjetaEnFila[] = [];
-  for (const item of [...vista.fila.siguientes, ...vista.fila.bloqueadas]) {
-    if (!item.enFilaDesde || (item.estado !== "APROBADO" && item.estado !== "PLAN_APROBADO")) continue;
-    const motivo = deEsperandoAOtra.get(item.tarjetaId) ?? item.motivo ?? libre;
-    quietas.push({ id: item.tarjetaId, numero: item.numero ?? null, titulo: item.titulo, estado: item.estado, desde: item.enFilaDesde, motivo });
-  }
-  return quietas;
-}
-
 /** Un aviso de la fila a la vez por negocio (la vuelta de cada minuto y /preguntar corren en el mismo servidor): sin dobles. */
 const avisosDeLaFilaEnCurso = new Map<string, Promise<number>>();
 
 /**
- * PREGUNTAS ANTES DE PLANEAR Y FILA QUIETA (8-dic-2026): manda en UN WhatsApp al dueño las preguntas nuevas (enseguida, también de
- * noche), el recordatorio de las que siguen sin respuesta (cada 2 h) y las tarjetas que llevan más de 1 hora en la fila sin que se
- * tomen (cada 2 h), con las reglas de aviso-de-fila.ts. Sin `vista` (lo llama /preguntar) solo mira las preguntas. Respeta el
+ * PREGUNTAS ANTES DE PLANEAR (8-dic-2026): manda en UN WhatsApp al dueño las preguntas nuevas (enseguida, también de noche) y el
+ * recordatorio de las que siguen sin respuesta (cada 2 h), con las reglas de aviso-de-fila.ts. Desde el 9-dic-2026 una de caso raro
+ * o de la clienta con más de 12 h sin respuesta deja de esperar y de recordarse. La fila quieta ya no se avisa aquí: la vigila
+ * vigilante-de-la-fila.ts. El parámetro de la vista se conserva por compatibilidad y no se usa. Respeta el
  * interruptor general; no mira «solo urgentes», las aprobaciones ni a Emanuel. Lo avisado solo se anota si el mensaje salió.
  * Devuelve cuántos WhatsApp salieron (0 o 1). Lanza si la base falla (quien llama lo atrapa).
  */
-export function revisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Parameters<typeof tarjetasQuietasDeLaVista>[0]): Promise<number> {
+export function revisarPreguntasYFila(workspaceId: string, ahora: Date, _vista?: unknown): Promise<number> {
   const anterior = avisosDeLaFilaEnCurso.get(workspaceId) ?? Promise.resolve(0);
-  const esta = anterior.catch(() => 0).then(() => avisarPreguntasYFila(workspaceId, ahora, vista));
+  const esta = anterior.catch(() => 0).then(() => avisarPreguntasYFila(workspaceId, ahora));
   avisosDeLaFilaEnCurso.set(workspaceId, esta);
   return esta.finally(() => {
     if (avisosDeLaFilaEnCurso.get(workspaceId) === esta) avisosDeLaFilaEnCurso.delete(workspaceId);
   });
 }
 
-async function avisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Parameters<typeof tarjetasQuietasDeLaVista>[0]): Promise<number> {
+async function avisarPreguntasYFila(workspaceId: string, ahora: Date): Promise<number> {
   if (!(await avisosPrendidos(workspaceId))) return 0;
-  const [preguntas, guardado] = await Promise.all([leerPreguntasEsperando(workspaceId), leerAvisosDeLaFila(workspaceId)]);
-  const quietas = tarjetasQuietasDeLaVista(vista);
-  const porAvisar = decidirAvisosDeLaFila({ preguntas, quietas: quietas ?? [], estado: guardado.tarjetas, ahora, enSilencio: enSilencioDeAvisos(ahora) });
+  const [preguntas, guardado] = await Promise.all([leerPreguntasEsperando(workspaceId, ahora), leerAvisosDeLaFila(workspaceId)]);
+  const porAvisar = decidirAvisosDeLaFila({ preguntas, estado: guardado.tarjetas, ahora, enSilencio: enSilencioDeAvisos(ahora) });
   const texto = textoDelAvisoDeLaFila(porAvisar, ahora);
   let salieron: typeof porAvisar | null = null;
   let ultimo = guardado.ultimo;
@@ -1232,10 +1217,10 @@ async function avisarPreguntasYFila(workspaceId: string, ahora: Date, vista?: Pa
     const envio = await enviarAlDueno(workspaceId, texto, lineasDelAvisoDeLaFila(porAvisar));
     if (envio.salio) salieron = porAvisar;
     else console.warn("[avisos-al-dueno] no salió el aviso de la fila", envio.motivo);
-    const tarjetas = [...porAvisar.preguntas, ...porAvisar.quietas].map((tarjeta) => tarjeta.id);
+    const tarjetas = porAvisar.preguntas.map((tarjeta) => tarjeta.id);
     ultimo = { cuando: ahora.toISOString(), salio: envio.salio, motivo: envio.salio ? null : envio.motivo, tarjetas };
   }
-  const tarjetas = estadoTrasAvisar({ estado: guardado.tarjetas, salieron, preguntas, quietas, ahora });
+  const tarjetas = estadoTrasAvisar({ estado: guardado.tarjetas, salieron, preguntas, ahora });
   const nuevo: EstadoDeAvisosDeLaFila = { tarjetas, ...(ultimo ? { ultimo } : {}) };
   if (JSON.stringify(nuevo) !== JSON.stringify(guardado)) await guardarAjuste(claveAvisosDeLaFila(workspaceId), JSON.stringify(nuevo));
   const dudas = await avisarDudasQueSiguen(workspaceId, ahora);

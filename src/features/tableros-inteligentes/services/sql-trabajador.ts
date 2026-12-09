@@ -406,11 +406,20 @@ export const TABLERO_NO_ARCHIVADO = `NOT EXISTS (
  * Una tarjeta que espera una pregunta previa (29-nov-2026): la MISMA regla que esperaPreguntaPrevia (reglas-trabajador.ts), APROBADO con
  * resultado.preguntaPrevia sin `respondidaEn`. No se toma ni sale de candidata: si no, se tomaría, se soltaría y se repetiría en bucle.
  * Una duda que sigue (resultado.dudasQueSiguen, con `sigueCon`) NO entra aquí a propósito: no frena a la tarjeta, así que /candidatas
- * y /tomar no la saltan (la regla mira solo preguntaPrevia).
+ * y /tomar no la saltan (la regla mira solo preguntaPrevia). 9-dic-2026: caso raro o clienta con más de 12 h sin respuesta deja de
+ * esperar (preguntaPreviaVencida); plata y política, nunca.
  */
 const ESPERA_PREGUNTA_PREVIA = `(c."estado" = 'APROBADO'
       AND COALESCE(c."resultado" -> 'preguntaPrevia' ->> 'pregunta', '') <> ''
-      AND c."resultado" -> 'preguntaPrevia' ->> 'respondidaEn' IS NULL)`;
+      AND c."resultado" -> 'preguntaPrevia' ->> 'respondidaEn' IS NULL
+      AND NOT (
+        COALESCE(c."resultado" -> 'preguntaPrevia' ->> 'categoria', '') IN ('caso_raro', 'clienta')
+        AND CASE
+          WHEN c."resultado" -> 'preguntaPrevia' ->> 'cuando' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$'
+            THEN (c."resultado" -> 'preguntaPrevia' ->> 'cuando')::timestamptz < now() - interval '12 hours'
+          ELSE false
+        END
+      ))`;
 
 /**
  * Lo que se pide para tomar, MENOS la vía de la aprobación (y solo de tableros sin archivar, TABLERO_NO_ARCHIVADO): solo tipos con aprobación, con repo de la lista
