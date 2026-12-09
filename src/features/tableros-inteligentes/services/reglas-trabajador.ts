@@ -2746,6 +2746,16 @@ export type DudaQueSigue = {
   respuesta?: string;
   /** Cuándo se le avisó al dueño por WhatsApp (una sola vez, sin recordatorio): avisarDudasQueSiguen. */
   avisadaEn?: string;
+  /* Duda en dos pasos (saludo → pregunta corta). Todo opcional: las dudas con `avisadaEn` (formato viejo) no los llevan. */
+  /** Usuario de la persona del Equipo a quien va la duda. */
+  para?: string;
+  saludoEn?: string;
+  insistidoEn?: string;
+  contestoEn?: string;
+  preguntadaEn?: string;
+  cerradaEn?: string;
+  preguntaCorta?: string;
+  conversacion?: { quien: "persona" | "agente"; texto: string; cuando: string }[];
 };
 
 /** Las dudas que siguen guardadas en el resultado (las que no tienen forma válida se ignoran). */
@@ -2768,9 +2778,9 @@ export function tieneDudaQueSigue(resultado: unknown): boolean {
  * El resultado con una duda que sigue nueva: queda en `dudasQueSiguen[]` con respondida:false. NO toca `preguntaPrevia` ni
  * `preguntasPrevias` (por eso no cuenta para el tope de rondas ni deja la tarjeta «esperando respuesta») y no quita el error.
  */
-export function resultadoConDudaQueSigue(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon: string }, ahora: Date) {
+export function resultadoConDudaQueSigue(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon: string; para?: string }, ahora: Date) {
   const previo = objetoDe(resultado);
-  const nueva: DudaQueSigue = { pregunta: entrada.pregunta, categoria: entrada.categoria, sigueCon: entrada.sigueCon, cuando: ahora.toISOString(), respondida: false };
+  const nueva: DudaQueSigue = { pregunta: entrada.pregunta, categoria: entrada.categoria, sigueCon: entrada.sigueCon, cuando: ahora.toISOString(), respondida: false, ...(entrada.para ? { para: entrada.para } : {}) };
   return { ...previo, dudasQueSiguen: [...dudasQueSiguen(resultado), nueva] };
 }
 
@@ -2927,5 +2937,78 @@ export function dudaQueSigueSinAvisar(resultado: unknown): DudaQueSigue | null {
 export function resultadoConDudaAvisada(resultado: unknown, duda: Pick<DudaQueSigue, "pregunta" | "cuando">, ahora: Date) {
   const previo = objetoDe(resultado);
   const nuevas = dudasQueSiguen(resultado).map((d) => (d.pregunta === duda.pregunta && d.cuando === duda.cuando && !d.avisadaEn ? { ...d, avisadaEn: ahora.toISOString() } : d));
+  return { ...previo, dudasQueSiguen: nuevas };
+}
+
+/* ─────────────── duda en dos pasos: reglas de tiempo y de conversación (funciones puras) ── */
+
+const HORAS_PARA_INSISTIR = 2;
+const HORAS_PARA_CERRAR_LA_DUDA = 24;
+/** Hora de Colombia (UTC-5, sin horario de verano). Misma regla de noche que `enSilencioDeAvisos` (avisos-al-dueno.ts: 21 a 7);
+ * se copia aquí porque importarla crearía un ciclo (avisos-al-dueno.ts ya importa este archivo) y arrastraría la base. */
+const BOGOTA_MS_DUDA = 5 * 60 * 60 * 1000;
+const HORA_INICIO_SILENCIO_DUDA = 21;
+const HORA_FIN_SILENCIO_DUDA = 7;
+export const TOPE_DE_MENSAJES_DE_LA_DUDA = 20;
+
+/** Cuándo se insiste con una duda saludada: saludo + 2 h; si cae de noche en Colombia (21:00–07:00), a las 7:00 a. m. siguientes. */
+export function cuandoInsistir(saludoEn: Date): Date {
+  const candidata = new Date(saludoEn.getTime() + HORAS_PARA_INSISTIR * 3600 * 1000);
+  const local = new Date(candidata.getTime() - BOGOTA_MS_DUDA);
+  const hora = local.getUTCHours();
+  if (hora >= HORA_INICIO_SILENCIO_DUDA || hora < HORA_FIN_SILENCIO_DUDA) {
+    // «Día local» a las 7:00: si ya pasó la medianoche local es el mismo día; si fue antes de las 24, el siguiente.
+    const dias = hora >= HORA_INICIO_SILENCIO_DUDA ? 1 : 0;
+    const sieteLocal = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + dias, HORA_FIN_SILENCIO_DUDA);
+    return new Date(sieteLocal + BOGOTA_MS_DUDA);
+  }
+  return candidata;
+}
+
+/** ¿Toca insistir? Solo una vez: con saludo, sin insistencia, sin que la persona haya contestado y sin cerrar. */
+export function tocaInsistir(duda: DudaQueSigue, ahora: Date): boolean {
+  if (!duda.saludoEn || duda.insistidoEn || duda.contestoEn || duda.cerradaEn) return false;
+  const saludo = new Date(duda.saludoEn);
+  if (Number.isNaN(saludo.getTime())) return false;
+  return ahora.getTime() >= cuandoInsistir(saludo).getTime();
+}
+
+/** ¿La duda está abierta? Tiene saludo y no está cerrada ni respondida. */
+export function dudaAbierta(duda: DudaQueSigue): boolean {
+  return Boolean(duda.saludoEn) && !duda.cerradaEn && duda.respondida !== true;
+}
+
+/** ¿Hay que cerrarla? Su último movimiento (último mensaje, o la insistencia, o el saludo) tiene más de 24 h. */
+export function debeCerrarse(duda: DudaQueSigue, ahora: Date): boolean {
+  const ultimoMensaje = duda.conversacion?.length ? duda.conversacion[duda.conversacion.length - 1]?.cuando : undefined;
+  const ultimo = ultimoMensaje || duda.insistidoEn || duda.saludoEn;
+  if (!ultimo) return false;
+  const t = new Date(ultimo).getTime();
+  if (Number.isNaN(t)) return false;
+  return ahora.getTime() - t > HORAS_PARA_CERRAR_LA_DUDA * 3600 * 1000;
+}
+
+/** La duda con un mensaje más en la conversación; se queda con los 20 últimos. */
+export function conMensajeDeConversacion(duda: DudaQueSigue, quien: "persona" | "agente", texto: string, ahora: Date): DudaQueSigue {
+  const conversacion = [...(duda.conversacion ?? []), { quien, texto, cuando: ahora.toISOString() }].slice(-TOPE_DE_MENSAJES_DE_LA_DUDA);
+  return { ...duda, conversacion };
+}
+
+/** ¿La respuesta es un «no» («no», «ahora no», «no puedo», «después»…)? Limpia el texto igual que esRespuestaSoloAfirmativa. */
+export function esUnNo(texto: string): boolean {
+  const limpio = texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /^(no|nop|nel|ahora no|no ahora|no puedo|no puedo ahora|ahorita no|no por ahora|ahora mismo no|despues|mas tarde|luego|mas tarde te cuento|en otro momento|otro dia|no gracias)( (gracias|por favor|estoy ocupado|estoy ocupada))?$/.test(limpio);
+}
+
+/** El resultado con la duda cambiada: se busca por `pregunta` + `cuando` (igual que resultadoConDudaAvisada). */
+export function resultadoConDudaActualizada(resultado: unknown, duda: Pick<DudaQueSigue, "pregunta" | "cuando">, cambios: Partial<DudaQueSigue>) {
+  const previo = objetoDe(resultado);
+  const nuevas = dudasQueSiguen(resultado).map((d) => (d.pregunta === duda.pregunta && d.cuando === duda.cuando ? { ...d, ...cambios } : d));
   return { ...previo, dudasQueSiguen: nuevas };
 }

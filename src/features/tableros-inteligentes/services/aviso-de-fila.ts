@@ -187,3 +187,21 @@ export function textoDeLaDudaQueSigue(duda: DudaPorAvisar, nombreDelDueno: strin
   if (link.length <= MAXIMO_LINK_DE_LA_DUDA) lineas.push(link);
   return lineas.join("\n");
 }
+
+/** Las primeras 15 palabras de un texto (con «…» si se cortó), en una sola línea. */
+export function cortarA15Palabras(texto: string): string {
+  const palabras = unaLinea(texto).split(" ").filter(Boolean);
+  return palabras.length <= 15 ? palabras.join(" ") : `${palabras.slice(0, 15).join(" ")}…`;
+}
+
+/** Paso 1 de la duda en dos pasos: el saludo, 2 líneas. Sin nombre usa «Alexander» (como el aviso al dueño). */
+export function textoDelSaludoDeLaDuda(nombre: string | null): string {
+  const primero = primerNombreDelDueno(nombre) || "Alexander";
+  return ["👩‍💻 *COORDINADOR*", `Hola ${primero}, ¿me ayudas con una duda?`].join("\n");
+}
+
+/** Paso 2: la pregunta corta y con qué sigue el Coordinador, 2 líneas. Sin encabezado, T-n, categoría ni link. */
+export function textoDeLaPreguntaDeLaDuda(preguntaCorta: string, sigueCon: string | null | undefined): string {
+  const sigue = unaLinea(sigueCon ?? "").replace(/[.\s]+$/, "");
+  return [cortarA15Palabras(preguntaCorta), sigue ? `Mientras tanto sigo con ${sigue}.` : "Mientras tanto sigo con lo demás."].join("\n");
+}
