@@ -375,6 +375,8 @@ export type ItemDeFila = {
   enFilaDesde?: string | null;
   /** En las tomables (9-dic-2026): minutos desde el último latido de la sesión que la tiene tomada; null si nadie la tiene. */
   sinSenalMin?: number | null;
+  /** En las tomables: el error que dejó un intento anterior (una línea); null si no hay. Solo lo usa la regla del motivo. */
+  errorPrevio?: string | null;
   /** En las que esperan tu respuesta (8-dic-2026): la pregunta completa y su categoría. */
   pregunta?: { texto: string; categoria: string; ronda: number; cuando: string };
 };
@@ -712,7 +714,7 @@ async function filaDelCoordinador(workspaceId: string, ahora: Date, esperas: Map
     else if (pantalla) {
       bloqueadas.push({ ...item(tarjeta, pantalla), pasos: pasosDeLaTarjeta({ estado: tarjeta.estado, necesitaHumano: true }) });
     } else if (esperas.has(tarjeta.id)) bloqueadas.push(item(tarjeta, esperas.get(tarjeta.id) || "Espera a que termine otra tarea"));
-    else siguientes.push({ ...item(tarjeta, null), sinSenalMin: minutosSinSenal(tarjeta, ahora), ...(errorDelResultado(tarjeta.resultado) ? { motivo: `Error: ${errorDelResultado(tarjeta.resultado)}` } : {}) });
+    else siguientes.push({ ...item(tarjeta, null), sinSenalMin: minutosSinSenal(tarjeta, ahora), errorPrevio: errorDelResultado(tarjeta.resultado) });
   }
   for (const tarjeta of esperandoAlDueno) bloqueadas.push({ ...item(tarjeta, MOTIVO_DEL_DUENO[tarjeta.estado] ?? "Espera tu sí"), pasos: pasosDeLaTarjeta({ estado: tarjeta.estado }) });
   // En ERROR: el motivo es la línea para el dueño que dejó la recogida diaria, si hay una; si la revisión de los 4 no pasó
@@ -899,11 +901,11 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     carga,
     // Cada tarjeta tomable dice por qué no arranca (9-dic-2026): nunca motivo vacío ni null.
     fila: {
-      siguientes: fila.siguientes.map((item) => ({
+      siguientes: fila.siguientes.map(({ sinSenalMin, errorPrevio, ...item }) => ({
         ...item,
         motivo: motivoDeLaTarjetaDeLaFila({
-          error: item.motivo?.startsWith("Error: ") ? item.motivo.slice(7) : null,
-          sinSenalMin: item.sinSenalMin ?? null,
+          error: errorPrevio ?? null,
+          sinSenalMin: sinSenalMin ?? null,
           enLinea: !apagado,
           sesionClaudeTexto: textoDeSesionClaude(latido?.sesionClaude ?? null),
           limiteDeUso: { alcanzado: uso.limiteAlcanzado === true, texto: textoDelUso(uso, ahora) },

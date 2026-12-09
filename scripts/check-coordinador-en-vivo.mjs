@@ -476,6 +476,8 @@ await prueba("la fila (9-dic-2026): cada tarjeta dice por qué no arranca; las t
   estado.tarjetas.push(
     tarjeta({ id: "m1", titulo: "Tomable", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(500) }),
     tarjeta({ id: "m2", titulo: "Tomada sin latido", estado: "APROBADO", creadoEn: hace(501), trabajoIniciadoEn: hace(20), ultimoLatidoEn: hace(7) }),
+    tarjeta({ id: "m4", titulo: "Latido reciente", estado: "APROBADO", creadoEn: hace(503), trabajoIniciadoEn: hace(20), ultimoLatidoEn: hace(1) }),
+    tarjeta({ id: "m5", titulo: "Con error previo", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(504), resultado: { error: { categoria: "otra", motivo: "falló el build\ncausa X" } } }),
     tarjeta({ id: "m3", titulo: "Con pregunta", estado: "APROBADO", trabajoVenceEn: null, creadoEn: hace(502), resultado: { preguntaPrevia: { pregunta: "¿Cuánto cobramos?", categoria: "plata", ronda: 1, cuando: hace(240).toISOString() } } }),
   );
   await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: false } }, hace(0.1));
@@ -483,6 +485,9 @@ await prueba("la fila (9-dic-2026): cada tarjeta dice por qué no arranca; las t
   const motivos = () => Object.fromEntries(vista.fila.siguientes.map((i) => [i.tarjetaId, i.motivo]));
   assert.equal(motivos().m1, "Lista, se toma en la próxima vuelta");
   assert.equal(motivos().m2, "Sesión sin señal hace 7 min (se libera a los 10)");
+  assert.equal(motivos().m4, "Lista, se toma en la próxima vuelta", "con latido reciente no hay aviso de señal");
+  assert.equal(motivos().m5, "Error: falló el build causa X");
+  assert.ok(vista.fila.siguientes.every((i) => !("sinSenalMin" in i) && !("errorPrevio" in i)), "los datos internos no salen en la vista");
   assert.ok(!("m3" in motivos()), "la que espera respuesta no cuenta como tomable");
   const espera = vista.esperanTuRespuesta.tarjetas.find((i) => i.tarjetaId === "m3");
   assert.equal(espera.motivo, "Espera tu respuesta (plata): ¿Cuánto cobramos?");
@@ -510,7 +515,7 @@ await prueba("la fila (9-dic-2026): cada tarjeta dice por qué no arranca; las t
   const panel = fs.readFileSync(path.join(process.cwd(), "src/features/tableros-inteligentes/components/CoordinadorEnVivo.tsx"), "utf8");
   assert.match(panel, /Esperan tu respuesta/);
   // Se quitan las tarjetas de esta prueba para no tocar las siguientes.
-  estado.tarjetas = estado.tarjetas.filter((t) => !["m1", "m2", "m3"].includes(t.id));
+  estado.tarjetas = estado.tarjetas.filter((t) => !["m1", "m2", "m3", "m4", "m5"].includes(t.id));
 });
 
 await prueba("la fila: las que esperan que las apruebes en la pantalla (Meta Ads) van a bloqueadas con su motivo y «Necesita humano»; Libro V3 por voz sigue en la fila", async () => {

@@ -6,6 +6,7 @@
 // panel la mostraba en la fila sin motivo y 8 tarjetas quedaron paradas días sin que el dueño supiera. La parte con la base y el
 // envío está en avisos-al-dueno.ts (revisarPreguntasYFila).
 import { codigoDeTarjeta } from "./reglas";
+import { MINUTOS_SIN_LATIDO } from "./reglas-trabajador";
 import { tituloCorto } from "./resumen-corto";
 import { linkDeLaTarjeta } from "./tableros";
 
@@ -31,7 +32,6 @@ export function motivoDeEsperaRespuesta(pregunta: { pregunta: string; categoria?
 
 /** Cuántos minutos sin latido y se muestra el aviso «Sesión sin señal» en una tarjeta tomada (se libera a los MINUTOS_SIN_LATIDO). */
 export const MINUTOS_PARA_AVISAR_SIN_SENAL = 3;
-const MINUTOS_PARA_LIBERAR = 10;
 
 /**
  * El motivo de UNA tarjeta de la fila (9-dic-2026): siempre devuelve un texto, nunca vacío. Orden: espera tu respuesta,
@@ -55,7 +55,7 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
   if (espera) return /^espera/i.test(espera) ? espera : `Espera a la tarjeta «${espera}»`;
   const minutos = entrada.sinSenalMin;
   if (typeof minutos === "number" && Number.isFinite(minutos) && minutos >= MINUTOS_PARA_AVISAR_SIN_SENAL) {
-    return `Sesión sin señal hace ${Math.floor(minutos)} min (se libera a los ${MINUTOS_PARA_LIBERAR})`;
+    return `Sesión sin señal hace ${Math.floor(minutos)} min (se libera a los ${MINUTOS_SIN_LATIDO})`;
   }
   const error = entrada.error?.replace(/\s+/g, " ").trim();
   if (error) return `Error: ${error}`;
