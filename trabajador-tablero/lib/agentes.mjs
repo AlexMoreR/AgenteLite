@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { repoDeLaOpcion } from "./preguntas-abiertas.mjs";
+import { opcionDeLaPregunta, repoDeLaOpcion } from "./preguntas-abiertas.mjs";
 
 /** El nombre de cada agente según el proyecto (lo que no esté acá se llama "Agente <clave>"). */
 export const NOMBRES_DE_AGENTES = {
@@ -274,4 +274,25 @@ export function necesitoDe(texto) {
 export function repoDelNecesito(texto) {
   const necesita = necesitoDe(texto);
   return necesita ? repoDeLaOpcion(necesita.detalle) : null;
+}
+
+/**
+ * ¿Este NECESITO frena la tarjeta o sigue solo? (regla del dueño, 9-dic-2026: las decisiones ya están en «Decisiones de Magilus»)
+ *   - clave o acceso: ESPERA (solo el dueño los puede dar).
+ *   - decisión: SIGUE con la opción recomendada del agente o, si no hay, la primera que propuso.
+ *   - Excepción: la decisión de «pasar la tarjeta a Gestion/aizencrm» mantiene su manejo de siempre (el bucle llama /cambiar-repo).
+ */
+export function esperaElNecesito(necesita) {
+  if (!necesita) return false;
+  if (necesita.tipo !== "decisión") return true;
+  return repoDeLaOpcion(necesita.detalle) !== null;
+}
+
+/** Lo que el Coordinador decide solo ante un NECESITO de decisión: { duda, opcion, origen, linea } (la línea va escrita en la tarjeta). */
+export function decisionDelNecesito(necesita) {
+  const elegida = opcionDeLaPregunta(necesita?.detalle ?? "");
+  const corta = (texto, n) => (texto.length > n ? `${texto.slice(0, n - 1)}…` : texto);
+  const duda = corta(elegida.pregunta, 300);
+  const opcion = elegida.opcion ? corta(elegida.opcion, 200) : "lo que dice el plan";
+  return { duda, opcion, origen: elegida.origen, linea: `Decidí solo: ${duda} → ${opcion} (regla del dueño 9-dic, Decisiones de Magilus)` };
 }

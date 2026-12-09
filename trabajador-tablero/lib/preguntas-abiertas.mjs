@@ -161,7 +161,7 @@ export function seguirConLaRecomendada(plan, titulo = "") {
   // Las notas que el Coordinador ya dejó arriba del plan ("Seguí con …") no son preguntas nuevas: al construir el plan las trae.
   const sinNotas = String(plan ?? "")
     .split(/\r?\n/)
-    .filter((linea) => !/^\s*Segu[ií] con /.test(linea))
+    .filter((linea) => !/^\s*(?:Segu[ií] con |Decid[ií] solo:)/.test(linea))
     .join("\n");
   const preguntas = preguntasAbiertasDelPlan(sinNotas);
   if (!preguntas.length) return null;

@@ -25,7 +25,7 @@ import path from "node:path";
 
 import crypto from "node:crypto";
 
-import { agenteDelRepo, leccionesParaElPrompt, necesitoDe, repoDelNecesito, textoDeIdentidad } from "./agentes.mjs";
+import { agenteDelRepo, decisionDelNecesito, esperaElNecesito, leccionesParaElPrompt, necesitoDe, repoDelNecesito, textoDeIdentidad } from "./agentes.mjs";
 import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "./consumo.mjs";
 import { anotarIncidente, bloqueDeIncidentes, incidentesParaElPrompt } from "./bitacora.mjs";
 import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, comandoDeLogsDesde, enUnaLinea, recortarAviso, textoDelLogVacio, esErrorDeSesionClaude, esLimiteDeUso, recortar, sinRuido } from "./diagnostico.mjs";
@@ -1079,6 +1079,9 @@ function fraseAlTerminar(repo) {
     .join("\n");
 }
 
+/** Cuántas decisiones seguidas el Coordinador toma solo al construir antes de dejar la tarjeta esperando. */
+const MAXIMO_DECISIONES_SOLO = 3;
+
 /**
  * Las opciones que el Coordinador ya eligió para las preguntas abiertas del plan (seguirConLaRecomendada), para que quien construye
  * las aplique y no las vuelva a preguntar (27-nov-2026). Las de cambio de repo no van: esas las resuelve el bucle con /cambiar-repo.
@@ -1089,13 +1092,14 @@ export function bloqueDeDecisiones(plan) {
   return ["Decisiones ya tomadas (aplícalas, no las vuelvas a preguntar):", ...decisiones.map((una) => `- ${enUnaLinea(una.pregunta, 200)} -> ${enUnaLinea(una.opcion, 200)}`)].join("\n");
 }
 
-export function promptDeConstruir(tarjeta, repo, rama, motor = "claude", { patchAplicado = false, lecciones = "", incidentes = "" } = {}) {
+export function promptDeConstruir(tarjeta, repo, rama, motor = "claude", { patchAplicado = false, decididasSolo = [], lecciones = "", incidentes = "" } = {}) {
   const aprobadas = tarjeta.zonasAprobadas?.length ? tarjeta.zonasAprobadas.join(", ") : "ninguna";
   return [
     `${identidadDelAgente(repo)} Implementa EXACTAMENTE el plan que aprobó el dueño, en este repositorio ("${repo.clave}"). Estás en un worktree aparte, en la rama ${rama}.`,
     contextoDeLaTarjeta(tarjeta),
     `PLAN APROBADO:\n${tarjeta.plan}`,
     bloqueDeDecisiones(tarjeta.plan),
+    decididasSolo.length ? ["Decisiones que el dueño ya dejó tomadas (Decisiones de Magilus): sigue con ellas y NO vuelvas a pedirlas con NECESITO; lo hecho en la carpeta se queda:", ...decididasSolo.map((linea) => `- ${linea}`)].join("\n") : "",
     bloqueDeLecciones(lecciones),
     bloqueDeIncidentes(incidentes),
     bloqueDeReparacion(tarjeta, { patchAplicado }),
@@ -2015,7 +2019,17 @@ async function planearEnElRepo(contexto, tarjeta) {
     // "NECESITO: …" (26-oct-2026): el plan queda en "Plan listo" esperando el sí del dueño (la línea APROBAR PLAN que espera
     // gana sobre cualquier "SOLO") y el bucle manda UN aviso "necesita".
     const necesita = necesitoDe(texto);
-    if (necesita) return { plan: `APROBAR PLAN: ESPERA TU SÍ — el agente necesita ${necesita.tipo}: ${necesita.detalle}\n\n${plan}`, motor, modelo, necesita, ...conOtroRepo };
+    if (necesita && esperaElNecesito(necesita)) return { plan: `APROBAR PLAN: ESPERA TU SÍ — el agente necesita ${necesita.tipo}: ${necesita.detalle}\n\n${plan}`, motor, modelo, necesita, ...conOtroRepo };
+    // Decisión (regla del dueño, 9-dic-2026): ya no espera ni avisa. Sigue con la opción recomendada (o la primera) y lo deja escrito arriba del plan.
+    if (necesita) {
+      const decidida = decisionDelNecesito(necesita);
+      contexto.registro?.info?.(`el agente pidió una decisión; sigo solo: ${enUnaLinea(decidida.linea, 300)}`);
+      const sinLaLinea = plan.split(/\r?\n/).filter((linea) => !/^[\s>*_#-]*\**NECESITO\**\s*:/i.test(linea)).join("\n");
+      const conNota = `${decidida.linea}\n\n${sinLaLinea}`;
+      const resueltasDeLaDecision = seguirConLaRecomendada(conNota, tarjeta.titulo);
+      if (resueltasDeLaDecision) return { plan: `${resueltasDeLaDecision.nota}\n\n${conNota}`, motor, modelo, dudaQueSigue: resueltasDeLaDecision.duda, ...conOtroRepo };
+      return { plan: conNota, motor, modelo, ...conOtroRepo };
+    }
     // Preguntas abiertas (2-nov-2026, un solo sí de verdad): ya no esperan el sí del dueño. Por cada pregunta se sigue con su
     // opción recomendada (o la primera escrita); la nota va arriba del plan (queda en el historial de la tarjeta y quien
     // construye la lee) y el bucle hace UNA llamada a /preguntar con `sigueCon` (`dudaQueSigue`: la primera pregunta con su recomendada,
@@ -2166,7 +2180,28 @@ export async function construir(contexto, tarjeta) {
     }
     // "NECESITO: …" (26-oct-2026): no se verifica ni se sube nada. La tarjeta queda en "Por revisar" con el motivo y el bucle
     // manda UN aviso "necesita"; no se reintenta.
-    const necesita = necesitoDe(resumenDelMotor);
+    // Regla del dueño (9-dic-2026): un NECESITO de decisión no frena. Se decide con la recomendada (o la primera opción) y se vuelve a
+    // correr a quien construye con esa decisión (hasta MAXIMO_DECISIONES_SOLO veces). Clave y acceso sí esperan; en la nube no se puede
+    // reanudar la sesión, así que ahí sigue como siempre.
+    const decididasSolo = [];
+    let necesita = necesitoDe(resumenDelMotor);
+    while (necesita && !esperaElNecesito(necesita) && !nube && decididasSolo.length < MAXIMO_DECISIONES_SOLO) {
+      const decidida = decisionDelNecesito(necesita);
+      decididasSolo.push(decidida.linea);
+      registro.info(`el agente pidió una decisión; sigo solo: ${enUnaLinea(decidida.linea, 300)}`);
+      try {
+        resumenDelMotor = await correrMotor(contexto, motor, "construir", promptDeConstruir(tarjeta, repo, rama, motor, { patchAplicado, decididasSolo, lecciones: leccionesDelAgente(contexto, repo), incidentes: incidentesDelRepo(contexto, repo, carpeta) }), {
+          cwd: carpeta,
+          timeoutMs: reloj.resta(),
+          que: "construir",
+          tarjeta,
+          modelo: modeloElegido,
+        });
+      } finally {
+        await cerrarRestos(contexto, carpeta);
+      }
+      necesita = necesitoDe(resumenDelMotor);
+    }
     if (necesita) {
       registro.info(`el agente necesita ${necesita.tipo}: ${necesita.detalle}`);
       return { necesita, resumen: `El agente necesita ${necesita.tipo}: ${necesita.detalle}\n\n${String(resumenDelMotor).slice(-3000)}`, pruebas: "", paso: false, subeSolo: false };
@@ -2389,6 +2424,7 @@ export async function construir(contexto, tarjeta) {
       .join(" · ");
     return {
       resumen: [
+        decididasSolo.length ? decididasSolo.join("\n") : null,
         resumenDelMotor.slice(-3500),
         revision ? `Revisión (${motores.revisar}): ${revision.slice(-800)}` : null,
         revisionDeLos4?.texto ?? null,

@@ -3,6 +3,7 @@ import { driveDelNegocio } from "./conexion";
 import {
   armarArbol,
   bloqueDelCerebroParaLaTarjeta,
+  esDocumentoDeDecisiones,
   esLegible,
   ordenarPorRelevancia,
   palabrasDeLaConsulta,
@@ -252,16 +253,45 @@ export async function buscarEnElCerebro(workspaceId: string, consulta: string, m
   return ordenarPorRelevancia(delCerebro, consulta, maximo);
 }
 
+/** Lo más que se copia de "Decisiones de Magilus" a la tarjeta (lo nuevo se anota al final, así que se queda con el final). */
+export const MAXIMO_LETRAS_DECISIONES = 3000;
+
 /**
- * Lo del cerebro que toca una tarjeta, para el trabajador del Tablero IA. Nunca falla: sin cerebro
- * conectado, sin copia o con un error devuelve "" y el trabajador sigue como siempre.
+ * La nota "Decisiones de Magilus" (con su driveId y su texto), o null si no existe, está vacía o falla la lectura.
+ * Usa la misma tabla de notas del cerebro que la búsqueda y respeta lo ignorado.
+ */
+async function notaDeDecisiones(workspaceId: string): Promise<{ driveId: string; texto: string } | null> {
+  const candidatas = await prisma.cerebroDocumento.findMany({
+    where: { workspaceId, enDrive: true, esCarpeta: false, nombre: { contains: "Decisiones de Magilus", mode: "insensitive" as const } },
+    select: { driveId: true, nombre: true, ruta: true, tipo: true, texto: true },
+    take: 10,
+  });
+  const nota = candidatas.find((fila) => esDocumentoDeDecisiones(fila.nombre) && !seIgnora(fila.ruta, fila.nombre, fila.tipo) && (fila.texto ?? "").trim());
+  return nota ? { driveId: nota.driveId, texto: (nota.texto ?? "").trim() } : null;
+}
+
+/**
+ * Lo del cerebro que toca una tarjeta, para el trabajador del Tablero IA. Pone primero «Decisiones de Magilus»
+ * (para que el agente no pregunte lo que el dueño ya decidió) y después los 5 trozos de la búsqueda general.
+ * Nunca falla: sin cerebro conectado, sin copia o con un error devuelve "" y el trabajador sigue como siempre.
  */
 export async function cerebroParaLaTarjeta(workspaceId: string, tarjeta: { titulo: string; detalle?: string | null }): Promise<string> {
   try {
     const conexion = await prisma.cerebroConexion.findUnique({ where: { workspaceId }, select: { carpetaId: true } });
     if (!conexion?.carpetaId) return "";
     const pedazos = await buscarEnElCerebro(workspaceId, `${tarjeta.titulo} ${(tarjeta.detalle ?? "").slice(0, 400)}`, 5);
-    return bloqueDelCerebroParaLaTarjeta(pedazos);
+    // Las decisiones se leen aparte: si fallan, el resto del cerebro sigue saliendo igual.
+    let decisiones: { driveId: string; texto: string } | null = null;
+    try {
+      decisiones = await notaDeDecisiones(workspaceId);
+    } catch (fallo) {
+      console.error("[cerebro] decisiones para la tarjeta", fallo);
+    }
+    const bloque = bloqueDelCerebroParaLaTarjeta(decisiones ? pedazos.filter((pedazo) => pedazo.driveId !== decisiones.driveId) : pedazos);
+    if (!decisiones) return bloque;
+    const texto = decisiones.texto.length > MAXIMO_LETRAS_DECISIONES ? `…${decisiones.texto.slice(-MAXIMO_LETRAS_DECISIONES)}` : decisiones.texto;
+    const encabezado = `Decisiones de Magilus (léelas antes de preguntar):\n${texto}`;
+    return bloque ? `${encabezado}\n\n${bloque}` : encabezado;
   } catch (fallo) {
     console.error("[cerebro] contexto para la tarjeta", fallo);
     return "";
