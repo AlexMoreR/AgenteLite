@@ -48,6 +48,9 @@ if (argumentos[0] === "--trabajo-de-la-nube") {
     } else if (titulo.includes("[nube-rev-fallo]")) {
       // La revisión de los 4 no pasó tras 2 correcciones (29-oct-2026): build y pruebas OK, revision=FALLO.
       git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=OK tests=OK segundos=50 revision=FALLO revisor=seguridad motivo=src/api/ruta.ts: validar quién llama", "-m", "seguridad: CAMBIOS — src/api/ruta.ts: validar quién llama\nexperiencia: no aplica\ndiseno: no aplica\ncodigo: APROBADO\nDUEÑO 1: La revisión de seguridad no aprobó: pide que src/api/ruta.ts revise quién llama antes de leer los datos.\nDUEÑO 2: ¿Lo subo así, lo corrijo con tu indicación o lo cierro?");
+    } else if (titulo.includes("[nube-rev-fallo-diseno]")) {
+      // Sesión vieja (T-1199): revision=FALLO con revisor=diseno. Ya no frena: queda como diseño pendiente.
+      git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=OK tests=OK segundos=50 revision=FALLO revisor=diseno motivo=src/app/cliente/x/page.tsx: alinear los botones", "-m", "diseno: CAMBIOS — src/app/cliente/x/page.tsx: alinear los botones\ncodigo: APROBADO\nDISEÑO PENDIENTE: Pantalla X — el encabezado se corta en 375 px\nCAPTURA: celular docs/capturas/abc/x-celular.png");
     } else if (titulo.includes("[nube-pregunta]")) {
       // Modo orquestador (1-nov-2026): la sesión del proyecto deja una pregunta en vez del resultado.
       git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "pregunta: ¿La subo a main o espera a la otra tarjeta?");

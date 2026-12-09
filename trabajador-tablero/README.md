@@ -481,12 +481,12 @@ Después de construir (build y pruebas OK) y ANTES de subir, cuatro revisores mi
 Cada uno contesta `APROBADO` o `CAMBIOS` con hasta 5 líneas `- <archivo>: <qué cambiar>`; solo problemas reales dentro
 del plan, nada de gustos. Si el cambio no toca pantallas (`.tsx`, `.jsx`, `.css`…), experiencia y diseño ni se lanzan
 ("no aplica"). Si alguno pide cambios, **el mismo que construyó** corrige y se re-revisa solo a los que pidieron;
-máximo `revision.vueltas` (2) correcciones. Si sigue sin pasar: ERROR `revision_no_paso` (no se repara sola).
+máximo `revision.vueltas` (2) correcciones. Si sigue sin pasar **seguridad o código**: ERROR `revision_no_paso` (no se repara sola). Si solo quedan CAMBIOS de experiencia o diseño, la revisión pasa con `disenoPendiente`.
 
 - **En la nube** la hace la propia sesión: lanza los 4 como subagentes Sonnet (en primer plano), corrige ella misma, deja
   commits vacíos de progreso `revision: R1 seguridad=OK experiencia=NA diseno=NA codigo=CAMBIOS` (el Coordinador los
   lee en `esperarResultado`, los pasa al panel y cuentan como señal) y termina con
-  `resultado: build=OK tests=OK segundos=N revision=OK` o `… revision=FALLO revisor=<x> motivo=<…>` (en el cuerpo, una
+  `resultado: build=OK tests=OK segundos=N revision=OK` o `… revision=FALLO revisor=<seguridad|codigo> motivo=<…>` (en el cuerpo, una
   línea por revisor). Un `resultado:` viejo sin `revision=` sigue valiendo (el resumen dice que no consta).
 - **En aizen1** cada revisor es `claude -p --model <modelos.revisar> --permission-mode plan` (solo lee; con el diff en el
   prompt) y corren a la vez; el que corrige es el mismo motor y modelo de construir. Va antes de la verificación
@@ -510,10 +510,12 @@ máximo `revision.vueltas` (2) correcciones. Si sigue sin pasar: ERROR `revision
 **Pantallas: capturas en celular y computador (obligatorias).** Si el cambio trae `.tsx`, `.jsx` o `.css`, los revisores de
 experiencia y diseño nunca son «no aplica»: miran capturas del celular (375 px) y del computador (1280 px), tomadas con
 `npx playwright screenshot` y guardadas en `docs/capturas/<id-corto>/`. El commit «resultado:» lleva una línea
-`CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla; si no se puede tomar la foto, `revision=FALLO`.
-Si experiencia o diseño no responden en un cambio con pantallas, cuentan como CAMBIOS («no respondió: vuelve a revisar en
-celular (375 px) y computador con las capturas»); seguridad, código y los cambios sin pantallas siguen como antes. Piden
-cambios por botones de menos de 44 px, scroll de lado en 375 px, textos largos o piezas hechas a mano en vez de shadcn.
+`CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla. La falta de capturas, la falla de Playwright y el
+«pide cambios» de experiencia o diseño **no frenan la tarjeta** (T-1199): si faltan fotos el revisor revisa con el código y
+lo anota; si experiencia o diseño no responden, es «sin respuesta». Solo frenan seguridad y código. Lo pequeño se corrige
+en el mismo intento (las 2 vueltas) y lo grande queda como `disenoPendiente` en la salida de la etapa (en la nube, líneas
+`DISEÑO PENDIENTE: <pantalla> — <pedido>` en el cuerpo del `resultado:`); la tarjeta «Mejorar diseño de [pantalla]» en
+Desarrollos que lo consume es la parte 3. Piden cambios por botones de menos de 44 px, scroll de lado en 375 px, textos largos o piezas hechas a mano en vez de shadcn.
 Comparan contra [`docs/diseno.md`](../docs/diseno.md). Parte 1: todavía no hay candado que compruebe las líneas CAPTURA.
 
 ### Alerta de uso de Claude
