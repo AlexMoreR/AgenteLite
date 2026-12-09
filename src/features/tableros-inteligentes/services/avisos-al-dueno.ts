@@ -43,6 +43,7 @@ import {
   lineasDelAvisoDeLaFila,
   textoDelSaludoDeLaDuda,
   textoDelAvisoDeLaFila,
+  reanudacionVigente,
   type EstadoDeRecordatorios,
   type PreguntaEsperando,
 } from "./aviso-de-fila";
@@ -1180,9 +1181,15 @@ const sinElConteoDeLaMeta = (motivo: string) => motivo.replace(/\s*—\s*\d+ de 
  * Por qué no se toma una tarjeta que está primera en la fila sin nada que la bloquee: el Coordinador apagado, la sesión de Claude
  * vencida, el límite de uso, el motivo de la meta (cupos, pausa, aizen1 ocupado…) o, si nada de eso, que no hay puesto libre.
  */
-export function motivoDeLaFilaLibre(vista: Pick<VistaDelCoordinador, "enLinea" | "sesionClaude" | "uso" | "motivoBajoMeta">): string {
+export function motivoDeLaFilaLibre(
+  vista: Pick<VistaDelCoordinador, "enLinea" | "sesionClaude" | "uso" | "motivoBajoMeta"> & { usoDeClaude?: Pick<VistaDelCoordinador["usoDeClaude"], "estado" | "texto" | "reiniciaEn"> },
+  ahora: Date = new Date(),
+): string {
   if (!vista.enLinea) return "el Coordinador está apagado o sin conexión";
   if (vista.sesionClaude?.texto) return vista.sesionClaude.texto;
+  // La pausa por uso de Claude (activa y con la reanudación en el futuro) es la causa; sin esto saldría «Lista…» o la de la meta.
+  const pausa = vista.usoDeClaude;
+  if (pausa?.estado === "pausado" && reanudacionVigente(pausa, ahora)) return pausa.texto;
   if (vista.uso?.limiteAlcanzado) return `Claude llegó a su límite de uso (${vista.uso.texto})`;
   if (vista.motivoBajoMeta) return sinElConteoDeLaMeta(vista.motivoBajoMeta);
   return "sin puesto libre: el Coordinador está ocupado con otras tareas";

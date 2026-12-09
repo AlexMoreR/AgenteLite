@@ -802,6 +802,12 @@ await prueba("pausa por uso: la respuesta del latido devuelve el interruptor; la
   assert.equal(pausada.usoDeClaude.estado, "pausado");
   assert.match(pausada.usoDeClaude.texto, /^Pausado por uso de Claude hasta /);
   assert.match(servicio.textoDelCoordinador(pausada), /Pausado por uso de Claude hasta .*\(la pausa se activa al 80 %\)/, "la voz y el MCP también lo dicen");
+  // 10-dic-2026: con la pausa vigente, la tarjeta tomable dice la pausa y no «Lista…»; apagada en el panel, sí dice «Lista…».
+  assert.ok(pausada.fila.siguientes.every((i) => i.motivo.startsWith("Pausado por uso de Claude")), "motivo de la tarjeta: la pausa por uso");
+  await pausaServicio.guardarPausaPorUso("ws1", { activa: false });
+  const sinInterruptor = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.ok(sinInterruptor.fila.siguientes.every((i) => !i.motivo.startsWith("Pausado por uso de Claude")), "con el interruptor apagado no se dice pausa");
+  await pausaServicio.guardarPausaPorUso("ws1", { activa: true });
   estado.ajustes.clear();
 });
 

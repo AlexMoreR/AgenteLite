@@ -46,6 +46,8 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
   enLinea: boolean;
   sesionClaudeTexto?: string | null;
   limiteDeUso?: { alcanzado: boolean; texto?: string | null } | null;
+  /** "Pausado por uso de Claude hasta las 3:00 p. m.": solo si la pausa está activa y vigente (el que llama lo decide). */
+  pausaDeUsoTexto?: string | null;
   trabajando?: number | null;
   meta?: number | null;
 }): string {
@@ -60,6 +62,7 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
   if (error) return `Error: ${error}`;
   if (!entrada.enLinea) return "Coordinador apagado";
   if (entrada.sesionClaudeTexto) return entrada.sesionClaudeTexto;
+  if (entrada.pausaDeUsoTexto) return entrada.pausaDeUsoTexto;
   if (entrada.limiteDeUso?.alcanzado) return `Límite de uso de Claude${entrada.limiteDeUso.texto ? ` (${entrada.limiteDeUso.texto})` : ""}`;
   const { trabajando, meta } = entrada;
   if (typeof trabajando === "number" && typeof meta === "number" && trabajando >= meta) return `Sin puesto libre (${trabajando} de ${meta})`;
@@ -255,8 +258,18 @@ export const HORAS_ENTRE_AVISOS_DEL_VIGILANTE = 2;
  * `recuperadoEn`: cuándo dejó la señal en este episodio. `avisadoEn`: el último WhatsApp (se conserva entre episodios: el tope de
  * 2 h vale siempre).
  */
-export type EstadoDelVigilante = { sinArrancarDesde: string | null; enCurso: string[]; recuperadoEn: string | null; avisadoEn: string | null };
-export const ESTADO_DEL_VIGILANTE_VACIO: EstadoDelVigilante = { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null };
+export type EstadoDelVigilante = {
+  sinArrancarDesde: string | null;
+  enCurso: string[];
+  recuperadoEn: string | null;
+  avisadoEn: string | null;
+  /** Hasta cuándo dura la pausa semanal ya avisada (ISO): mientras no pase, no se repite el mensaje. */
+  pausaSemanalAvisadaHasta: string | null;
+};
+export const ESTADO_DEL_VIGILANTE_VACIO: EstadoDelVigilante = { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null, pausaSemanalAvisadaHasta: null };
+
+/** Una pausa por uso de Claude que dura más de esto se considera la pausa de la semana. */
+export const HORAS_DE_PAUSA_SEMANAL = 12;
 
 export type DecisionDelVigilante = {
   estado: EstadoDelVigilante;
@@ -266,7 +279,17 @@ export type DecisionDelVigilante = {
   avisar: boolean;
   /** Minutos que lleva sin arrancar (0 si la situación no se da). */
   minutos: number;
+  /** Mandar el WhatsApp de la pausa semanal (el que llama guarda `pausaSemanalAvisadaHasta` solo si salió). */
+  avisarPausaSemanal: boolean;
+  /** Cuándo se reanuda la pausa por uso vigente (ISO), o null si no hay. */
+  reanudaEn: string | null;
 };
+
+/** La pausa por uso vigente: la reanudación (ISO) si está en el futuro; null si no hay pausa o ya venció. */
+export function reanudacionVigente(pausa: { reiniciaEn: string | null } | null | undefined, ahora: Date): string | null {
+  const hora = Date.parse(pausa?.reiniciaEn ?? "");
+  return Number.isFinite(hora) && hora > ahora.getTime() ? new Date(hora).toISOString() : null;
+}
 
 /**
  * La regla del vigilante, pura. Se activa solo con tareas tomables (sin contar las que esperan respuesta), un puesto libre y sin
@@ -278,17 +301,32 @@ export function decidirVigilante(entrada: {
   tomables: number;
   puestoLibre: boolean;
   limiteDeUso: boolean;
+  /** La pausa por uso de Claude con el interruptor activo y «pausado» (null si no hay): cuándo se reanuda (ISO). Solo calla mientras esa hora esté en el futuro. */
+  pausaDeUso?: { reiniciaEn: string | null } | null;
   enCurso: readonly string[];
   ahora: Date;
   enSilencio: boolean;
 }): DecisionDelVigilante {
   const { ahora, enSilencio } = entrada;
-  const activo = entrada.tomables > 0 && entrada.puestoLibre && !entrada.limiteDeUso;
+  const reanudaEn = reanudacionVigente(entrada.pausaDeUso, ahora);
+  const activo = entrada.tomables > 0 && entrada.puestoLibre && !entrada.limiteDeUso && !reanudaEn;
   const previos = new Set(entrada.estado.enCurso);
   const arranco = entrada.enCurso.some((id) => !previos.has(id));
   const enCurso = [...entrada.enCurso];
-  const base = { enCurso, avisadoEn: entrada.estado.avisadoEn };
-  if (!activo) return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0 };
+  const avisada = Date.parse(entrada.estado.pausaSemanalAvisadaHasta ?? "");
+  const base = { enCurso, avisadoEn: entrada.estado.avisadoEn, pausaSemanalAvisadaHasta: entrada.estado.pausaSemanalAvisadaHasta };
+  if (!activo) {
+    // Pausa semanal: un solo mensaje por pausa, con tomables y puesto libre, y no de noche (sale a las 7 a. m. si sigue pausado).
+    const semanal =
+      reanudaEn !== null &&
+      !entrada.limiteDeUso &&
+      entrada.tomables > 0 &&
+      entrada.puestoLibre &&
+      Date.parse(reanudaEn) - ahora.getTime() > HORAS_DE_PAUSA_SEMANAL * MS_HORA &&
+      !enSilencio &&
+      !(Number.isFinite(avisada) && avisada > ahora.getTime());
+    return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0, avisarPausaSemanal: semanal, reanudaEn };
+  }
   const desdeGuardado = Date.parse(entrada.estado.sinArrancarDesde ?? "");
   const reinicia = arranco || !Number.isFinite(desdeGuardado);
   const desde = reinicia ? ahora.getTime() : desdeGuardado;
@@ -303,14 +341,42 @@ export function decidirVigilante(entrada: {
     recuperar,
     avisar,
     minutos,
+    avisarPausaSemanal: false,
+    reanudaEn: null,
   };
 }
 
-/** El WhatsApp del vigilante: encabezado, cuánto lleva y el motivo exacto (el de la parte 2: el de la tarjeta primera de la fila) y el panel. */
+/**
+ * El motivo del panel dicho en palabras sencillas para el WhatsApp (10-dic-2026). El panel y ver_coordinador siguen con su texto;
+ * un motivo que no se reconoce sale tal cual.
+ */
+export function motivoEnPalabrasSencillas(motivo: string): string {
+  const texto = unaLinea(motivo);
+  if (/^Lista, se toma en la próxima vuelta\.?$/i.test(texto)) return "ninguna sesión del Coordinador ha tomado la tarea; revisa que aizen1 esté encendido";
+  if (/^Coordinador apagado$|apagado o sin conexión/i.test(texto)) return "el Coordinador está apagado o sin conexión; revisa que aizen1 esté encendido";
+  const sinSenal = /^Sesión sin señal hace (\d+) min/i.exec(texto);
+  if (sinSenal) return `la sesión que tenía la tarea dejó de dar señal hace ${sinSenal[1]} min; el Coordinador la suelta solo`;
+  const error = /^Error:\s*(.+)$/i.exec(texto);
+  if (error) return `la tarea falló la vez anterior (${error[1]})`;
+  if (/sesión de Claude vencida/i.test(texto)) return "la sesión de Claude venció; en aizen1 hay que volver a entrar con `claude auth login`";
+  if (/^Sin puesto libre|^sin puesto libre/i.test(texto)) return "el Coordinador está ocupado con otras tareas";
+  return texto;
+}
+
+/**
+ * El mensaje de la pausa semanal: «Sigo el lunes a las 3:00 p. m.». `dia` y `hora` ya vienen en hora de Bogotá.
+ */
+export function textoDeLaPausaSemanal(dia: string, hora: string): string {
+  return ["👩‍💻 *COORDINADOR*", `Me pausé porque llegué al límite de uso de Claude de la semana. Sigo el ${dia} a las ${hora}${hora.endsWith(".") ? "" : "."}`].join("\n");
+}
+/** Las líneas del mensaje de la pausa semanal. */
+export const LINEAS_DE_LA_PAUSA_SEMANAL = 2;
+
+/** El WhatsApp del vigilante: encabezado, cuánto lleva y el motivo exacto (el de la parte 2, dicho en palabras sencillas) y el panel. */
 export function textoDelAvisoDelVigilante(entrada: { tomables: number; minutos: number; motivo: string }, linkDelPanel: string): string {
   const minutos = Math.floor(entrada.minutos);
   const tareas = entrada.tomables === 1 ? "1 tarea lista para tomar" : `${entrada.tomables} tareas listas para tomar`;
-  return ["👩‍💻 *COORDINADOR*", `⏳ Hay ${tareas} y nada arranca hace ${minutos} min: ${unaLinea(entrada.motivo)}`, linkDelPanel].join("\n");
+  return ["👩‍💻 *COORDINADOR*", `⏳ Hay ${tareas} y nada arranca hace ${minutos} min: ${motivoEnPalabrasSencillas(entrada.motivo)}`, linkDelPanel].join("\n");
 }
 
 /** Las líneas del aviso del vigilante (para que `aTresLineas` no lo corte). */

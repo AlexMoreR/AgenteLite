@@ -443,7 +443,7 @@ export type VistaDelCoordinador = {
    * El uso del plan de Claude (26-oct-2026): porcentaje de la sesión y de la semana, el estado ("Pausado por uso de Claude"),
    * y el interruptor y el umbral de la pausa (lo que el CRM tiene guardado).
    */
-  usoDeClaude: { texto: string; estado: EstadoDelUsoDeClaude; activa: boolean; umbral: number; sesion: PausaUsoDelLatido["sesion"]; semana: PausaUsoDelLatido["semana"] };
+  usoDeClaude: { texto: string; estado: EstadoDelUsoDeClaude; activa: boolean; umbral: number; sesion: PausaUsoDelLatido["sesion"]; semana: PausaUsoDelLatido["semana"]; reiniciaEn: string | null };
   /**
    * La sesión de Claude en aizen1 (24-nov-2026), según el último latido. `texto` ("En pausa: sesión de Claude vencida desde…")
    * sale solo si está vencida, y entonces manda sobre el texto del uso de Claude.
@@ -840,6 +840,15 @@ async function hoyDelCoordinador(workspaceId: string, ahora: Date): Promise<HoyV
   return { ...hoy, trabajos: hoy.trabajos.slice(0, MAXIMO_DE_TRABAJOS_DE_HOY) };
 }
 
+/** "Pausado por uso de Claude hasta ..." si la pausa está activa, «pausado» y su reanudación sigue en el futuro; si no, null. */
+function pausaDeUsoVigenteTexto(pausa: LatidoGuardado["pausaUso"], ajuste: { activa: boolean; umbral: number }, ahora: Date): string | null {
+  if (!pausa?.pausado || !ajuste.activa) return null;
+  const hora = Date.parse(pausa.reiniciaEn ?? "");
+  if (!Number.isFinite(hora) || hora <= ahora.getTime()) return null;
+  const texto = textoDelUsoDeClaude(pausa, ajuste);
+  return texto.estado === "pausado" ? texto.texto : null;
+}
+
 /** La vista completa del panel para un negocio. Solo lee. */
 export async function vistaDelCoordinador(workspaceId: string, ahora = new Date()): Promise<VistaDelCoordinador> {
   const [latido, enMarcha, hoy, ajuste] = await Promise.all([
@@ -934,6 +943,8 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
           sinSenalMin: sinSenalMin ?? null,
           enLinea: !apagado,
           sesionClaudeTexto: textoDeSesionClaude(latido?.sesionClaude ?? null),
+          // La pausa por uso solo cuenta con el interruptor activo y mientras la reanudación esté en el futuro.
+          pausaDeUsoTexto: pausaDeUsoVigenteTexto(latido?.pausaUso ?? null, ajuste, ahora),
           limiteDeUso: { alcanzado: uso.limiteAlcanzado === true, texto: textoDelUso(uso, ahora) },
           trabajando,
           meta,
@@ -946,7 +957,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     esperandoAOtra: fila.esperandoAOtra,
     hoy,
     uso: { ...uso, texto: textoDelUso(uso, ahora) },
-    usoDeClaude: { ...textoDelUsoDeClaude(latido?.pausaUso ?? null, ajuste), activa: ajuste.activa, umbral: ajuste.umbral, sesion: latido?.pausaUso?.sesion ?? null, semana: latido?.pausaUso?.semana ?? null },
+    usoDeClaude: { ...textoDelUsoDeClaude(latido?.pausaUso ?? null, ajuste), activa: ajuste.activa, umbral: ajuste.umbral, sesion: latido?.pausaUso?.sesion ?? null, semana: latido?.pausaUso?.semana ?? null, reiniciaEn: latido?.pausaUso?.reiniciaEn ?? null },
     sesionClaude: {
       vencida: latido?.sesionClaude?.vencida === true,
       desde: latido?.sesionClaude?.desde ?? null,
