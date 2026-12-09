@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
+import { contactosInternos } from "@/features/chats/services/contactos-internos";
 import { saleDelKanban } from "@/lib/chat-resuelto";
+import { idsExcluidos, leerKanbanConfig } from "@/lib/kanban-config";
 import { prisma } from "@/lib/prisma";
 import { getContactTags } from "@/lib/chat-conversation-summary";
 import { enmascararSiEsTelefono, enmascararTelefono } from "@/lib/modo-monitoreo";
@@ -254,6 +256,30 @@ async function getOfficialChatKeysByCrmContact(workspaceId: string, contactIds: 
   return mapa;
 }
 
+/**
+ * Quien es del equipo y la configuracion del Kanban, pedidos UNA vez por carga. Si la consulta del
+ * equipo falla se sigue sin esa parte: el CRM se muestra como antes y no se cae.
+ */
+function cargarExclusiones(workspaceId: string) {
+  return [
+    contactosInternos(workspaceId).catch((error) => {
+      console.error("[crm] no se pudo saber quien es del equipo; se muestra sin esa exclusion", error);
+      return null;
+    }),
+    leerKanbanConfig(workspaceId),
+  ] as const;
+}
+
+/** Saca del Kanban y del Registro al equipo y a los numeros excluidos, ANTES de armar columnas y contadores. */
+function sacarExcluidos<T extends { id: string; phoneNumber: string }>(
+  contactos: T[],
+  internos: Awaited<ReturnType<typeof contactosInternos>> | null,
+  config: Awaited<ReturnType<typeof leerKanbanConfig>>,
+): T[] {
+  const fuera = idsExcluidos({ internos, config, contactos });
+  return fuera.size === 0 ? contactos : contactos.filter((contacto) => !fuera.has(contacto.id));
+}
+
 export async function getCrmData({
   workspaceId,
   workspaceName,
@@ -261,7 +287,8 @@ export async function getCrmData({
   channelIds = null,
   enmascararTelefonos = false,
 }: GetCrmDataInput): Promise<CrmData | null> {
-  const rawContacts = await prisma.contact.findMany({
+  const [contactosCrudos, internos, kanbanConfig] = await Promise.all([
+  prisma.contact.findMany({
     where: {
       workspaceId,
       // Los contactos marcados como ocultos (proveedores, personales, etc.) no entran al CRM.
@@ -303,7 +330,10 @@ export async function getCrmData({
         },
       },
     },
-  });
+  }),
+  ...cargarExclusiones(workspaceId),
+  ]);
+  const rawContacts = sacarExcluidos(contactosCrudos, internos, kanbanConfig);
 
   const transcripts = await buildContactTranscripts(rawContacts);
   // Solo para los que NO tienen chat del canal viejo: son los unicos que pueden necesitarlo.
@@ -367,7 +397,8 @@ export async function getCrmKanbanData({
   channelIds = null,
   enmascararTelefonos = false,
 }: GetCrmDataInput): Promise<CrmData | null> {
-  const rawContacts = await prisma.contact.findMany({
+  const [contactosCrudos, internos, kanbanConfig] = await Promise.all([
+  prisma.contact.findMany({
     where: {
       workspaceId,
       // Los contactos marcados como ocultos (proveedores, personales, etc.) no entran al CRM.
@@ -412,7 +443,10 @@ export async function getCrmKanbanData({
         },
       },
     },
-  });
+  }),
+  ...cargarExclusiones(workspaceId),
+  ]);
+  const rawContacts = sacarExcluidos(contactosCrudos, internos, kanbanConfig);
 
   /*
     Chat RESUELTO = fuera del Kanban de trabajo (ver lib/chat-resuelto). Solo sale de las columnas

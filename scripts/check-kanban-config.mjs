@@ -1,0 +1,150 @@
+// Pruebas de src/lib/kanban-config.ts (configuracion del Kanban y equipo fuera del Kanban).
+// Correr: npm run test:kanban-config
+import fs from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import ts from "typescript";
+
+const requireBase = createRequire(import.meta.url);
+
+// Base falsa en memoria: solo AppSetting.
+const guardado = new Map();
+const prisma = {
+  appSetting: {
+    findUnique: async ({ where }) => (guardado.has(where.key) ? { key: where.key, value: guardado.get(where.key) } : null),
+    upsert: async ({ where, create, update }) => {
+      guardado.set(where.key, guardado.has(where.key) ? update.value : create.value);
+      return {};
+    },
+  },
+};
+
+function cargar(relativo) {
+  const sourcePath = path.resolve(relativo);
+  const transpiled = ts.transpileModule(fs.readFileSync(sourcePath, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: sourcePath,
+  });
+  const mod = { exports: {} };
+  const requerir = (id) => {
+    if (id === "@/lib/prisma") return { prisma };
+    if (id.startsWith("@/")) {
+      const base = path.resolve("src", id.slice(2));
+      const archivo = [".ts", ".tsx", "/index.ts"].map((e) => base + e).find((f) => fs.existsSync(f));
+      return cargar(path.relative(process.cwd(), archivo ?? base));
+    }
+    return requireBase(id);
+  };
+  new Function("exports", "require", "module", "__filename", "__dirname", transpiled.outputText)(
+    mod.exports,
+    requerir,
+    mod,
+    sourcePath,
+    path.dirname(sourcePath),
+  );
+  return mod.exports;
+}
+
+const {
+  configPorDefecto,
+  normalizarConfig,
+  normalizarTelefono,
+  idsExcluidos,
+  leerKanbanConfig,
+  guardarKanbanConfig,
+  decidirGuardado,
+  claveDeKanbanConfig,
+} = cargar("src/lib/kanban-config.ts");
+
+const ETAPAS = ["NUEVO", "CALIFICADO", "PROPUESTA", "NEGOCIACION", "GANADO", "PERDIDO"];
+
+let pruebas = 0;
+async function prueba(nombre, fn) {
+  await fn();
+  pruebas += 1;
+  console.log(`ok - ${nombre}`);
+}
+
+await prueba("normalizarTelefono: +57, espacios y guiones dan las mismas variantes", () => {
+  const esperado = ["3001234567", "573001234567"];
+  assert.deepEqual(normalizarTelefono("+57 300-123-4567"), esperado);
+  assert.deepEqual(normalizarTelefono("3001234567"), esperado);
+  assert.deepEqual(normalizarTelefono("573001234567"), esperado);
+  assert.deepEqual(normalizarTelefono("abc"), []);
+  assert.deepEqual(normalizarTelefono(null), []);
+});
+
+const contactos = [
+  { id: "maria", phoneNumber: "573001112222" },
+  { id: "magilus", phoneNumber: "3009998888" },
+  { id: "cliente", phoneNumber: "3105556666" },
+];
+const internos = { equipoIds: ["maria"] };
+
+await prueba("exclusion por etiqueta EQUIPO (prendida por defecto) y apagada", () => {
+  const config = configPorDefecto();
+  assert.equal(config.excluirEtiquetaEquipo, true);
+  assert.deepEqual([...idsExcluidos({ internos, config, contactos })], ["maria"]);
+  const apagada = { ...config, excluirEtiquetaEquipo: false };
+  assert.equal(idsExcluidos({ internos, config: apagada, contactos }).size, 0);
+});
+
+await prueba("exclusion por numero (con y sin 57) y al quitarlo el contacto vuelve", () => {
+  const config = { ...configPorDefecto(), numerosExcluidos: ["+57 300-999-8888"] };
+  const fuera = idsExcluidos({ internos, config, contactos });
+  assert.deepEqual([...fuera].sort(), ["magilus", "maria"]);
+  const sin = { ...config, numerosExcluidos: [] };
+  assert.equal(idsExcluidos({ internos, config: sin, contactos }).has("magilus"), false);
+});
+
+await prueba("si 'internos' fallo (null) se sigue sin esa parte", () => {
+  const fuera = idsExcluidos({ internos: null, config: configPorDefecto(), contactos });
+  assert.equal(fuera.size, 0);
+});
+
+await prueba("normalizarConfig deja siempre el tablero Ventas con las 6 etapas", () => {
+  for (const basura of [null, undefined, 5, "x", [], {}, { tableros: "no" }, { tableros: [null, 3, {}] }, { tableros: [{ id: "otro", nombre: "Otro" }] }]) {
+    const c = normalizarConfig(basura);
+    assert.equal(c.tableros[0].id, "ventas");
+    assert.equal(c.tableros[0].nombre, "Ventas");
+    assert.deepEqual(c.tableros[0].columnas.map((x) => x.stage), ETAPAS);
+    assert.equal(c.excluirEtiquetaEquipo, true);
+  }
+  // Intentar quitar Ventas, o dejarle etapas incompletas, se corrige.
+  const c = normalizarConfig({
+    tableros: [{ id: "ventas", nombre: "Ventas", columnas: [{ stage: "GANADO", nombre: "Cerrados", oculta: true }, { stage: "XX" }] }],
+  });
+  assert.deepEqual(c.tableros[0].columnas.map((x) => x.stage), ETAPAS);
+  assert.equal(c.tableros[0].columnas[4].nombre, "Cerrados");
+  assert.equal(c.tableros[0].columnas[4].oculta, true);
+  assert.equal(c.tableros[0].columnas[0].nombre, "Nuevo");
+});
+
+await prueba("normalizarConfig limpia numeros basura y no pierde los buenos", () => {
+  const c = normalizarConfig({ numerosExcluidos: ["+57 300-123-4567", "hola", 12, "3001234567", null], excluirEtiquetaEquipo: false });
+  assert.deepEqual(c.numerosExcluidos, ["3001234567"]);
+  assert.equal(c.excluirEtiquetaEquipo, false);
+});
+
+await prueba("JSON danado o ausente = configuracion por defecto; guardar y leer es ida y vuelta", async () => {
+  assert.deepEqual(await leerKanbanConfig("ws1"), configPorDefecto());
+  guardado.set(claveDeKanbanConfig("ws1"), "{esto no es json");
+  assert.deepEqual(await leerKanbanConfig("ws1"), configPorDefecto());
+  assert.equal(claveDeKanbanConfig("ws1"), "crm:kanban:config:ws1");
+  await guardarKanbanConfig("ws1", { numerosExcluidos: ["3001234567"], excluirEtiquetaEquipo: false });
+  const leida = await leerKanbanConfig("ws1");
+  assert.deepEqual(leida.numerosExcluidos, ["3001234567"]);
+  assert.equal(leida.excluirEtiquetaEquipo, false);
+  assert.equal(leida.tableros[0].id, "ventas");
+});
+
+await prueba("decidirGuardado: 403 si no es administrador; 200 con config limpia si lo es", () => {
+  assert.deepEqual(decidirGuardado({ esAdmin: false, cuerpo: { excluirEtiquetaEquipo: false } }), { status: 403 });
+  const ok = decidirGuardado({ esAdmin: true, cuerpo: { excluirEtiquetaEquipo: false } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.config.excluirEtiquetaEquipo, false);
+  assert.equal(ok.config.tableros[0].id, "ventas");
+});
+
+console.log(`\n${pruebas} pruebas ok`);

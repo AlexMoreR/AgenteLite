@@ -105,6 +105,7 @@
     "test:motores-viejos": "node scripts/check-motores-viejos.mjs",
     "test:equipo-nombre": "node scripts/check-equipo-nombre.mjs",
     "test:fallas-crm": "node scripts/check-fallas-crm.mjs",
+    "test:kanban-config": "node scripts/check-kanban-config.mjs",
     "test:actualizacion-automatica": "node scripts/check-actualizacion-automatica.mjs",
     "test:version-del-crm": "node scripts/check-version-del-crm.mjs",
     "test:marca-magilus": "node scripts/check-marca-magilus.mjs",
