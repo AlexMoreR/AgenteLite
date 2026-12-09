@@ -3,6 +3,7 @@ import { getCrmData, getCrmKanbanData } from "@/features/crm";
 import { leerColaboradores, leerMonitores } from "@/lib/channel-collaborators";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { canalesQueMonitorea } from "@/lib/modo-monitoreo";
+import { leerKanbanConfig } from "@/lib/kanban-config";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
 import { prisma } from "@/lib/prisma";
 
@@ -131,8 +132,13 @@ export async function getAuthorizedCrmKanbanData(pedido = "") {
     redirect("/cliente");
   }
 
+  // Solo dueño y administradores ven el menu de configuracion; el servidor igual rechaza el guardado.
+  const kanbanConfig = await leerKanbanConfig(access.workspaceId);
+
   return {
     ...data,
+    esAdmin: esJefe,
+    kanbanConfig,
     soloLectura: esMonitora,
     asesoras: eligeAsesora ? asesoras : [],
     asesoraElegida: eligeAsesora ? (verComoUserId ?? "") : "",

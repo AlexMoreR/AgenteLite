@@ -31,6 +31,8 @@ export default async function ClienteCrmKanbanPage({ searchParams }: PageProps) 
         columns={data.columns}
         referenceNow={data.generatedAt}
         soloLectura={data.soloLectura}
+        esAdmin={data.esAdmin}
+        kanbanConfig={data.kanbanConfig}
         filtroExtra={
           data.asesoras.length > 0 ? (
             <SelectorDeAsesora asesoras={data.asesoras} elegida={data.asesoraElegida} />

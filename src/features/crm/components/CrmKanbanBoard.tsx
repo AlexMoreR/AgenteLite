@@ -30,6 +30,8 @@ import {
 } from "../domain/crm-config";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { KanbanConfigMenu } from "./KanbanConfigMenu";
+import type { KanbanConfig } from "@/lib/kanban-config";
 import { CampoDeCotizacion } from "./CampoDeCotizacion";
 import { normalizarCotizacion } from "../domain/cotizacion-de-gestion";
 
@@ -368,6 +370,8 @@ export function CrmKanbanBoard({
   referenceNow,
   soloLectura = false,
   filtroExtra,
+  esAdmin = false,
+  kanbanConfig,
 }: {
   columns: CrmColumn[];
   referenceNow: string;
@@ -375,6 +379,9 @@ export function CrmKanbanBoard({
   soloLectura?: boolean;
   /** Control que se suma a la fila de filtros (hoy: el selector de asesora). */
   filtroExtra?: React.ReactNode;
+  /** Dueño o administrador: ve el menu de tres puntos para configurar el Kanban. */
+  esAdmin?: boolean;
+  kanbanConfig?: KanbanConfig;
 }) {
   const [localColumns, setLocalColumns] = React.useState(columns);
   const [query, setQuery] = React.useState("");
@@ -616,6 +623,7 @@ export function CrmKanbanBoard({
             ))}
           </SelectContent>
         </Select>
+        {esAdmin && kanbanConfig ? <KanbanConfigMenu config={kanbanConfig} /> : null}
       </div>
 
     <div className="overflow-x-auto pb-2">
