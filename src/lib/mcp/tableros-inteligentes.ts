@@ -213,7 +213,8 @@ const PROPIEDAD_RESPONSABLE = {
  */
 export async function pedidaPorDeArgumento(contexto: ContextoTablero, valor: unknown): Promise<string | undefined> {
   if (valor === undefined || valor === null) return undefined;
-  const texto = typeof valor === "string" ? valor.trim() : "";
+  if (typeof valor !== "string") throw new Error("pedida_por tiene que ser un texto: el nombre de una persona del Equipo, 'agente' o 'alexander'.");
+  const texto = valor.trim();
   if (!texto) return "";
   const fijo = texto.toUpperCase();
   if (fijo === "AGENTE" || fijo === "ALEXANDER") return fijo;
