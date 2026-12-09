@@ -11,10 +11,10 @@ export const dynamic = "force-dynamic";
 /*
   POST /api/trabajador/tablero/tomar — el trabajador pregunta (cada minuto) si hay algo que hacer.
 
-  Cuerpo (opcional): `{ maxParalelo, excluir }`. Pasa a ERROR las que se le vencieron y, si tiene en
+  Cuerpo (opcional): `{ maxParalelo, excluir }`. Suelta las que llevan 10 min sin latido (vuelven a la fila, sin gastar intentos; es la misma regla del reloj de cada minuto), pasa a ERROR las que se pasaron del tope de su etapa y, si tiene en
   las manos menos de `maxParalelo` (1 si no viene), reclama UNA tarjeta (la que más espera, salvo las
   de `excluir`) en APROBADO, PLAN_APROBADO o SUBIENDO pendiente, de forma atómica. Contesta
-  `{ ok, tarjeta: null, motivo: "nada" | "ocupado" }` o `{ ok, tarjeta, hacer: "planear" | "construir" | "subir" }`.
+  `{ ok, tarjeta: null, motivo: "nada" | "ocupado" }` o `{ ok, tarjeta, hacer: "planear" | "construir" | "subir" }`; la tarjeta trae `tomadaEn` (cuándo la tomó; el latido la puede devolver para que otra sesión no la pise).
   Ver services/trabajador.ts. Si el cerebro (Google Drive) tiene algo que toca la tarjeta, va en `tarjeta.cerebro`.
   Solo Features (23-nov-2026): con `areaPermitidaId` (en el cuerpo o en la query; si no viene, el último que mandó el latido)
   no toma una de fuera de esa Área que nunca se empezó (intentos = 0). Sin ninguno, como siempre.

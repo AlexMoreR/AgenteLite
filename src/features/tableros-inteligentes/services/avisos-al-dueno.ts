@@ -49,7 +49,7 @@ import {
   type TarjetaEnFila,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
-import { REPOS_DEL_TRABAJADOR, TOPE_DE_REPARACIONES, dudaQueSigueSinAvisar, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaAvisada, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
+import { REPOS_DEL_TRABAJADOR, MUERTES_PARA_AVISAR, TOPE_DE_REPARACIONES, debeAvisarSesionesMuertas, sesionesMuertasSeguidas, textoDelAvisoDeSesionMuerta, dudaQueSigueSinAvisar, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaAvisada, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
 import { SQL_FUERA_POR_LA_VIA } from "./sql-trabajador";
 import { dondeTableroVivo } from "./tableros-archivados";
 import { tituloCorto } from "./resumen-corto";
@@ -1437,6 +1437,64 @@ async function revisarAvisosDelNegocio(workspaceId: string, ahora: Date): Promis
   });
   await guardarEstadoDeAvisos(workspaceId, estado);
   return { enviados: envio.salio ? 1 : 0 };
+}
+
+/** Cuándo salió el último aviso de sesión muerta de un negocio (AppSetting, ISO). Uno por negocio, no por tarjeta. */
+export const claveAvisoSesionMuerta = (workspaceId: string) => `tablero:avisos-dueno:sesion-muerta:${workspaceId}`;
+
+/**
+ * Sesiones muertas seguidas (9-dic-2026): si alguna tarjeta del negocio lleva MUERTES_PARA_AVISAR (3) o más muertes seguidas
+ * (resultado.sesionesMuertas.seguidas, que cuenta el reloj al soltar el candado sin latido), le avisa a Alexander por WhatsApp con el
+ * título y el motivo, y lo deja en la página de alertas. Como mucho 1 aviso cada 2 h por negocio, nunca de 9 p. m. a 7 a. m. y solo con
+ * los avisos prendidos. Nunca lanza. Devuelve cuántos WhatsApp salieron (0 o 1).
+ */
+export async function revisarSesionesMuertas(workspaceId: string, ahora: Date = new Date()): Promise<number> {
+  try {
+    const tarjetas = await prisma.tarjetaTablero.findMany({
+      where: {
+        tablero: { workspaceId },
+        borradoEn: null,
+        estado: { in: ["APROBADO", "PLAN_APROBADO", "SUBIENDO", "PLANEANDO", "EN_CURSO"] },
+        resultado: { path: ["sesionesMuertas", "seguidas"], gte: MUERTES_PARA_AVISAR },
+      },
+      select: { id: true, numero: true, titulo: true, resultado: true },
+    });
+    const peor = tarjetas
+      .map((tarjeta) => ({ ...tarjeta, seguidas: sesionesMuertasSeguidas(tarjeta.resultado) }))
+      .filter((tarjeta) => tarjeta.seguidas >= MUERTES_PARA_AVISAR)
+      .sort((a, b) => b.seguidas - a.seguidas)[0];
+    if (!peor) return 0;
+    if (!(await avisosPrendidos(workspaceId))) return 0;
+    const clave = claveAvisoSesionMuerta(workspaceId);
+    const guardado = await prisma.appSetting.findUnique({ where: { key: clave }, select: { value: true } });
+    const ultimo = guardado?.value ? new Date(guardado.value) : null;
+    if (!debeAvisarSesionesMuertas(peor.seguidas, ultimo && !Number.isNaN(ultimo.getTime()) ? ultimo : null, ahora)) return 0;
+    const texto = textoDelAvisoDeSesionMuerta({ titulo: tituloCorto(peor.titulo), seguidas: peor.seguidas, codigo: `T-${peor.numero}` });
+    await registrarAlerta({
+      workspaceId,
+      clave: `coord:sesion-muerta:${peor.id}`,
+      prioridad: "MEDIA",
+      titulo: `T-${peor.numero}: la sesión se murió ${peor.seguidas} veces seguidas`,
+      detalle: texto,
+      origen: ORIGEN_COORDINADOR,
+      refrescar: false,
+    });
+    const envio = await enviarAlDueno(workspaceId, texto);
+    // Se anota el aviso aunque no salga el WhatsApp (queda en la página): no se reintenta cada minuto, tope 1 cada 2 h.
+    await guardarAjuste(clave, ahora.toISOString());
+    return envio.salio ? 1 : 0;
+  } catch (error) {
+    console.error("[avisos-al-dueno] no se pudo revisar las sesiones muertas", { workspaceId, error: error instanceof Error ? error.message : String(error) });
+    return 0;
+  }
+}
+
+/** La vuelta del reloj (cada minuto): revisa las sesiones muertas de cada negocio con tableros. Devuelve cuántos WhatsApp salieron. */
+export async function revisarSesionesMuertasDeTodos(ahora: Date = new Date()): Promise<number> {
+  const negocios = await prisma.tableroInteligente.findMany({ distinct: ["workspaceId"], select: { workspaceId: true } });
+  let salieron = 0;
+  for (const { workspaceId } of negocios) salieron += await revisarSesionesMuertas(workspaceId, ahora);
+  return salieron;
 }
 
 /** La vuelta del reloj (cada minuto): revisa cada negocio con tableros. Nunca lanza por un negocio. */

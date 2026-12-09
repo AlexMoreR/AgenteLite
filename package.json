@@ -11,6 +11,7 @@
     "test:sql-version-postgres": "node scripts/check-sql-version-postgres.mjs",
     "test:version-postgres-de-pruebas": "node scripts/check-version-postgres-de-pruebas.mjs",
     "test:commercial-stage": "node scripts/check-commercial-stage.mjs",
+    "test:tablero-candado-sin-latido": "node scripts/check-tablero-candado-sin-latido.mjs",
     "test:origen-ventas": "node scripts/check-origen-ventas.mjs",
     "test:origen-del-cliente": "node scripts/check-origen-del-cliente.mjs",
     "test:origen-web": "node scripts/check-origen-web.mjs",

@@ -453,10 +453,13 @@ export function topeDeLaEtapa(etapa: EtapaDelTrabajador, lugar?: LugarDeConstruc
 }
 
 /**
- * Sin latido, el candado vence a los 5 minutos (así un Coordinador que se apagó se nota pronto). Cada
- * latido lo corre otros 5 minutos, nunca más allá del tope de la etapa.
+ * Sin latido, el candado vence a los 10 minutos (así un Coordinador que se apagó se nota pronto). Cada
+ * latido lo corre otros 10 minutos, nunca más allá del tope de la etapa. Es la misma cifra de la regla
+ * `candadoSinLatido` (9-dic-2026): el candado y la regla dicen lo mismo.
  */
-export const MINUTOS_DE_GRACIA_DEL_LATIDO = 5;
+export const MINUTOS_DE_GRACIA_DEL_LATIDO = 10;
+/** Minutos sin latido tras los que el reloj del CRM suelta la tarjeta (no espera a que el Coordinador pida /tomar). */
+export const MINUTOS_SIN_LATIDO = 10;
 
 /** Qué etapa empieza cuando el Coordinador toma una tarjeta en ese estado, y a qué estado pasa. */
 export const AL_TOMAR: Partial<Record<EstadoTarjetaTablero, { etapa: EtapaDelTrabajador; a: EstadoTarjetaTablero }>> = {
@@ -482,6 +485,101 @@ const MINUTO = 60_000;
 export function vencimientoDelCandado(etapa: EtapaDelTrabajador, iniciadoEn: Date, ahora: Date, lugar?: LugarDeConstruccion | null): Date {
   const tope = iniciadoEn.getTime() + topeDeLaEtapa(etapa, lugar) * MINUTO;
   return new Date(Math.min(ahora.getTime() + MINUTOS_DE_GRACIA_DEL_LATIDO * MINUTO, tope));
+}
+
+/**
+ * ¿El candado de esta tarjeta se suelta por falta de latido? (9-dic-2026) Es verdad si está PLANEANDO, EN_CURSO o SUBIENDO, tiene
+ * candado y ya pasaron MINUTOS_SIN_LATIDO desde el último latido (o desde que se tomó, si nunca latió), siempre que eso pase ANTES
+ * del tope de su etapa. Pasado el tope no es "sesión muerta": sigue la regla de siempre (ERROR por tiempo agotado).
+ */
+export function candadoSinLatido(
+  tarjeta: {
+    estado: string;
+    trabajoVenceEn?: Date | null;
+    trabajoIniciadoEn?: Date | null;
+    ultimoLatidoEn?: Date | null;
+    resultado?: unknown;
+  },
+  ahora: Date,
+): boolean {
+  const etapa = ETAPA_DEL_ESTADO[tarjeta.estado as EstadoTarjetaTablero];
+  if (!etapa || !tarjeta.trabajoVenceEn || !tarjeta.trabajoIniciadoEn) return false;
+  const iniciado = tarjeta.trabajoIniciadoEn.getTime();
+  const ultimo = Math.max(iniciado, tarjeta.ultimoLatidoEn?.getTime() ?? 0);
+  const sinLatidoDesde = ultimo + MINUTOS_SIN_LATIDO * MINUTO;
+  if (ahora.getTime() < sinLatidoDesde) return false;
+  const construccion = tarjeta.resultado && typeof tarjeta.resultado === "object" ? (tarjeta.resultado as { construccion?: { lugar?: unknown } }).construccion : null;
+  const lugar = construccion?.lugar === "nube" || construccion?.lugar === "orquestador" ? construccion.lugar : null;
+  const tope = iniciado + topeDeLaEtapa(etapa, etapa === "construir" ? lugar : null) * MINUTO;
+  return sinLatidoDesde < tope;
+}
+
+/**
+ * ¿Se acepta el latido de esta sesión? Devuelve null si sí, o el motivo (la ruta contesta 409 y el Coordinador corta esa sesión):
+ * la tarjeta ya se soltó o no tiene candado, el candado venció, pasaron MINUTOS_SIN_LATIDO sin latido (el reloj la suelta) o
+ * `tomadaEn` (cuándo la tomó la sesión que late) no es la toma de hoy: otra sesión la tiene. Sin `tomadaEn` (Coordinador viejo) no se compara.
+ */
+export function motivoDeRechazoDelLatido(
+  tarjeta: Parameters<typeof candadoSinLatido>[0],
+  ahora: Date,
+  tomadaEn?: unknown,
+): string | null {
+  const etapa = ETAPA_DEL_ESTADO[tarjeta.estado as EstadoTarjetaTablero];
+  if (!etapa || !tarjeta.trabajoVenceEn || tarjeta.trabajoVenceEn.getTime() <= ahora.getTime() || !tarjeta.trabajoIniciadoEn) {
+    return "El candado de esta tarjeta ya venció o se soltó: corta la sesión (otra sesión la puede tomar).";
+  }
+  const toma = typeof tomadaEn === "string" ? new Date(tomadaEn) : null;
+  if (toma && !Number.isNaN(toma.getTime()) && toma.getTime() !== tarjeta.trabajoIniciadoEn.getTime()) {
+    return "Otra sesión tiene esta tarjeta: corta la sesión.";
+  }
+  if (candadoSinLatido(tarjeta, ahora)) return "Esta sesión estuvo mucho tiempo sin latido: la tarjeta vuelve a la fila. Corta la sesión.";
+  return null;
+}
+
+/* ── sesiones muertas seguidas (9-dic-2026) ── */
+
+/** Desde cuántas muertes seguidas de la misma tarjeta se le avisa a Alexander. */
+export const MUERTES_PARA_AVISAR = 3;
+/** Mínimo de horas entre dos avisos de sesión muerta (por negocio). */
+export const HORAS_ENTRE_AVISOS_DE_SESION_MUERTA = 2;
+/** La marca de causa externa: el Coordinador de hoy (diagnostico.mjs) tampoco la cuenta como intento real. */
+export const CAUSA_DE_SESION_MUERTA = `[causa externa] sesión muerta: sin latido hace ${MINUTOS_SIN_LATIDO} min; vuelve a la fila (no cuenta)`;
+/** La línea del historial de la tarjeta cuando el reloj suelta una sesión muerta. */
+export const NOTA_DE_SESION_MUERTA = `sesión muerta: sin latido hace ${MINUTOS_SIN_LATIDO} min; vuelve a la fila (no cuenta)`;
+
+/** Las muertes seguidas que lleva una tarjeta (resultado.sesionesMuertas.seguidas); 0 si no hay. */
+export function sesionesMuertasSeguidas(resultado: unknown): number {
+  const bloque = resultado && typeof resultado === "object" ? (resultado as { sesionesMuertas?: { seguidas?: unknown } }).sesionesMuertas : null;
+  const n = bloque && typeof bloque === "object" ? Number(bloque.seguidas) : 0;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** El resultado sin la cuenta de muertes seguidas: la tarjeta terminó una etapa bien. */
+export function sinSesionesMuertas<T extends Record<string, unknown>>(resultado: T): Omit<T, "sesionesMuertas"> {
+  const { sesionesMuertas: _cuenta, ...resto } = resultado;
+  void _cuenta;
+  return resto;
+}
+
+/**
+ * ¿Hay que avisarle a Alexander de las sesiones muertas? Desde la 3.ª muerte seguida de alguna tarjeta, como mucho 1 aviso cada
+ * 2 horas por negocio y nunca en el silencio de 9 p. m. a 7 a. m. (hora de Bogotá, UTC-5). `ultimoAviso` = cuándo salió el último.
+ */
+export function debeAvisarSesionesMuertas(seguidas: number, ultimoAviso: Date | null | undefined, ahora: Date): boolean {
+  if (seguidas < MUERTES_PARA_AVISAR) return false;
+  const hora = new Date(ahora.getTime() - 5 * 60 * MINUTO).getUTCHours();
+  if (hora >= 21 || hora < 7) return false;
+  if (ultimoAviso && ahora.getTime() - ultimoAviso.getTime() < HORAS_ENTRE_AVISOS_DE_SESION_MUERTA * 60 * MINUTO) return false;
+  return true;
+}
+
+/** El WhatsApp: el título, cuántas veces y el motivo (máximo 3 líneas). */
+export function textoDelAvisoDeSesionMuerta(tarjeta: { titulo: string; seguidas: number; codigo?: string | null }): string {
+  const nombre = tarjeta.codigo ? `${tarjeta.codigo} «${tarjeta.titulo}»` : `«${tarjeta.titulo}»`;
+  return [
+    `⚠️ ${nombre}: la sesión se murió ${tarjeta.seguidas} veces seguidas (se quedó sin latido).`,
+    "Motivo: la sesión del Coordinador se muere y la tarjeta vuelve a la fila (no gasta intentos ni pasa a ERROR).",
+  ].join("\n");
 }
 
 // Tres líneas (qué falló, qué se probó, qué necesita del dueño), igual que el resumen de una escalada.
@@ -1920,6 +2018,9 @@ export const CATEGORIAS_DE_INTENTO = [
   // 29-nov-2026: el agente anota que le faltó una decisión del dueño y asumió algo (acción "decision-faltante"). Es solo un
   // registro: NO cuenta como intento y no cambia el estado de la tarjeta.
   "decision_faltante",
+  // 9-dic-2026: la sesión del Coordinador dejó de latir 10 min y el reloj del CRM soltó la tarjeta. No cuenta como intento ni como
+  // espera seguida, y nunca lleva a ERROR (queda en el historial marcada «no cuenta»).
+  "sesion_muerta",
   "otra",
 ] as const;
 export type CategoriaDeIntento = (typeof CATEGORIAS_DE_INTENTO)[number];
@@ -2072,7 +2173,7 @@ export function cuentaComoIntentoReal(intento: IntentoParaContar | null | undefi
   if (NO_CUENTAN_COMO_INTENTO.has(categoria)) return false;
   // 29-nov-2026: «decisión faltante» es solo un registro de lo que el agente asumió, no una falla de la tarea. Va aparte de
   // NO_CUENTAN_COMO_INTENTO porque esa lista tiene que ser igual a la de trabajador-tablero/lib/diagnostico.mjs.
-  if (categoria === "decision_faltante") return false;
+  if (categoria === "decision_faltante" || categoria === "sesion_muerta") return false;
   // La reversión "falsa" no es falla del código; las esperas por causa externa llevan su marca o su acción propia.
   if (categoria === "reversion_falsa" || /reversi[oó]n falsa|no suma al tope de subidas/i.test(String(intento.causa ?? ""))) return false;
   if (intento.accion === "depender" || intento.accion === "causa_externa" || String(intento.causa ?? "").includes(MARCA_DE_CAUSA_EXTERNA)) return false;
@@ -2127,8 +2228,10 @@ export function puedeReparar(reparaciones: number): Veredicto {
 /** Las esperas seguidas: las filas que no cuentan como intento después de la última que sí cuenta (lista del más viejo al más nuevo). */
 export function esperasSeguidas(intentos: readonly { cuentaComoIntento: boolean; categoria?: string }[]): number {
   let esperas = 0;
-  // Las filas "decision_faltante" son solo un registro: ni cuentan como intento ni como espera.
-  for (let i = intentos.length - 1; i >= 0 && !intentos[i].cuentaComoIntento; i -= 1) if (intentos[i].categoria !== "decision_faltante") esperas += 1;
+  // Las filas "decision_faltante" y "sesion_muerta" son solo un registro: ni cuentan como intento ni como espera.
+  for (let i = intentos.length - 1; i >= 0 && !intentos[i].cuentaComoIntento; i -= 1) {
+    if (intentos[i].categoria !== "decision_faltante" && intentos[i].categoria !== "sesion_muerta") esperas += 1;
+  }
   return esperas;
 }
 

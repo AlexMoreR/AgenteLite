@@ -26,12 +26,13 @@ import { aprobarPlanesListosQueEsperan, aprobarSolasLasPendientes } from "@/feat
 import { prepararFeaturesDeTodos } from "@/features/tableros-inteligentes/services/preparar-features";
 import { sincronizarCerebroDeTodos } from "@/features/cerebro/services/sincronizar-negocio";
 import { revisarAlertaDeConexion } from "@/features/cerebro/services/alerta-de-conexion";
-import { revisarAvisosAlDueno } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { revisarAvisosAlDueno, revisarSesionesMuertasDeTodos } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
 import { anotarVersionQueCorre, enviarResumenDiarioAlDueno } from "@/features/tableros-inteligentes/services/resumen-diario";
 import { revisarAvisosDeTerminadas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { revisarAvisoAlQuePidio } from "@/features/tableros-inteligentes/services/aviso-al-que-pidio";
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
 import { archivarLasHechas, archivarLasTerminadas } from "@/features/tableros-inteligentes/services/archivadas";
+import { liberarCandadosSinLatido } from "@/features/tableros-inteligentes/services/trabajador";
 import { moverTareasAFeatures } from "@/features/tableros-inteligentes/services/tareas-a-features";
 import { barrerEtapasDeTodos } from "@/features/crm/services/barrido-de-etapas";
 import { revisarMensajesIndescifrables } from "@/features/mensajes-indescifrables/servicios/revision";
@@ -332,6 +333,17 @@ async function handleCron(request: Request) {
     Sin nada pendiente son un par de lecturas; en segundo plano.
   */
   after(async () => {
+    try {
+      // Candado sin latido (9-dic-2026): la tarjeta cuya sesión del Coordinador no late hace 10 min vuelve sola a la fila (sin gastar
+      // intentos ni pasar a ERROR), aunque el Coordinador no pida nada; y de la 3.ª muerte seguida de una tarjeta se avisa a Alexander
+      // (máx. 1 cada 2 h, nunca de noche). Va antes de los avisos al dueño.
+      await conCandado("tablero-candados-sin-latido", async () => {
+        await liberarCandadosSinLatido();
+        await revisarSesionesMuertasDeTodos();
+      });
+    } catch (error) {
+      console.error("[cron/follows] candados sin latido del tablero error", error);
+    }
     try {
       // Features solas (24-nov-2026): prepara lo que cuelga de Features (Idea -> Tarea, repo por el texto, partir en dos o
       // preguntar) y lo pasa a la aprobación de siempre. Interruptor tablero:features-solas:<negocio> (prendido sin fila).
