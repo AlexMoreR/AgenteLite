@@ -548,6 +548,21 @@ await prueba("los de más de 12 h quedan NO_SE_AVISO y los que aún no llegan a 
   assert.equal(enviados.length, 1);
 });
 
+await prueba("si falla algo después de apartarlo y antes de mandar, no queda en ENVIANDO: pasa a FALLO", async () => {
+  reiniciar();
+  const r = await sembrar({});
+  const dep = { ...dependencias(), numerosPermitidos: async () => { throw new Error("la base se cayó"); } };
+  const silencio = console.error;
+  console.error = () => {};
+  try {
+    await avisos.procesarAvisosVencidos(dep, T0);
+  } finally {
+    console.error = silencio;
+  }
+  assert.equal(enviados.length, 0);
+  assert.equal(estadoDe(r.id).aviso, "FALLO");
+});
+
 await prueba("un recordatorio con error no frena a los demás y la vuelta respeta el límite", async () => {
   reiniciar();
   const primero = await sembrar({ texto: "uno", fechaHora: minutos(-3) });
