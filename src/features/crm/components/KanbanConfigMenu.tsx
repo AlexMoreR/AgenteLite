@@ -154,8 +154,8 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
                   <Input
                     value={nuevo}
                     inputMode="tel"
-                    placeholder="Número, por ejemplo 3001234567"
-                    className="h-11 sm:h-9"
+                    placeholder="Ej. 3001234567"
+                    className="h-11 min-w-0 flex-1 sm:h-9"
                     onChange={(event) => {
                       setNuevo(event.target.value);
                       setAviso("");

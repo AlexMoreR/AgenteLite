@@ -611,8 +611,9 @@ export function CrmKanbanBoard({
             </button>
           ) : null}
         </div>
+        <div className="flex w-full items-center gap-2 lg:w-auto">
         <Select value={dateRange} onValueChange={(value) => setDateRange(value as CrmDateRange)}>
-          <SelectTrigger className="h-9 w-full bg-card shadow-xs sm:w-auto sm:min-w-40" aria-label="Filtrar por rango de dias">
+          <SelectTrigger className="h-9 min-w-0 flex-1 bg-card shadow-xs sm:w-auto sm:flex-none sm:min-w-40" aria-label="Filtrar por rango de dias">
             <SelectValue>{(value) => getCrmDateRangeLabel(value as string)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -624,6 +625,7 @@ export function CrmKanbanBoard({
           </SelectContent>
         </Select>
         {esAdmin && kanbanConfig ? <KanbanConfigMenu config={kanbanConfig} /> : null}
+        </div>
       </div>
 
     <div className="overflow-x-auto pb-2">
