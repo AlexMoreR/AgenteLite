@@ -2213,6 +2213,12 @@ model TarjetaTablero {
   archivadaEn       DateTime?
   /// Cuándo terminó (último cambio a HECHO o FALLIDO), guardado al archivarla.
   terminadaEn       DateTime?
+  /// Quién pidió la tarjeta (9-dic-2026): el userId de una persona activa del Equipo, la palabra 'AGENTE' o la palabra 'ALEXANDER'. Es texto sin llave foránea: si la persona sale del equipo, el nombre sigue en pedidaPorNombre.
+  pedidaPor         String?
+  /// El nombre de quien la pidió, guardado al ponerlo (se completa solo desde pedidaPor).
+  pedidaPorNombre   String?
+  /// Cuántas veces se reabrió la tarjeta después de darla por lista (para el aviso de la parte 3).
+  reaperturas       Int                @default(0)
   responsable   User?              @relation("TarjetaResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
   tablero       TableroInteligente @relation(fields: [tableroId], references: [id], onDelete: Cascade)
   tipo          TipoTarjeta        @relation(fields: [tipoId], references: [id], onDelete: Restrict)

@@ -123,6 +123,8 @@
     "test:tablero-numero-migracion": "node scripts/check-tablero-numero-migracion.mjs",
     "test:tablero-aprobacion-automatica": "node scripts/check-tablero-aprobacion-automatica.mjs",
     "test:tablero-responsable-migracion": "node scripts/check-tablero-responsable-migracion.mjs",
+    "test:tablero-pedida-por": "npx tsx --test src/features/tableros-inteligentes/services/pedida-por.test.ts",
+    "test:tablero-pedida-por-migracion": "node scripts/check-tablero-pedida-por-migracion.mjs",
     "test:tablero-responsable": "node scripts/check-tablero-responsable.mjs",
     "test:tablero-vistas": "node scripts/check-tablero-vistas.mjs",
     "test:tablero-mover-y-archivar": "node scripts/check-tablero-mover-y-archivar.mjs",

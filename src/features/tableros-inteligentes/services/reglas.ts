@@ -526,6 +526,31 @@ export function puedeAsignarResponsable(soloDe: string | null, duenoDelTablero: 
   return soloDe === null || (duenoDelTablero !== null && soloDe === duenoDelTablero);
 }
 
+/** Las dos palabras que valen como «quién pidió» además de una persona del Equipo (9-dic-2026). */
+export const PEDIDA_POR_AGENTE = "AGENTE";
+export const PEDIDA_POR_ALEXANDER = "ALEXANDER";
+const NOMBRE_DE_PEDIDA_POR: Record<string, string> = { [PEDIDA_POR_AGENTE]: "Agente", [PEDIDA_POR_ALEXANDER]: "Alexander" };
+
+/**
+ * Valida «quién pidió la tarjeta»: el userId EXACTO de una persona activa del negocio, 'AGENTE' o 'ALEXANDER' (sin importar
+ * mayúsculas). Cualquier otro valor se rechaza. El nombre sale de la persona o de la palabra: el que venga aparte se ignora.
+ * undefined = no vino (no cambia); null o vacío = quitar.
+ */
+export function pedidaPorValida(
+  pedido: unknown,
+  miembros: readonly MiembroDelNegocio[],
+): { pedidaPor: string; pedidaPorNombre: string } | null | undefined | { error: string } {
+  if (pedido === undefined) return undefined;
+  if (pedido === null || (typeof pedido === "string" && !pedido.trim())) return null;
+  if (typeof pedido !== "string") return { error: "pedida_por va como texto." };
+  const texto = pedido.trim();
+  const palabra = texto.toUpperCase();
+  if (NOMBRE_DE_PEDIDA_POR[palabra]) return { pedidaPor: palabra, pedidaPorNombre: NOMBRE_DE_PEDIDA_POR[palabra] };
+  const persona = miembros.find((miembro) => miembro.userId === texto);
+  if (persona) return { pedidaPor: persona.userId, pedidaPorNombre: persona.nombre };
+  return { error: "pedida_por tiene que ser una persona activa del Equipo, 'AGENTE' o 'ALEXANDER'." };
+}
+
 /** ¿El cambio toca únicamente al responsable? Asignar no reinicia la aprobación ni el estado. */
 export function soloCambiaResponsable(campos: readonly string[]): boolean {
   return campos.length > 0 && campos.every((campo) => campo === "responsableId");
@@ -537,7 +562,7 @@ export function soloCambiaResponsable(campos: readonly string[]): boolean {
  * revisar...) y su plan, no se recalcula el riesgo y se puede aunque el Coordinador la tenga en las manos.
  * Lo demás (título, detalle, tipo, repo, riesgo, zona protegida, link) sigue la regla de editar de siempre.
  */
-export const CAMPOS_DE_MOVIMIENTO = ["padreId", "area", "orden", "fecha", "responsableId"] as const;
+export const CAMPOS_DE_MOVIMIENTO = ["padreId", "area", "orden", "fecha", "responsableId", "pedidaPor", "pedidaPorNombre"] as const;
 
 /** ¿El cambio (los campos que de verdad cambian) solo mueve la tarjeta? Sin cambios no es "mover". */
 export function soloMueve(campos: readonly string[]): boolean {

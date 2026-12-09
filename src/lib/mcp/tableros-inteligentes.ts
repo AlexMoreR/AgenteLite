@@ -207,6 +207,32 @@ const PROPIEDAD_RESPONSABLE = {
     "A quién se le asigna la tarjeta: el nombre o el email de una persona activa del negocio (por ejemplo 'Emanuel'). Si el nombre coincide con más de una persona, da error y pide el email. La persona la ve en 'Asignadas a mí' aunque esté en un tablero que no es suyo. Opcional.",
 } as const;
 
+const PROPIEDAD_PEDIDA_POR = {
+  type: "string",
+  description:
+    "Quién pidió la tarjeta (a quien se le avisará cuando quede lista): el nombre o el email de una persona activa del Equipo, 'agente' o 'alexander'. Si crear_tarjeta no lo trae, se toma quien dicta, es decir, el dueño de la clave. Vacío para quitarlo. Opcional.",
+} as const;
+
+/**
+ * pedida_por tal como llega: undefined si no vino, null o vacío para quitar, 'agente' / 'alexander' tal cual, y para una
+ * persona del Equipo su userId (se busca por nombre o email; si hay dudas, error). En crear_tarjeta, sin valor se toma quien
+ * dicta (el dueño de la clave), si es una persona activa del Equipo.
+ */
+async function pedidaPorDeArgs(contexto: Contexto, pedido: unknown, alCrear: boolean): Promise<string | null | undefined> {
+  if (pedido === undefined) {
+    if (!alCrear) return undefined;
+    const quienDicta = (await miembrosDelNegocio(contexto.workspaceId)).find((miembro) => miembro.userId === contexto.userId);
+    return quienDicta ? quienDicta.userId : undefined;
+  }
+  if (pedido === null || (typeof pedido === "string" && !pedido.trim())) return null;
+  if (typeof pedido !== "string") throw new Error("pedida_por va como texto.");
+  const palabra = pedido.trim().toUpperCase();
+  if (palabra === "AGENTE" || palabra === "ALEXANDER") return palabra;
+  const elegido = elegirMiembro(await miembrosDelNegocio(contexto.workspaceId), pedido, "responsable");
+  if ("error" in elegido) throw new Error(elegido.error.replace("Falta el responsable", "Falta pedida_por"));
+  return elegido.miembro.userId;
+}
+
 const PROPIEDAD_PRIORIDAD = {
   type: "string",
   enum: [...PRIORIDADES],
@@ -372,6 +398,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
         riesgo: PROPIEDAD_RIESGO,
         motivo_riesgo: PROPIEDAD_MOTIVO_RIESGO,
         responsable: PROPIEDAD_RESPONSABLE,
+        pedida_por: PROPIEDAD_PEDIDA_POR,
         prioridad: PROPIEDAD_PRIORIDAD,
         conectar_con: {
           type: "array",
@@ -388,7 +415,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
     name: "editar_tarjeta",
     title: "Editar una tarjeta",
     description:
-      "Cambia el título, el detalle, el tipo, de qué tarjeta cuelga, el área, la fecha, el orden, el link, el repo, la zona protegida, el riesgo (BAJO / ALTO, con su motivo_riesgo), el responsable (a quién se le asigna) o la prioridad (URGENTE, ALTA, MEDIA, BAJA) de una tarjeta. Se manda solo lo que cambia. PRIORIDAD (21-nov-2026): cambiarla cuenta como mover (conserva su estado y su plan); bajarla le quita la marca urgente, y si el título sigue empezando por URGENTE la respuesta lo avisa. MOVER (10-nov-2026): si solo cambia de qué cuelga (padre_id), el área, el orden, la fecha o el responsable, la tarjeta CONSERVA su estado (Aprobado, Plan aprobado, Por revisar...) y su plan, no se recalcula el riesgo, se puede aunque el Coordinador la tenga (PLANEANDO, EN_CURSO, SUBIENDO) sin interrumpir su trabajo y el historial lo marca como movimiento. Si cambia lo que hay que hacer (título, detalle, tipo, repo, riesgo, zona protegida o link) y estaba aprobada (APROBADO, o con el trabajador: PLAN_LISTO, PLAN_APROBADO, POR_REVISAR, ERROR), vuelve a POR_APROBAR; si queda POR_APROBAR con riesgo BAJO y el interruptor está prendido, se aprueba sola. Mientras el Coordinador la tiene, esos campos no se editan (solo se mueve). Si se le cambia el tipo, queda POR_APROBAR (tipo con aprobación) o IDEA (sin aprobación): pierde la aprobación que tuviera. La zona protegida se puede agregar, no quitar (eso solo el dueño en la pantalla)." +
+      "Cambia el título, el detalle, el tipo, de qué tarjeta cuelga, el área, la fecha, el orden, el link, el repo, la zona protegida, el riesgo (BAJO / ALTO, con su motivo_riesgo), el responsable (a quién se le asigna), pedida_por (quién la pidió) o la prioridad (URGENTE, ALTA, MEDIA, BAJA) de una tarjeta. Se manda solo lo que cambia. PRIORIDAD (21-nov-2026): cambiarla cuenta como mover (conserva su estado y su plan); bajarla le quita la marca urgente, y si el título sigue empezando por URGENTE la respuesta lo avisa. MOVER (10-nov-2026): si solo cambia de qué cuelga (padre_id), el área, el orden, la fecha o el responsable, la tarjeta CONSERVA su estado (Aprobado, Plan aprobado, Por revisar...) y su plan, no se recalcula el riesgo, se puede aunque el Coordinador la tenga (PLANEANDO, EN_CURSO, SUBIENDO) sin interrumpir su trabajo y el historial lo marca como movimiento. Si cambia lo que hay que hacer (título, detalle, tipo, repo, riesgo, zona protegida o link) y estaba aprobada (APROBADO, o con el trabajador: PLAN_LISTO, PLAN_APROBADO, POR_REVISAR, ERROR), vuelve a POR_APROBAR; si queda POR_APROBAR con riesgo BAJO y el interruptor está prendido, se aprueba sola. Mientras el Coordinador la tiene, esos campos no se editan (solo se mueve). Si se le cambia el tipo, queda POR_APROBAR (tipo con aprobación) o IDEA (sin aprobación): pierde la aprobación que tuviera. La zona protegida se puede agregar, no quitar (eso solo el dueño en la pantalla)." +
       REGLA_DEL_TABLERO,
     inputSchema: {
       type: "object",
@@ -408,6 +435,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
         riesgo: { ...PROPIEDAD_RIESGO, enum: [...RIESGOS, ""], description: `${PROPIEDAD_RIESGO.description} Vacío para quitarlo (queda como ALTO). Claude no puede bajar a BAJO una tarjeta que el trabajador o el dueño dejaron en ALTO.` },
         motivo_riesgo: PROPIEDAD_MOTIVO_RIESGO,
         responsable: { ...PROPIEDAD_RESPONSABLE, description: `${PROPIEDAD_RESPONSABLE.description} Vacío para quitar el responsable.` },
+        pedida_por: PROPIEDAD_PEDIDA_POR,
         prioridad: PROPIEDAD_PRIORIDAD,
         urgente: {
           type: "boolean",
@@ -979,6 +1007,7 @@ export async function ejecutarHerramientaMcpTableros(
         riesgo: args.riesgo,
         motivoRiesgo: args.motivo_riesgo,
         responsable: args.responsable,
+        pedidaPor: await pedidaPorDeArgs(contexto, args.pedida_por, true),
         prioridad: args.prioridad,
       });
       return {
@@ -990,6 +1019,7 @@ export async function ejecutarHerramientaMcpTableros(
         padre_id: resultado.tarjeta.padreId,
         estado: resultado.tipo.usaEstados ? resultado.tarjeta.estado : null,
         responsable: resultado.tarjeta.responsableNombre,
+        ...(resultado.tarjeta.pedidaPorNombre ? { pedida_por: resultado.tarjeta.pedidaPorNombre } : {}),
         prioridad: resultado.tarjeta.prioridad,
         ...(resultado.tarjeta.repo ? { repo: resultado.tarjeta.repo, riesgo: resultado.tarjeta.riesgo ?? "ALTO (sin riesgo puesto)" } : {}),
         ...(resultado.tarjeta.zonaProtegida.length ? { zona_protegida: resultado.tarjeta.zonaProtegida } : {}),
@@ -1046,6 +1076,7 @@ export async function ejecutarHerramientaMcpTableros(
         riesgo: args.riesgo,
         motivoRiesgo: args.motivo_riesgo,
         responsable: args.responsable,
+        pedidaPor: await pedidaPorDeArgs(contexto, args.pedida_por, false),
         prioridad: args.prioridad,
       });
       if (args.urgente === true) await marcarUrgente(contexto, args.tarjeta_id);
@@ -1077,6 +1108,7 @@ export async function ejecutarHerramientaMcpTableros(
         padre_id: resultado.tarjeta.padreId,
         estado: resultado.tipo.usaEstados ? resultado.tarjeta.estado : null,
         responsable: resultado.tarjeta.responsableNombre,
+        ...(resultado.tarjeta.pedidaPorNombre ? { pedida_por: resultado.tarjeta.pedidaPorNombre } : {}),
         prioridad: args.urgente === true ? "URGENTE" : resultado.tarjeta.prioridad,
         repo: resultado.tarjeta.repo,
         riesgo: resultado.tarjeta.repo ? (resultado.tarjeta.riesgo ?? "ALTO (sin riesgo puesto)") : null,
@@ -1157,6 +1189,7 @@ export async function ejecutarHerramientaMcpTableros(
         ...(tarjeta.codigo ? { codigo: tarjeta.codigo } : {}),
         titulo: tarjeta.titulo,
         estado: tarjeta.estado,
+        ...(tarjeta.pedidaPorNombre ? { pedida_por: `pedida por: ${tarjeta.pedidaPorNombre}` } : {}),
         ...(borrada ? { borrada: true } : {}),
         cambios: cambios.map((cambio) => ({
           cambio_id: cambio.id,
