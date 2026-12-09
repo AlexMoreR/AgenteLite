@@ -170,6 +170,8 @@ export type CompraParaMeta = {
   cuando: Date;
   motivo: MotivoDeCompra;
   cotizacion: string | null;
+  /** Solo en el respaldo: el código de esa venta en Gestión, si la pauta ya la conocía (para no avisarla dos veces). */
+  codigoGestion?: string | null;
 };
 
 const objeto = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
