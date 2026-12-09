@@ -193,7 +193,7 @@ test("dudas viejas (sin saludo) siguen con la lectura de la T-1200: este flujo n
   await escribir(dueno, "el B");
   assert.equal(mundo.ia.length, 0);
   assert.deepEqual(mundo.guardadas, [{ numero: 1, texto: "el B" }]);
-  assert.equal(mundo.enviados.at(-1)?.texto, "👩‍💻 *COORDINADOR*\nListo, lo anoté en la T-1 y ajusto lo que haga falta.");
+  assert.equal(mundo.enviados.at(-1)?.texto, "Listo, lo anoté en la T-1 y ajusto lo que haga falta.");
 });
 
 test("con «T-n» se usa esa tarjeta", async () => {

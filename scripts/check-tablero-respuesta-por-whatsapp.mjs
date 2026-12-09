@@ -62,9 +62,9 @@ await prueba("«T-77 mejor solo yo» del dueño se guarda en la T-77 y la confir
   assert.equal(enviados[0].instanceName, "admin-1");
   assert.equal(enviados[0].phoneNumber, DUENO);
   assert.match(enviados[0].text, /T-77/);
-  // la confirmación lleva la firma de quien pregunta arriba (firma + una línea)
-  assert.equal(enviados[0].text.split("\n").length, 2);
-  assert.ok(enviados[0].text.startsWith("👩‍💻 *COORDINADOR*\n"));
+  // la confirmación corta sale sin rótulo (una sola línea)
+  assert.equal(enviados[0].text.split("\n").length, 1);
+  assert.ok(!enviados[0].text.includes("COORDINADOR"));
 });
 
 await prueba("sin «T-n» y con una sola duda abierta, va a esa", async () => {
