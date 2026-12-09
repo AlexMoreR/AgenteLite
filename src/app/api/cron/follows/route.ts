@@ -35,6 +35,7 @@ import { moverTareasAFeatures } from "@/features/tableros-inteligentes/services/
 import { barrerEtapasDeTodos } from "@/features/crm/services/barrido-de-etapas";
 import { revisarMensajesIndescifrables } from "@/features/mensajes-indescifrables/servicios/revision";
 import { retomarEnviosQuedados } from "@/lib/flujos/procesar-envio-de-flujo";
+import { avisarRecordatoriosVencidos } from "@/features/recordatorios/servicios/avisos";
 import { conCandado } from "@/lib/candado-de-cron";
 
 function resolveCronSecret() {
@@ -153,6 +154,19 @@ async function handleCron(request: Request) {
     demoraDeAsesora = (await conCandado("demora-de-asesora", revisarDemorasDeAsesoras)) ?? null;
   } catch (error) {
     console.error("[cron/follows] demora de asesora error", error);
+  }
+
+  /*
+    RECORDATORIOS DEL EQUIPO (partes 1 y 2): los recordatorios que llegaron a su hora se avisan por WhatsApp,
+    por la línea interna Admin, al número del equipo de la persona (hasta 3 intentos). Corre en cada vuelta:
+    el aviso sale a la hora exacta, aunque sea de noche. Nunca le escribe a un cliente. Best-effort: un error
+    acá no tumba el resto del reloj.
+  */
+  let recordatoriosDelEquipo: Awaited<ReturnType<typeof avisarRecordatoriosVencidos>> | null = null;
+  try {
+    recordatoriosDelEquipo = (await conCandado("recordatorios-del-equipo", avisarRecordatoriosVencidos)) ?? null;
+  } catch (error) {
+    console.error("[cron/follows] recordatorios del equipo error", error);
   }
 
   /*
@@ -536,6 +550,7 @@ async function handleCron(request: Request) {
     rescatados,
     deMadrugada,
     demoraDeAsesora,
+    recordatoriosDelEquipo,
   });
 }
 
