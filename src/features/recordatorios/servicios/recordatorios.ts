@@ -13,9 +13,13 @@ import {
   inicioDelDiaDeBogota,
   motivoNoPuedeCambiarOBorrar,
   motivoNoPuedeCrear,
+  NO_ES_DEL_NEGOCIO,
   motivoNoPuedeMarcarHecho,
+  permisosDelRecordatorio,
+  textoDeHoraDeBogota,
   textoPedido,
   type ActorDeRecordatorios,
+  type PermisosDelRecordatorio,
 } from "../dominio/reglas";
 
 export type ContextoDeRecordatorios = { workspaceId: string; actorUserId: string };
@@ -253,4 +257,59 @@ export async function borrarRecordatorio(
   if (noPuede) throw new Error(noPuede);
   await prisma.recordatorio.update({ where: { id: fila.id }, data: { borradoEn: ahora } });
   return { id: fila.id };
+}
+
+/* ─────────────────────────────────────────────────────────────────────── bloque de Mi día ── */
+
+export type RecordatorioDeMiDia = {
+  id: string;
+  texto: string;
+  /** Fecha y hora en Bogotá: "2026-12-10 15:30". */
+  fechaHora: string;
+  paraUserId: string;
+  paraNombre: string;
+  creadoPorUserId: string;
+  creadoPorNombre: string;
+  aviso: string;
+  hecho: boolean;
+} & PermisosDelRecordatorio;
+
+export type BloqueDeRecordatoriosDeMiDia = {
+  recordatorios: RecordatorioDeMiDia[];
+  /** Los miembros activos, para elegir a quién se le deja el recordatorio. */
+  personas: { userId: string; nombre: string }[];
+  esDueno: boolean;
+  /** El userId de quien mira (para marcar "para mí"). */
+  miUserId: string;
+};
+
+/**
+ * Lo que necesita el bloque "Recordatorios" de Mi día: los de hoy y los próximos (sin borrados) con la visibilidad de
+ * listarRecordatorios, los permisos ya calculados con reglas.ts y los miembros activos. Una sola consulta de recordatorios.
+ */
+export async function recordatoriosDeMiDia(contexto: ContextoDeRecordatorios, ahora: Date = new Date()): Promise<BloqueDeRecordatoriosDeMiDia> {
+  const actor = await actorDe(contexto);
+  if (!actor.miembroActivo) throw new Error(NO_ES_DEL_NEGOCIO);
+  const hoy = textoDeHoraDeBogota(ahora).slice(0, 10);
+  const [lista, personas] = await Promise.all([
+    listarRecordatorios(contexto, { desde: hoy }),
+    miembrosDelNegocio(contexto.workspaceId),
+  ]);
+  return {
+    recordatorios: lista.map((r) => ({
+      id: r.id,
+      texto: r.texto,
+      fechaHora: textoDeHoraDeBogota(r.fechaHora),
+      paraUserId: r.paraUserId,
+      paraNombre: r.paraNombre,
+      creadoPorUserId: r.creadoPorUserId,
+      creadoPorNombre: r.creadoPorNombre,
+      aviso: r.aviso,
+      hecho: Boolean(r.hechoEn),
+      ...permisosDelRecordatorio(actor, r),
+    })),
+    personas: personas.map((p) => ({ userId: p.userId, nombre: p.nombre })),
+    esDueno: actor.esDueno,
+    miUserId: contexto.actorUserId,
+  };
 }

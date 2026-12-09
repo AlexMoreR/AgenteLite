@@ -1,4 +1,4 @@
-// Pruebas de los recordatorios internos del equipo (partes 1, 2 y 3): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
+// Pruebas de los recordatorios internos del equipo (partes 1 a 4): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
 // texto del WhatsApp), el servicio y la vuelta de avisos por WhatsApp, con una base simulada. Sin base ni red.
 // Correr: npm run test:recordatorios
 import assert from "node:assert/strict";
@@ -675,6 +675,58 @@ await prueba("MCP: listar respeta la visibilidad (solo el dueño ve todos) y no 
   const deMaria = await llamar("listar_recordatorios", { persona: "María" }, ALEX);
   assert.equal(deMaria.total, 1);
   assert.equal(deMaria.recordatorios[0].puesto_por, "Ingrid Pérez");
+});
+
+await prueba("Mi día: la asesora ve los suyos y los que puso, el dueño ve todos con quién los puso, y los permisos coinciden con reglas.ts", async () => {
+  reiniciar();
+  await servicio.crearRecordatorio(ctx(INGRID), { para: "Ingrid", texto: "para ella misma", fechaHora: "2026-12-09 11:00" }, AHORA);
+  await servicio.crearRecordatorio(ctx(MARIA), { para: "Ingrid", texto: "de María para Ingrid", fechaHora: "2026-12-09 12:00" }, AHORA);
+  await servicio.crearRecordatorio(ctx(INGRID), { para: "Pedro", texto: "de Ingrid para Pedro", fechaHora: "2026-12-09 13:00" }, AHORA);
+  await servicio.crearRecordatorio(ctx(MARIA), { para: "Pedro", texto: "de María para Pedro", fechaHora: "2026-12-09 14:00" }, AHORA);
+  const borrado = await servicio.crearRecordatorio(ctx(MARIA), { para: "Ingrid", texto: "borrado", fechaHora: "2026-12-09 15:00" }, AHORA);
+  await servicio.borrarRecordatorio(ctx(MARIA), borrado.recordatorio.id, AHORA);
+  // uno de ayer: no es de hoy ni próximo
+  filas.push({ ...filas[0], id: "viejo", texto: "de ayer", fechaHora: new Date("2026-12-08T15:00:00Z") });
+
+  const deIngrid = await servicio.recordatoriosDeMiDia(ctx(INGRID), AHORA);
+  assert.deepEqual(deIngrid.recordatorios.map((r) => r.texto), ["para ella misma", "de María para Ingrid", "de Ingrid para Pedro"]);
+  assert.equal(deIngrid.esDueno, false);
+  assert.equal(deIngrid.miUserId, INGRID);
+  assert.deepEqual(deIngrid.personas.map((p) => p.userId), miembros.map((m) => m.userId));
+
+  const delDueno = await servicio.recordatoriosDeMiDia(ctx(ALEX), AHORA);
+  assert.deepEqual(delDueno.recordatorios.map((r) => r.texto), ["para ella misma", "de María para Ingrid", "de Ingrid para Pedro", "de María para Pedro"]);
+  assert.deepEqual(delDueno.recordatorios.map((r) => r.creadoPorNombre), ["Ingrid Pérez", "María Camila Ríos", "Ingrid Pérez", "María Camila Ríos"]);
+  assert.equal(delDueno.esDueno, true);
+
+  // los permisos que se mandan al bloque salen de reglas.ts
+  const actores = { [ALEX]: dueno, [INGRID]: quienRecibe, [MARIA]: quienCreo };
+  for (const [quien, bloque] of [[ALEX, delDueno], [INGRID, deIngrid]]) {
+    for (const r of bloque.recordatorios) {
+      assert.deepEqual(
+        { hecho: r.puedeMarcarHecho, hora: r.puedeCambiarHora, borrar: r.puedeBorrar },
+        {
+          hecho: reglas.motivoNoPuedeMarcarHecho(actores[quien], r) === null,
+          hora: reglas.motivoNoPuedeCambiarOBorrar(actores[quien], r) === null,
+          borrar: reglas.motivoNoPuedeCambiarOBorrar(actores[quien], r) === null,
+        },
+        `${quien} / ${r.texto}`,
+      );
+    }
+  }
+  const porTexto = (bloque, texto) => bloque.recordatorios.find((r) => r.texto === texto);
+  // Ingrid recibe el de María: puede marcarlo hecho, pero no cambiarle la hora ni borrarlo
+  assert.deepEqual(
+    [porTexto(deIngrid, "de María para Ingrid").puedeMarcarHecho, porTexto(deIngrid, "de María para Ingrid").puedeCambiarHora, porTexto(deIngrid, "de María para Ingrid").puedeBorrar],
+    [true, false, false],
+  );
+  assert.equal(porTexto(deIngrid, "de Ingrid para Pedro").puedeBorrar, true);
+  // la hora sale en Bogotá
+  assert.equal(porTexto(delDueno, "para ella misma").fechaHora, "2026-12-09 11:00");
+  // quien no es del negocio no ve nada
+  await falla(servicio.recordatoriosDeMiDia(ctx(AFUERA), AHORA), reglas.NO_ES_DEL_NEGOCIO);
+  // sin recordatorios, el bloque viene vacío (la pantalla muestra el vacío)
+  assert.deepEqual((await servicio.recordatoriosDeMiDia(ctx(PEDRO), AHORA)).recordatorios.map((r) => r.texto), ["de Ingrid para Pedro", "de María para Pedro"]);
 });
 
 await prueba("MCP: una herramienta que no es de recordatorios no se ejecuta", async () => {

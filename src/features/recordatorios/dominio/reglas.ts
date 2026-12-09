@@ -102,6 +102,14 @@ export function puedeVerRecordatorio(actor: ActorDeRecordatorios, rec: Recordato
   return actor.miembroActivo && (actor.esDueno || rec.paraUserId === actor.userId || rec.creadoPorUserId === actor.userId);
 }
 
+/** Lo que puede hacer el actor con un recordatorio: se calcula en el servidor y se manda a la pantalla (los botones). */
+export type PermisosDelRecordatorio = { puedeMarcarHecho: boolean; puedeCambiarHora: boolean; puedeBorrar: boolean };
+
+export function permisosDelRecordatorio(actor: ActorDeRecordatorios, rec: RecordatorioParaPermisos): PermisosDelRecordatorio {
+  const cambiarOBorrar = motivoNoPuedeCambiarOBorrar(actor, rec) === null;
+  return { puedeMarcarHecho: motivoNoPuedeMarcarHecho(actor, rec) === null, puedeCambiarHora: cambiarOBorrar, puedeBorrar: cambiarOBorrar };
+}
+
 /* ───────────────────────────────────────────────────────────────────────────── aviso ── */
 
 export type RecordatorioParaAvisar = {
