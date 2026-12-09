@@ -121,10 +121,17 @@ export function crearCrm(config, { fetch: miFetch = globalThis.fetch, timeoutMs 
      */
     depender: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/depender`, limpio(datos)),
     /**
-     * Preguntar ANTES de planear (29-nov-2026): al dueño le falta una decisión (plata, política, caso raro o lo que ve la clienta). La tarjeta
-     * vuelve a APROBADO («Esperando respuesta») sin ERROR ni intento. { pregunta, categoria } -> 409 si ya hizo las 3 rondas, 404 en un CRM viejo.
+     * Preguntar ANTES de planear (29-nov-2026): al dueño le falta una decisión (plata, política, caso raro o lo que ve la clienta). Sin
+     * `sigueCon` la tarjeta vuelve a APROBADO («Esperando respuesta») sin ERROR ni intento. { pregunta, categoria } -> 409 si ya hizo las 3
+     * rondas, 404 en un CRM viejo.
+     * `sigueCon` (9-dic-2026, texto corto): la opción con que sigue el Coordinador mientras el dueño contesta. Con ella el CRM avisa por
+     * WhatsApp y NO frena la tarjeta (sigue PLANEANDO, sin candado ni intento, sin contar para las 3 rondas). Un `sigueCon` vacío se
+     * descarta: sin texto el CRM la trataría como pregunta que frena.
      */
-    preguntar: (id, datos) => pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/preguntar`, limpio(datos)),
+    preguntar: (id, datos) => {
+      const sigueCon = typeof datos?.sigueCon === "string" ? datos.sigueCon.replace(/\s+/g, " ").trim() : datos?.sigueCon;
+      return pedir(`/api/trabajador/tablero/${encodeURIComponent(id)}/preguntar`, limpio({ ...datos, sigueCon: sigueCon === "" ? undefined : sigueCon }));
+    },
     /**
      * Decisión faltante (29-nov-2026): el agente asumió algo que era del dueño. { categoria, falto, asumio }. No cuenta como intento.
      * Un CRM viejo (404) no lanza: devuelve { ok: false, status: 404 }.

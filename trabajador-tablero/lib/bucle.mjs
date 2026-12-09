@@ -274,13 +274,8 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
     if (hacer === "planear" && salida.repoCambiado) tarjeta = { ...tarjeta, repo: salida.repoCambiado };
     if (vencida) throw new ErrorDeEtapa("La tarjeta venció en el CRM mientras se trabajaba.");
     // La sesión descubrió que falta otra tarjeta, o que ya estaba hecho (commit comprobado en main): sin intento ni reparación.
-    // Preguntar antes de planear (29-nov-2026): la tarjeta ya quedó en APROBADO «Esperando respuesta» (crm.preguntar): no se manda plan,
-    // no es un error y no cuenta intento, igual que DEPENDE_DE. El WhatsApp al dueño con la pregunta (y el recordatorio cada 2 h
-    // mientras no responda) lo manda el CRM: al recibir /preguntar y en la vuelta de cada minuto (aviso-de-fila.ts, 8-dic-2026).
-    if (hacer === "planear" && salida.esperandoRespuesta) {
-      registro.info(`"${tarjeta.titulo}": esperando la respuesta del dueño (ronda ${salida.ronda ?? "?"}); no la planeo todavía`);
-      return { ok: true, estado: "APROBADO", esperando: "Esperando respuesta" };
-    }
+    // Preguntar antes de planear (9-dic-2026): la duda ya no frena la tarjeta. planear() avisó con crm.preguntar({ sigueCon }) y devolvió el plan
+    // con la opción en «Lo que asumí»; el WhatsApp con tono de persona lo manda el CRM. Ya no hay «Esperando respuesta».
     if (salida.dependeDe?.length) return esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, salida.dependeDe);
     if (salida.yaHecho) return cerrarComoYaHecha({ crm, registro }, tarjeta, hacer, salida.yaHecho);
     // El plan dice que lo pedido vive en el otro repo: /cambiar-repo y nada más (ni el plan ni el aviso «necesita»). Con 404 o 409 sigue como hoy.
@@ -314,6 +309,9 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       }
     }
     let respuesta;
+    // La duda que sigue (9-dic-2026): /preguntar solo vale con la tarjeta en PLANEANDO, así que va ANTES de mandar el plan (que la pasa a
+    // PLAN_LISTO). Una sola llamada, con `sigueCon`: el dueño recibe el WhatsApp y la tarjeta sigue su camino. Si falla, no frena nada.
+    if (hacer === "planear" && salida.dudaQueSigue && !salida.necesita) await avisarLaDudaQueSigue(crm, registro, tarjeta, salida.dudaQueSigue);
     if (hacer === "planear") respuesta = await crm.plan(tarjeta.id, salida.plan);
     else if (hacer === "construir") {
       // "NECESITO:" al construir: la tarjeta queda en "Por revisar" (paso: false) con el motivo; no se reintenta.
@@ -333,7 +331,6 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
       });
     }
     if (salida.necesita) await avisarQueNecesita(crm, registro, config, tarjeta, hacer, salida.necesita);
-    else if (hacer === "planear" && salida.informa) await avisarQueSiguioConLaRecomendada(crm, registro, tarjeta, salida.informa);
     // Subió después de fallar: queda escrito cómo se arregló (si salió bien a la primera no se anota nada).
     if (hacer === "subir" && reparacion) {
       const veces = reparacion.numero;
@@ -485,17 +482,17 @@ async function avisarReversion(crm, registro, tarjeta, motivo, reversion, { seRe
 }
 
 /**
- * PLAN CON PREGUNTAS ABIERTAS (2-nov-2026, un solo sí de verdad): el plan ya no espera al dueño ni construir frena por
- * preguntas. planear() sigue con la opción recomendada de cada una (preguntas-abiertas.mjs: seguirConLaRecomendada), la deja
- * anotada arriba del plan y devuelve `informa`: UNA línea para el dueño que solo informa. Va por el mismo camino de avisos
- * (POST /api/trabajador/aviso, que solo deja pasar "limite", "necesita" y "cupos"), pero la tarjeta NO queda esperando: no es
- * el `necesita` de NECESITO. Si el aviso no sale, queda en el registro: la nota ya está en la tarjeta.
+ * PLAN CON PREGUNTAS ABIERTAS (2-nov-2026, un solo sí de verdad; 9-dic-2026 «duda que sigue»): el plan ya no espera al dueño ni construir
+ * frena por preguntas. planear() sigue con la opción recomendada de cada una (preguntas-abiertas.mjs: seguirConLaRecomendada), la deja
+ * anotada arriba del plan y devuelve `dudaQueSigue` { pregunta, categoria, sigueCon }: la PRIMERA pregunta con su recomendada. Aquí se manda
+ * UNA sola llamada a /preguntar con `sigueCon` (antes iba el aviso «Solo para que sepas…»): el CRM le avisa al dueño por WhatsApp con tono de
+ * persona y la tarjeta NO queda esperando. Si falla, queda en el registro: la nota ya está en la tarjeta.
  */
-async function avisarQueSiguioConLaRecomendada(crm, registro, tarjeta, texto) {
+async function avisarLaDudaQueSigue(crm, registro, tarjeta, duda) {
   try {
-    await crm.aviso(enUnaLinea(texto, 400), "necesita", tarjeta.id);
+    await crm.preguntar(tarjeta.id, { pregunta: enUnaLinea(duda.pregunta, 2000), categoria: duda.categoria, sigueCon: enUnaLinea(duda.sigueCon, 500) });
   } catch (error) {
-    registro.aviso(`no salió el aviso de las preguntas resueltas con la opción recomendada (${error.status ?? "sin respuesta"}): ${error.message}`);
+    registro.aviso(`no salió el aviso de la duda que sigue con la opción recomendada (${error.status ?? "sin respuesta"}): ${error.message}`);
   }
 }
 

@@ -3120,6 +3120,8 @@ const servidor = http.createServer(async (pedido, respuesta) => {
   if (!tarjeta) return contestar(404, { ok: false, error: "No existe" });
   const veredicto = reglas.puedeElTrabajador(accion, tarjeta.estado);
   if (veredicto) return contestar(409, { ok: false, error: veredicto });
+  // Una duda que sigue (9-dic-2026): con `sigueCon` el CRM real NO cambia el estado ni el candado; solo la guarda y avisa al dueño.
+  if (accion === "preguntar" && cuerpo.sigueCon) return contestar(200, { ok: true, estado: tarjeta.estado, sigueCon: true });
   if (accion === "latido") {
     if (latidoVencido.has(id)) return contestar(409, { ok: false, error: "El candado de esta tarjeta ya venció" });
     // Como el CRM real: un latido sin candado (la tarjeta ya soltó su candado con el resultado) no lo vuelve a armar. Sin esto, un latido
@@ -4782,7 +4784,7 @@ process.exit(real.status ?? 1);
     sinRestos();
   });
 
-  await prueba("2-nov un solo sí: planear con 'PREGUNTAS ABIERTAS: - ¿A o B? Recomendada: A' no espera tu sí, anota la opción, avisa en una línea y construir no frena", async () => {
+  await prueba("2-nov un solo sí: planear con 'PREGUNTAS ABIERTAS: - ¿A o B? Recomendada: A' no espera tu sí, anota la opción, manda UNA sola /preguntar con sigueCon y construir no frena", async () => {
     // Un claude falso que agrega la sección al plan (envuelve al de siempre; claude-falso.mjs no cambia).
     const envoltorio = path.join(T, "claude-con-preguntas.mjs");
     fs.writeFileSync(
@@ -4813,6 +4815,7 @@ process.exit(real.status ?? 1);
     const titulo = "Botón con dos caminos [recomendada]";
     const id = nuevaModerna(titulo, "APROBADO");
     const avisosAntes = llamadas.filter((l) => l.accion === "aviso").length;
+    const llamadasAntes = llamadas.length;
     const resultado = await vuelta(conPreguntas);
     assert.equal(resultado.hizo, "planear");
     assert.equal(resultado.ok, true, resultado.motivo);
@@ -4824,12 +4827,16 @@ process.exit(real.status ?? 1);
     assert.match(t.plan, /^Seguí con la opción recomendada: A \(pregunta: ¿A o B\?\)\n\nPLAN para "Botón con dos caminos \[recomendada\]"/);
     assert.equal(reglasDeRiesgo.porQueElPlanEsperaTuSi(t.plan), null, "el CRM lo aprueba solo");
     assert.equal(reglasDeRiesgo.porQueElPlanEsperaTuSi(t.plan, { tareaAprobadaPorElDueno: true }), null);
-    const avisos = llamadas.filter((l) => l.accion === "aviso").slice(avisosAntes);
-    assert.equal(avisos.length, 1, "UN aviso");
-    assert.ok(!avisos[0].cuerpo.texto.includes("\n"), "de una línea");
-    assert.match(avisos[0].cuerpo.texto, /^Solo para que sepas: el plan de "Botón con dos caminos \[recomendada\]" tenía una pregunta abierta y seguí con la opción recomendada: A\. No tienes que responder\.$/);
-    assert.ok(!/necesita una decisión|esperando tu sí/.test(avisos[0].cuerpo.texto), "solo informa: no es el aviso de NECESITO");
-    assert.equal(avisos[0].cuerpo.tarjetaId, id, "lleva el id de la tarjeta");
+    // 9-dic-2026: ya no sale el aviso «Solo para que sepas…»: va UNA sola llamada a /preguntar con `sigueCon`, antes de mandar el plan.
+    const nuevas = llamadas.slice(llamadasAntes);
+    assert.equal(llamadas.filter((l) => l.accion === "aviso").slice(avisosAntes).length, 0, "ya no manda «Solo para que sepas…»");
+    assert.ok(!nuevas.some((l) => l.accion === "aviso" && /Solo para que sepas/.test(l.cuerpo?.texto ?? "")));
+    const preguntas = nuevas.filter((l) => l.accion === "preguntar" && l.id === id);
+    assert.equal(preguntas.length, 1, "UNA sola /preguntar");
+    assert.equal(preguntas[0].cuerpo.sigueCon, "A");
+    assert.equal(preguntas[0].cuerpo.pregunta, "¿A o B?");
+    assert.equal(preguntas[0].cuerpo.categoria, "caso_raro");
+    assert.ok(nuevas.findIndex((l) => l.accion === "preguntar") < nuevas.findIndex((l) => l.accion === "plan"), "se pregunta con la tarjeta aún en PLANEANDO, antes del plan");
     // Se aprueba solo (como haría el CRM) y construir no frena por la pregunta.
     t.estado = "PLAN_APROBADO";
     const construida = await vuelta();
