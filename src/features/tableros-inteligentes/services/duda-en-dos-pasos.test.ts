@@ -111,3 +111,9 @@ test("dudasParaSaludar: una sola conversación abierta por persona; las dudas co
     assert.deepEqual(reglas.dudasParaSaludar([nueva("X", "ingrid", extra)], ahora), [], JSON.stringify(extra));
   }
 });
+
+test("tocaInsistir: una duda ya respondida (por pantalla o MCP) no recibe la insistencia", () => {
+  const saludo = co("2026-12-09", "10:00").toISOString();
+  assert.equal(reglas.tocaInsistir(duda({ saludoEn: saludo }), co("2026-12-09", "12:00")), true);
+  assert.equal(reglas.tocaInsistir(duda({ saludoEn: saludo, respondida: true }), co("2026-12-09", "12:00")), false);
+});
