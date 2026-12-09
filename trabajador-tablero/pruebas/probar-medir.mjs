@@ -384,6 +384,17 @@ await prueba("código limpio: las firmas de falla (lint, tipos, pruebas) se comp
   assert.equal(esSoloLoDeMain(tarea, new Set()), false, "main pasa: la falla es de la tarea");
 });
 
+await prueba("código limpio (9-dic-2026): las fallas de node:assert tienen firma con el mensaje y los números normalizados", () => {
+  const salida = "node:internal/process/promises:394\nAssertionError [ERR_ASSERTION]: leyó con logsArranque: ssh 12, tail 30\n    at file:///x.mjs:4210:12";
+  const main = firmasDeFalla(salida);
+  assert.equal(main.size, 1, "una firma por la línea del AssertionError");
+  assert.deepEqual([...main], ["assert|leyó con logsArranque: ssh N, tail N"]);
+  const igual = firmasDeFalla("AssertionError [ERR_ASSERTION]: leyó con logsArranque: ssh 99, tail 7");
+  assert.equal(esSoloLoDeMain(igual, main), true, "la misma falla en la tarea y en main (otros números)");
+  assert.equal(esSoloLoDeMain(firmasDeFalla("AssertionError [ERR_ASSERTION]: otro mensaje distinto"), main), false, "un assert con otro mensaje sigue frenando");
+  assert.equal(esSoloLoDeMain(firmasDeFalla("AssertionError [ERR_ASSERTION]: "), main), false, "un assert sin mensaje no tiene firma: sigue frenando");
+});
+
 await prueba("limpieza: un solo título por repo y el detalle sin repetidos ni más de 40 líneas", () => {
   assert.equal(tituloDeLimpieza("aizencrm"), "Limpieza: main trae errores viejos (aizencrm)");
   const detalle = detalleDeLimpieza("aizencrm", ["a", "a", " b ", ...Array.from({ length: 60 }, (_, i) => `e${i}`)]);

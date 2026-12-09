@@ -2975,6 +2975,9 @@ archivo(
 archivo("pruebas-largas.mjs", 'import fs from "node:fs";\nif (!fs.existsSync("FALLA_PRUEBAS")) process.exit(0);\nfor (let i = 1; i <= 400; i += 1) console.log(i === 300 ? "not ok 300 - la prueba que falló" : `ok ${i} - prueba ${i}`);\nprocess.exit(1);\n');
 // Unas pruebas que YA fallan en main (27-oct-2026): siempre "not ok 3 - prueba vieja"; si la tarea deja FALLA_NUEVA, además "not ok 4 - prueba nueva".
 archivo("pruebas-viejas.mjs", 'import fs from "node:fs";\nconsole.log("ok 1 - a");\nconsole.log("not ok 3 - prueba vieja");\nif (fs.existsSync("FALLA_NUEVA")) console.log("not ok 4 - prueba nueva");\nprocess.exit(1);\n');
+// 9-dic-2026: pruebas de node:assert que YA fallan en main: siempre un AssertionError con el mismo mensaje (los números cambian);
+// si la tarea deja FALLA_NUEVA, además falla otra aserción con un mensaje distinto.
+archivo("pruebas-assert.mjs", 'import fs from "node:fs";\nconsole.log(`AssertionError [ERR_ASSERTION]: leyó con logsArranque: ${Date.now() % 100}`);\nif (fs.existsSync("FALLA_NUEVA")) console.log("AssertionError [ERR_ASSERTION]: una aserción nueva que main no tiene");\nprocess.exit(1);\n');
 archivo("viejo.txt", "ERROR_LINT (ya estaba en main: no cuenta)\n");
 archivo("conflicto.txt", "lo de main\n");
 archivo("prisma/migrations/20260101000000_base/migration.sql", "SELECT 1;\n");
@@ -3331,7 +3334,23 @@ const crearConfig = (tiempos = {}, delRepo = {}, extra = {}) =>
 const registro = crearRegistro(path.join(T, "trabajo"), { consola: false, ocultar: [CLAVE] });
 const config = crearConfig();
 const crm = crearCrm(config);
-const vuelta = (otraConfig = config) => unaVuelta({ crm, config: otraConfig, registro });
+const vuelta = (otraConfig = config, tiempo = null) => unaVuelta({ crm, config: otraConfig, registro, ...(tiempo ? { tiempo } : {}) });
+/**
+ * 9-dic-2026: simula «la versión nueva no arrancó» de verdad: el CI pasa y /api/version se queda en `base` (reloj falso: no se
+ * espera de verdad). Si lo que falla es el CI, el Coordinador ya no lee los registros de arranque (49bc3ee2).
+ */
+const vueltaQueNoArranca = async (otraConfig, { base, commit }) => {
+  let ahora = Date.now();
+  const tiempo = { ahora: () => ahora, dormir: async (ms) => void (ahora += ms) };
+  versionFalsa = base;
+  process.env.SSH_FALSO_ACTUALIZAR_LOG ??= `bajando imagen\nlisto: version ${commit}`;
+  try {
+    return await vuelta(otraConfig, tiempo);
+  } finally {
+    versionFalsa = null;
+    delete process.env.SSH_FALSO_ACTUALIZAR_LOG;
+  }
+};
 const leerLog = (archivoLog) =>
   fs.existsSync(archivoLog) ? fs.readFileSync(archivoLog, "utf8").trim().split(/\r?\n/).filter(Boolean).map((linea) => JSON.parse(linea)) : [];
 /**
@@ -4193,11 +4212,11 @@ process.exit(real.status ?? 1);
     const { rama, commit, base } = ramaEnElRemoto("causa-sencilla", "causa-sencilla.txt", "uno\n");
     Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
     const sshAntes = leerLog(LOGS.ssh).length;
-    const conCiQueFalla = crearConfig({}, { logsArranque: "logs-falso-arranque", subida: { ...config.repos.aizencrm.subida, ciEsperar: [node, falso("gh-falso.mjs"), "esperar-falla", "{run}"] } });
+    const sinArrancar = crearConfig({}, { logsArranque: "logs-falso-arranque" });
     process.env.SSH_FALSO_LOGS_ARRANQUE = "1";
     let resultado;
     try {
-      resultado = await vuelta(conCiQueFalla);
+      resultado = await vueltaQueNoArranca(sinArrancar, { base, commit });
     } finally {
       delete process.env.SSH_FALSO_LOGS_ARRANQUE;
     }
@@ -4221,15 +4240,41 @@ process.exit(real.status ?? 1);
     sinRestos();
   });
 
-  await prueba("subida que falla y se deshace, tarjeta moderna (23-nov-2026): la causa del intento empieza con la frase sencilla", async () => {
-    const id = nueva("Abonos modernos que no arrancan", "SUBIENDO", { plan: "El plan", moderno: true });
-    const { rama, commit, base } = ramaEnElRemoto("causa-sencilla-moderna", "causa-sencilla-moderna.txt", "tres\n");
+  await prueba("subida cuyo CI de GitHub falla (9-dic-2026): NO lee los registros de arranque y la causa dice «Falló el CI de GitHub»", async () => {
+    const id = nueva("Abonos con CI roto", "SUBIENDO", { plan: "El plan" });
+    const { rama, commit, base } = ramaEnElRemoto("ci-roto-sin-logs", "ci-roto-sin-logs.txt", "cuatro\n");
     Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
+    const sshAntes = leerLog(LOGS.ssh).length;
     const conCiQueFalla = crearConfig({}, { logsArranque: "logs-falso-arranque", subida: { ...config.repos.aizencrm.subida, ciEsperar: [node, falso("gh-falso.mjs"), "esperar-falla", "{run}"] } });
     process.env.SSH_FALSO_LOGS_ARRANQUE = "1";
     let resultado;
     try {
       resultado = await vuelta(conCiQueFalla);
+    } finally {
+      delete process.env.SSH_FALSO_LOGS_ARRANQUE;
+    }
+    assert.equal(resultado.ok, false);
+    assert.match(execFileSync("git", ["--git-dir", REMOTO, "log", "-1", "--format=%s", "main"], { encoding: "utf8" }), /^revert: deshacer /, "revirtió");
+    const leidas = leerLog(LOGS.ssh).slice(sshAntes).map((l) => l.remoto);
+    assert.ok(!leidas.includes("logs-falso-arranque"), `no leyó el arranque del contenedor: ${leidas.join(", ")}`);
+    assert.match(resultado.motivo, /Falló el CI de GitHub/);
+    const error = llamadas.findLast((l) => l.accion === "error" && l.id === id)?.cuerpo;
+    if (error) assert.equal(error.reversion.ci, true);
+    const t = tarjetas.get(id);
+    for (const otra of tarjetas.values()) if (t.dependeDe?.includes(otra.id)) otra.estado = "HECHO";
+    t.estado = "HECHO";
+    sinRestos();
+  });
+
+  await prueba("subida que falla y se deshace, tarjeta moderna (23-nov-2026): la causa del intento empieza con la frase sencilla", async () => {
+    const id = nueva("Abonos modernos que no arrancan", "SUBIENDO", { plan: "El plan", moderno: true });
+    const { rama, commit, base } = ramaEnElRemoto("causa-sencilla-moderna", "causa-sencilla-moderna.txt", "tres\n");
+    Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
+    const sinArrancar = crearConfig({}, { logsArranque: "logs-falso-arranque" });
+    process.env.SSH_FALSO_LOGS_ARRANQUE = "1";
+    let resultado;
+    try {
+      resultado = await vueltaQueNoArranca(sinArrancar, { base, commit });
     } finally {
       delete process.env.SSH_FALSO_LOGS_ARRANQUE;
     }
@@ -4248,7 +4293,7 @@ process.exit(real.status ?? 1);
     const id = nueva("Abonos sin logs", "SUBIENDO", { plan: "El plan" });
     const { rama, commit, base } = ramaEnElRemoto("causa-sin-logs", "causa-sin-logs.txt", "dos\n");
     Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
-    const conCiQueFalla = crearConfig({}, { subida: { ...config.repos.aizencrm.subida, ciEsperar: [node, falso("gh-falso.mjs"), "esperar-falla", "{run}"] } });
+    const sinArrancar = crearConfig({});
     process.env.SSH_FALSO_LOGS_FALLA = "1";
     let resultado;
     try {
@@ -4258,7 +4303,7 @@ process.exit(real.status ?? 1);
       } catch {
         // Ya no era la 1ª lectura: esta también falla, como se quiere.
       }
-      resultado = await vuelta(conCiQueFalla);
+      resultado = await vueltaQueNoArranca(sinArrancar, { base, commit });
     } finally {
       delete process.env.SSH_FALSO_LOGS_FALLA;
     }
@@ -4348,12 +4393,12 @@ process.exit(real.status ?? 1);
     const id = nueva(titulo, "SUBIENDO", { plan: "El plan", moderno: true, ...extra });
     const { rama, commit, base } = ramaEnElRemoto(nombre, `${nombre}.txt`, `${nombre}\n`);
     Object.assign(tarjetas.get(id), { resultado: { paso: true, rama, commit, base, subeSolo: true } });
-    const conCiQueFalla = crearConfig({}, { logsArranque: "logs-falso-arranque", subida: { ...config.repos.aizencrm.subida, ciEsperar: [node, falso("gh-falso.mjs"), "esperar-falla", "{run}"] } }, extraConfig);
+    const sinArrancar = crearConfig({}, { logsArranque: "logs-falso-arranque" }, extraConfig);
     const avisos = llamadas.filter((l) => l.accion === "aviso").length;
     process.env.SSH_FALSO_LOGS_ARRANQUE = logs;
     let resultado;
     try {
-      resultado = await vuelta(conCiQueFalla);
+      resultado = await vueltaQueNoArranca(sinArrancar, { base, commit });
     } finally {
       delete process.env.SSH_FALSO_LOGS_ARRANQUE;
     }
@@ -6822,6 +6867,65 @@ process.exit(real.status ?? 1);
     assert.match(fallo.motivo, /prueba nueva/);
     assert.notEqual(tarjetas.get(rota).estado, "POR_REVISAR");
     soltarTodas(limpia, otra, rota);
+    sinRestos();
+  });
+
+  await prueba("9-dic: pruebas que fallan igual en main solo con una aserción de node:assert: la tarea no queda en ERROR, dice «falla igual en main» y se pide UNA limpieza; un assert con otro mensaje sí frena", async () => {
+    cerrarLoDeAntes();
+    const conAserciones = crearConfig({}, { pruebas: [[node, "pruebas-assert.mjs"]] });
+    const limpia = nuevaModerna("Tarea limpia con asserts viejos");
+    const resultado = await vuelta(conAserciones);
+    assert.equal(resultado.ok, true, resultado.motivo);
+    subeSoloYSeAparta(limpia);
+    assert.match(tarjetas.get(limpia).resultado.pruebas, /falla igual en main \(1 falla\(s\) vieja\(s\)\)/);
+    assert.equal(llamadas.filter((l) => l.accion === "limpieza" && l.id === limpia).length, 1, "una sola llamada a limpieza");
+    assert.match(llamadas.findLast((l) => l.accion === "limpieza" && l.id === limpia).cuerpo.errores.join("\n"), /assert\|leyó con logsArranque: N/);
+    const rota = nuevaModerna("Agrega otro assert roto [falla-nueva]");
+    const fallo = await vuelta(conAserciones);
+    assert.equal(fallo.ok, false);
+    assert.match(fallo.motivo, /una aserción nueva que main no tiene/);
+    assert.equal(tarjetas.get(rota).estado === "POR_REVISAR" || tarjetas.get(rota).estado === "SUBIENDO", false, "una falla nueva sigue frenando");
+    soltarTodas(limpia, rota, ...[...tarjetas.values()].filter((t) => /^Limpieza: /.test(t.titulo)).map((t) => t.id));
+    sinRestos();
+  });
+
+  /** Una tarjeta grande que la nube deja con build=OK tests=FALLO, y las pruebas del repo que ya fallan en main (9-dic-2026). */
+  const nubeConPruebasViejas = () =>
+    crearConfig({ construirNubeMinutos: 2 }, { subirSolo: true, github: "prueba/repo", pruebas: [[node, "pruebas-viejas.mjs"]] }, {
+      maxParalelo: 2,
+      nube: { activa: true, maxTareas: 8, vigilarCadaSegundos: 0.3, esperaMinutos: 1, lanzarMinutos: 1, terminal: "sin-terminal", comandoGh: [node, falso("gh-falso.mjs")] },
+    });
+
+  await prueba("9-dic nube: tests=FALLO con build=OK y la falla también está en main: se verifica en aizen1 y la tarjeta sigue (no ERROR)", async () => {
+    despejar();
+    const id = nueva("Nube con prueba vieja [nube-tests-fallo]", "PLAN_APROBADO", { plan: planDe("tests-viejos", 9), moderno: true });
+    const planificador = planificar(nubeConPruebasViejas());
+    await planificador.llenar();
+    await planificador.esperarTodas();
+    planificador.parar();
+    const t = tarjetas.get(id);
+    assert.notEqual(t.estado, "ERROR", t.resultado?.error?.motivo);
+    assert.equal(t.resultado?.construidoEn, "nube");
+    assert.equal(t.resultado?.verificadoEn, "aizen1", "aizen1 compiló y probó: no confió en la nube");
+    assert.match(t.resultado?.pruebas ?? "", /falla igual en main/);
+    assert.equal(llamadas.filter((l) => l.accion === "limpieza" && l.id === id).length >= 1, true, "se pidió la limpieza");
+    soltarTodas(id, ...[...tarjetas.values()].filter((x) => /^Limpieza: /.test(x.titulo)).map((x) => x.id));
+    sinRestos();
+  });
+
+  await prueba("9-dic nube: tests=FALLO con build=OK y la falla es NUEVA (main no la tiene): queda en ERROR con categoría fallan_pruebas", async () => {
+    despejar();
+    const id = nueva("Nube con prueba nueva rota [nube-tests-fallo-nueva]", "PLAN_APROBADO", { plan: planDe("tests-nuevos", 9), moderno: true });
+    const planificador = planificar(nubeConPruebasViejas());
+    await planificador.llenar();
+    await planificador.esperarTodas();
+    planificador.parar();
+    const t = tarjetas.get(id);
+    assert.notEqual(t.estado, "HECHO");
+    assert.equal(t.estado === "POR_REVISAR" || t.estado === "SUBIENDO", false);
+    const intento = t.intentosLista?.at(-1);
+    assert.equal(intento?.categoria, "fallan_pruebas", JSON.stringify(intento));
+    soltarTodas(id);
     sinRestos();
   });
 
