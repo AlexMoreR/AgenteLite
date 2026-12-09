@@ -175,14 +175,6 @@ prueba("UltimaActividad tiene version?: string", () => {
   assert.match(tipo, /^\s*version\?: string;$/m);
 });
 
-prueba("ultima-accion-del-equipo.tsx muestra 'Versión abierta'", () => {
-  const fuente = leer("src/app/cliente/equipo/ultima-accion-del-equipo.tsx");
-  assert.match(fuente, /Versión abierta: /);
-  assert.match(fuente, / · vieja \(la actual es /);
-  assert.match(fuente, /esVersionVieja\(/);
-  assert.match(fuente, /versionDelServidor\(\)/);
-});
-
 await Promise.all(pendientes);
 
 console.log(`\n${pruebas} pruebas OK`);

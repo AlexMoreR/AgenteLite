@@ -3,11 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, Mail, MoreHorizontal, Pencil, Power, RotateCcw, Send, ShieldCheck, UserMinus, UserPlus } from "lucide-react";
+import { Activity, Mail, MoreHorizontal, Pencil, Power, RotateCcw, Send, ShieldCheck, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import {
   clientDeactivateEmployeeAction,
   clientDemoteAdminToEmployeeAction,
+  clientEliminarPersonaDelEquipoAction,
   clientInviteEmployeeAction,
   clientPromoteEmployeeToAdminAction,
   clientReactivateEmployeeAction,
@@ -20,7 +21,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -90,17 +90,14 @@ type EmployeeRow = {
   horario: HorarioSemanal;
   /** WhatsApp donde le llegan los avisos de sus chats. Vacío = no recibe. */
   whatsappDeAvisos: string;
-  /**
-   * Última conexión y última acción (solo lo ven el dueño y los administradores). Es un bloque que
-   * arma el servidor dentro de un `<Suspense>`: la tabla sale enseguida y esto llega después.
-   */
-  actividad: React.ReactNode;
-  invitedAtLabel: string;
-  acceptedAtLabel: string;
 };
+
+/** Quien puede recibir los chats de una persona que se elimina: el dueño y las activas. */
+type DestinoDeChats = { userId: string; nombre: string };
 
 type ClientTeamWorkspaceProps = {
   employees: EmployeeRow[];
+  destinos: DestinoDeChats[];
 };
 
 const ESTADOS_DE_LINEA: Array<{ valor: EstadoDeLinea; titulo: string }> = [
@@ -558,9 +555,11 @@ function AdminActions({ employee }: { employee: EmployeeRow }) {
   );
 }
 
-function EmployeeActions({ employee }: { employee: EmployeeRow }) {
+function EmployeeActions({ employee, destinos }: { employee: EmployeeRow; destinos: DestinoDeChats[] }) {
   const [editOpen, setEditOpen] = React.useState(false);
   const [promoteOpen, setPromoteOpen] = React.useState(false);
+  const [eliminarOpen, setEliminarOpen] = React.useState(false);
+  const otros = destinos.filter((destino) => destino.userId !== employee.userId);
 
   return (
     <div className="flex justify-end">
@@ -595,6 +594,11 @@ function EmployeeActions({ employee }: { employee: EmployeeRow }) {
           <DropdownMenuItem onClick={() => setPromoteOpen(true)}>
             <ShieldCheck />
             Hacer administrador
+          </DropdownMenuItem>
+
+          <DropdownMenuItem variant="destructive" onClick={() => setEliminarOpen(true)}>
+            <Trash2 />
+            Eliminar
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />
@@ -653,6 +657,43 @@ function EmployeeActions({ employee }: { employee: EmployeeRow }) {
               <Button type="submit">Sí, hacer administrador</Button>
             </form>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Eliminar: sale del equipo y sus chats asignados pasan a otra persona activa (Alex, 09-dic-2026). */}
+      <Dialog open={eliminarOpen} onOpenChange={setEliminarOpen}>
+        <DialogContent className="sm:max-w-md">
+          <form action={clientEliminarPersonaDelEquipoAction} className="flex flex-col gap-4">
+            <DialogHeader>
+              <DialogTitle>¿Eliminar a {employee.name}?</DialogTitle>
+              <DialogDescription>
+                Sale del equipo y ya no podrá entrar. Sus mensajes y su historial se conservan. Para que
+                vuelva, hay que invitarla otra vez.
+              </DialogDescription>
+            </DialogHeader>
+            <input type="hidden" name="memberId" value={employee.id} />
+            <Field>
+              <FieldLabel htmlFor={`destino-${employee.id}`}>Sus chats asignados pasan a</FieldLabel>
+              <NativeSelect id={`destino-${employee.id}`} name="destinoUserId" required defaultValue="">
+                <NativeSelectOption value="" disabled>
+                  Elige una persona activa
+                </NativeSelectOption>
+                {otros.map((destino) => (
+                  <NativeSelectOption key={destino.userId} value={destino.userId}>
+                    {destino.nombre}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEliminarOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="destructive">
+                Eliminar
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
@@ -725,14 +766,11 @@ function PantallasDeLaPersona({ employee }: { employee: EmployeeRow }) {
   );
 }
 
-export function ClientTeamWorkspace({ employees }: ClientTeamWorkspaceProps) {
+export function ClientTeamWorkspace({ employees, destinos }: ClientTeamWorkspaceProps) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Equipo</CardTitle>
-        <CardDescription>
-          Rol, líneas de WhatsApp y pantallas de cada persona. Todo se edita desde los tres puntos.
-        </CardDescription>
         <CardAction>
           <InviteEmployeeDialog />
         </CardAction>
@@ -768,11 +806,6 @@ export function ClientTeamWorkspace({ employees }: ClientTeamWorkspaceProps) {
                           <EmployeeStatusBadge status={employee.status} label={employee.statusLabel} />
                         ) : null}
                       </span>
-                      <span className="text-xs text-muted-foreground">{employee.email}</span>
-                      {employee.status === "pending" ? (
-                        <span className="text-[11px] text-muted-foreground">{employee.invitedAtLabel}</span>
-                      ) : null}
-                      {employee.actividad}
                     </div>
                   </TableCell>
                   <TableCell className="align-top">
@@ -788,7 +821,7 @@ export function ClientTeamWorkspace({ employees }: ClientTeamWorkspaceProps) {
                     {employee.role === "admin" ? (
                       <AdminActions employee={employee} />
                     ) : (
-                      <EmployeeActions employee={employee} />
+                      <EmployeeActions employee={employee} destinos={destinos} />
                     )}
                   </TableCell>
                 </TableRow>

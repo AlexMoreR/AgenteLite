@@ -270,6 +270,77 @@ export async function clientReactivateEmployeeAction(formData: FormData): Promis
   redirectWithMessage("ok", "Empleado reactivado");
 }
 
+const eliminarSchema = z.object({
+  memberId: z.string().min(1),
+  destinoUserId: z.string().min(1),
+});
+
+/**
+ * Elimina a una persona del equipo y le pasa sus chats a otra que este activa (Alex, 09-dic-2026).
+ *
+ * Se borra la MEMBRESIA, no el usuario: sus mensajes, notas e historial siguen firmados con su
+ * nombre, y si un dia vuelve basta con invitarla otra vez. Sin membresia no entra al negocio.
+ *
+ * Los chats asignados (los dos canales: el de WhatsApp por QR y el de la API oficial) pasan a la
+ * persona elegida ANTES de borrar: si no, quedarian a nombre de alguien que ya no los puede ver.
+ */
+export async function clientEliminarPersonaDelEquipoAction(formData: FormData): Promise<void> {
+  const access = await requireTeamOwner();
+  const parsed = eliminarSchema.safeParse({
+    memberId: formData.get("memberId"),
+    destinoUserId: formData.get("destinoUserId"),
+  });
+  if (!parsed.success) {
+    redirectWithMessage("error", "Elige a quién le pasan sus chats");
+  }
+
+  const miembro = await prisma.workspaceMember.findFirst({
+    where: {
+      id: parsed.data.memberId,
+      workspaceId: access.workspaceId,
+      role: "AGENT",
+      user: { role: "EMPLEADO" },
+    },
+    select: { id: true, userId: true, user: { select: { name: true, email: true } } },
+  });
+  if (!miembro) {
+    redirectWithMessage("error", "Empleado no encontrado");
+  }
+
+  const destino = parsed.data.destinoUserId;
+  if (destino === miembro.userId) {
+    redirectWithMessage("error", "Sus chats tienen que pasar a otra persona");
+  }
+  const destinoValido =
+    destino === (access.workspaceOwnerId ?? access.userId) ||
+    (await prisma.workspaceMember.count({
+      where: { workspaceId: access.workspaceId, userId: destino, isActive: true, acceptedAt: { not: null } },
+    })) > 0;
+  if (!destinoValido) {
+    redirectWithMessage("error", "La persona elegida no está activa en el equipo");
+  }
+
+  const [chats, chatsOficiales] = await prisma.$transaction([
+    prisma.conversation.updateMany({
+      where: { workspaceId: access.workspaceId, assignedToUserId: miembro.userId },
+      data: { assignedToUserId: destino },
+    }),
+    prisma.officialApiConversation.updateMany({
+      where: { config: { workspaceId: access.workspaceId }, assignedToUserId: miembro.userId },
+      data: { assignedToUserId: destino },
+    }),
+    prisma.workspaceMember.delete({ where: { id: miembro.id } }),
+  ]);
+
+  const pasados = chats.count + chatsOficiales.count;
+  const nombre = miembro.user.name ?? miembro.user.email;
+  revalidatePath(teamBasePath);
+  redirectWithMessage(
+    "ok",
+    pasados > 0 ? `Se eliminó a ${nombre}. Sus ${pasados} chats pasaron a la persona elegida.` : `Se eliminó a ${nombre}.`,
+  );
+}
+
 /**
  * Promueve un empleado a ADMINISTRADOR del negocio (acceso total, sin restriccion de modulos).
  *

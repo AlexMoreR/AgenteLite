@@ -149,10 +149,9 @@ async function pruebasDeLaCache() {
   }
 }
 
-// La pantalla Equipo usa la cache, no la consulta directa.
+// La pantalla Equipo ya no muestra la ultima accion debajo del nombre (Alex, 09-dic-2026).
 const pagina = fs.readFileSync(path.join(raiz, "src/app/cliente/equipo/page.tsx"), "utf8");
-assert.match(pagina, /ultimaAccionEnCache\(/, "Equipo llama a ultimaAccionEnCache");
-assert.doesNotMatch(pagina, /ultimaAccionPorPersona/, "Equipo ya no llama a ultimaAccionPorPersona directo");
+assert.doesNotMatch(pagina, /ultimaAccionPorPersona/, "Equipo no llama a ultimaAccionPorPersona directo");
 
 pruebasDeLaCache()
   .then(() => console.log("pruebas de la consulta de la última acción: OK"))

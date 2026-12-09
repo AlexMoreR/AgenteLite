@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 import { Megaphone } from "lucide-react";
 import { guardarLiderDeVentasAction } from "@/app/actions/equipo-actions";
 import { ClientTeamWorkspace, type EstadoDeLinea } from "@/components/client-team-workspace";
@@ -10,7 +9,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { QueryFeedbackToast } from "@/components/ui/query-feedback-toast";
-import { leerActividadDelEquipo } from "@/lib/actividad-del-equipo";
 import { leerColaboradores, leerMonitores, leerPausadosDeReparto } from "@/lib/channel-collaborators";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import {
@@ -25,8 +23,6 @@ import { horarioSiempre, leerHorariosDeReparto } from "@/lib/horario-de-reparto"
 import { leerLiderDeVentasElegido, leerSupervisoras } from "@/lib/permisos-del-equipo";
 import { prisma } from "@/lib/prisma";
 import { leerConfigDeAvisos, numeroDeAvisosDe } from "@/features/agente-v3/servicios/avisos";
-import { ultimaAccionEnCache } from "@/features/actividad/services/ultima-accion-en-cache";
-import { UltimaAccionDelEquipo, UltimaAccionDelEquipoCargando } from "./ultima-accion-del-equipo";
 
 export const metadata: Metadata = {
   robots: {
@@ -38,16 +34,6 @@ export const metadata: Metadata = {
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
-
-function formatDate(value: Date | null) {
-  if (!value) {
-    return "Sin fecha";
-  }
-
-  return new Intl.DateTimeFormat("es-CO", {
-    dateStyle: "medium",
-  }).format(value);
-}
 
 /** "Prendida, 5 y 10 min" para el historial de la regla de demora. */
 function resumenDeDemora(estado: EstadoDelBoton) {
@@ -89,21 +75,9 @@ export default async function ClienteEquipoPage({ searchParams }: PageProps) {
   });
 
   /*
-    La última conexión y la última acción NO se esperan: son las lecturas lentas (latidos y Message de
-    30 días). Arrancan ya y las espera `UltimaAccionDelEquipo`, dentro de un `<Suspense>`: la lista,
-    las líneas, los horarios y la demora salen enseguida. La última acción va solo de las personas
-    leídas y se guarda 2 minutos por negocio (ultima-accion-en-cache.ts): diez aperturas, una
-    consulta. Ninguna de las dos falla: si fallan, "Sin registro todavía" / "Sin acciones en 30 días".
+    La última conexión y la última acción ya no salen debajo del nombre (Alex, 09-dic-2026): se ven
+    en "Ver actividad" de cada persona.
   */
-  const actividadPromesa = leerActividadDelEquipo(access.workspaceId).catch(
-    () => ({}) as Awaited<ReturnType<typeof leerActividadDelEquipo>>,
-  );
-  const ultimasAccionesPromesa = lecturaDeEmpleados
-    .then((miembros) =>
-      ultimaAccionEnCache({ workspaceId: access.workspaceId, userIds: miembros.map((miembro) => miembro.user.id) }),
-    )
-    .catch(() => new Map() as Awaited<ReturnType<typeof ultimaAccionEnCache>>);
-
   const [
     employees,
     canales,
@@ -164,18 +138,14 @@ export default async function ClienteEquipoPage({ searchParams }: PageProps) {
       return { channelId: canal.id, nombre: canal.name, estado, abierta: colaboradores.length === 0 };
     });
 
-  // La "Última conexión" y la "Última acción" de debajo del nombre llegan aparte, por Suspense.
-  const ahora = new Date();
-  const actividadDe = (userId: string) => (
-    <Suspense fallback={<UltimaAccionDelEquipoCargando />}>
-      <UltimaAccionDelEquipo
-        actividad={actividadPromesa}
-        ultimasAcciones={ultimasAccionesPromesa}
-        userId={userId}
-        ahora={ahora}
-      />
-    </Suspense>
-  );
+  // A quien le pueden pasar los chats de una persona que se elimina: el dueño y las activas.
+  const dueno = access.workspaceOwnerId ?? access.userId;
+  const destinosDeChats = [
+    { userId: dueno, nombre: "Yo (dueño)" },
+    ...employees
+      .filter((employee) => employee.isActive && employee.acceptedAt && employee.user.id !== dueno)
+      .map((employee) => ({ userId: employee.user.id, nombre: employee.user.name ?? employee.user.email })),
+  ];
 
   return (
     <section className="app-page flex flex-col gap-5 p-4 sm:p-6">
@@ -227,6 +197,7 @@ export default async function ClienteEquipoPage({ searchParams }: PageProps) {
       />
 
       <ClientTeamWorkspace
+        destinos={destinosDeChats}
         employees={employees.map((employee) => {
           const status = !employee.isActive ? "inactive" : employee.acceptedAt ? "active" : "pending";
 
@@ -244,9 +215,6 @@ export default async function ClienteEquipoPage({ searchParams }: PageProps) {
             lineas: lineasDe(employee.user.id),
             horario: horarios[employee.user.id] ?? horarioSiempre(),
             whatsappDeAvisos: numeroDeAvisosDe(configDeAvisos, employee.user.id),
-            actividad: actividadDe(employee.user.id),
-            invitedAtLabel: `Invitado: ${formatDate(employee.invitedAt)}`,
-            acceptedAtLabel: employee.acceptedAt ? `Aceptado: ${formatDate(employee.acceptedAt)}` : "Sin aceptar",
           };
         })}
       />
