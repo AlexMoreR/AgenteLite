@@ -169,12 +169,13 @@ prueba("12 h: con 12 h o menos todavía espera; SEO se trata como caso raro; la 
   assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué texto ve en el botón?", categoria: "clienta", cuando: hace(20) }), AHORA).categoria, "clienta");
 });
 
-prueba("12 h: plata y política SIGUEN esperando (nunca se asumen), ni la de la clienta que toca precios o promesas", () => {
+prueba("12 h: plata y política SIGUEN esperando (nunca se asumen); la de la clienta sigue la regla del CRM y no se vuelve a preguntar", () => {
   for (const categoria of ["plata", "politica"]) {
     assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Cuánto es el abono?", categoria, cuando: hace(100) }), AHORA), null, categoria);
   }
-  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué precio ve la clienta?", categoria: "clienta", cuando: hace(30) }), AHORA), null);
-  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Se le promete el envío en 2 días?", categoria: "clienta", cuando: hace(30) }), AHORA), null);
+  // El CRM suelta toda de la clienta a las 12 h (no mira el texto): aquí también se asume, para no repetir la pregunta en otra ronda.
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué precio ve la clienta?", categoria: "clienta", cuando: hace(30) }), AHORA).categoria, "clienta");
+  assert.equal(preguntaQueSeAsume(conPrevia({ pregunta: "¿Qué precio ve la clienta?", categoria: "clienta", cuando: hace(8) }), AHORA), null, "antes de las 12 h espera");
 });
 
 prueba("12 h: lo ya respondido no vuelve; sin fecha válida o sin pregunta no se asume", () => {

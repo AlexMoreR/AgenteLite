@@ -998,8 +998,8 @@ agotado se suelta sin usar Claude, el respaldo de Claude) y la alerta de uso de 
   lanzamiento abre una sesión NUEVA (`tuvoNubeSinSenal`). No cuenta como intento ni como espera seguida y nunca llega a ERROR por esa causa;
   queda en la bitácora como «sesión nueva, no cuenta como intento». Una etapa que se pasa de su tiempo máximo (20 / 90 / 180 min) con la sesión
   viva se maneja igual que antes (no cambió ni ese tiempo ni el tope de 3 reparaciones).
-- **Regla de las 12 h** (`lib/decisiones-del-dueno.mjs`: `preguntaQueSeAsume`): una pregunta previa de caso raro o de la clienta (sin plata,
-  precios, envíos, garantía ni promesas; SEO cuenta como caso raro) que lleva más de 12 h sin respuesta se planea con la opción recomendada
+- **Regla de las 12 h** (`lib/decisiones-del-dueno.mjs`: `preguntaQueSeAsume`): una pregunta previa de caso raro o de la clienta (SEO cuenta como
+  caso raro; la categoría plata y política no) que lleva más de 12 h sin respuesta se planea con la opción recomendada
   (`sigueCon`) y queda escrita en «Lo que asumí»; no se vuelve a preguntar. Plata y política siguen esperando al dueño. Es la misma regla del CRM
   (`preguntaPreviaVencida`).
 - `lib/resolver-choque.mjs`: la sesión corta de Claude que junta solo los archivos en conflicto del rebase y sus comprobaciones.

@@ -45,8 +45,9 @@ export const HORAS_PARA_ASUMIR = 12;
  * LA REGLA DE LAS 12 h, DEL LADO DEL COORDINADOR (9-dic-2026). El CRM ya deja de frenar una pregunta previa de caso raro o de la clienta
  * con más de 12 h sin respuesta (reglas-trabajador.ts: preguntaPreviaVencida) y la tarjeta vuelve a poder tomarse. Aquí se decide qué
  * hace el Coordinador con ella: planear con la opción recomendada (`sigueCon`, o «lo que dice el plan») y dejarla escrita en «Lo que asumí».
- * SEO se trata como caso raro. Plata y política NUNCA se asumen: siguen esperando al dueño; una de la clienta que toca precios, envíos,
- * garantía o promesas tampoco (seLePreguntaAlDueno). Una ya respondida (`respondidaEn`) no entra: lo respondido no se vuelve a preguntar.
+ * SEO se trata como caso raro. Plata y política NUNCA se asumen: siguen esperando al dueño. Se sigue la misma regla del CRM (que no mira
+ * el texto): si el CRM ya soltó una de la clienta, aunque hable de precios, aquí también se planea con su opción y queda escrita; si no, la
+ * tarjeta volvería a preguntar lo mismo en otra ronda. Una ya respondida (`respondidaEn`) no entra: lo respondido no se vuelve a preguntar.
  * Pura. `ahora`: milisegundos (Date.now()). -> { categoria, pregunta, sigueCon, horas } o null.
  */
 export function preguntaQueSeAsume(tarjeta, ahora = Date.now()) {
@@ -55,7 +56,7 @@ export function preguntaQueSeAsume(tarjeta, ahora = Date.now()) {
   const pregunta = String(previa.pregunta ?? "").replace(/\s+/g, " ").trim();
   if (!pregunta) return null;
   const cruda = categoriaDe(previa.categoria) ?? (String(previa.categoria ?? "").trim().toLowerCase() === "seo" ? "caso_raro" : null);
-  if (!cruda || seLePreguntaAlDueno({ categoria: cruda, pregunta })) return null;
+  if (!cruda || CATEGORIAS_QUE_PREGUNTAN.includes(cruda)) return null;
   const desde = typeof previa.cuando === "string" ? Date.parse(previa.cuando) : Number.NaN;
   if (!Number.isFinite(desde)) return null;
   const horas = (ahora - desde) / 3_600_000;
