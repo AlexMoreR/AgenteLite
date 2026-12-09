@@ -13,9 +13,9 @@ import { linkDeLaTarjeta } from "./tableros";
   lista en producción, o tiene un problema, esa persona se entera por la línea Admin sin abrir el tablero.
 
     listo      la tarjeta está HECHO, tiene pedidaPor y el Coordinador dejó `resultado.subida.version` con la vigilancia
-               terminada bien (si la subida se vigiló, `vigilancia.ok`). Lleva el T-n, qué se arregló, 1 o 2 pasos para
-               probarlo, el link y "Responde funciona o no funciona".
-    problema   la tarjeta quedó en ERROR o FALLIDO: "Tu pedido T-n tuvo un problema, ya lo estamos revisando".
+               terminada bien (si la subida se vigiló, `vigilancia.ok`). Formato de 4 líneas (el de Alexander, 9-dic):
+               "👩‍💻 *TECNICO*", T-n, qué se hizo (ahora + revisar del agente; si faltan, hizo; si no, el título) y "✅ Exitoso".
+    problema   la tarjeta quedó en ERROR o FALLIDO: mismas 4 líneas, y la última es "❌ Falló, ya lo estamos revisando".
 
   Reglas:
   - Interruptor `tablero:aviso-al-que-pidio:<ws>` = {"activo": true}; EMPIEZA APAGADO. Al prenderlo, todas las tarjetas que
@@ -51,7 +51,7 @@ const MAXIMO_POR_VUELTA = 10;
 /** Una tarjeta que terminó hace más de esto ya no se avisa (por si el interruptor se prende mucho después). */
 const DIAS_MAXIMOS_PARA_AVISAR = 14;
 const MAXIMO_QUE_SE_ARREGLO = 160;
-const MAXIMO_PASO = 140;
+const MAXIMO_LINEA_TRES = 220;
 
 const ESTADOS_DE_PROBLEMA = ["ERROR", "FALLIDO"];
 
@@ -99,29 +99,38 @@ const unaLinea = (valor: string, maximo: number) => {
 
 const primerNombre = (nombre: string | null | undefined) => nombre?.trim().split(/\s+/)[0] || null;
 
-/** Qué se arregló (de las 3 líneas del agente, recortado) y los 1 o 2 pasos para probarlo. */
-function queSeArreglo(tarjeta: Pick<TarjetaParaAvisarAlQuePidio, "titulo" | "resultado">): { arreglo: string; pasos: string[] } {
+/** Qué se arregló, para los recordatorios: "hizo" de las 3 líneas del agente, recortado; sin eso, el título. */
+function queSeArreglo(tarjeta: Pick<TarjetaParaAvisarAlQuePidio, "titulo" | "resultado">): string {
   const tres = tresLineasDeLaSubida(comoObjeto(tarjeta.resultado).subida);
-  const arreglo = unaLinea(tres?.hizo ?? tarjeta.titulo, MAXIMO_QUE_SE_ARREGLO);
-  const pasos = [tres?.ahora, tres?.revisar].filter((paso): paso is string => Boolean(paso)).map((paso) => unaLinea(paso, MAXIMO_PASO));
-  return { arreglo, pasos: pasos.length ? pasos.slice(0, 2) : ["Abre el link y mira si ya funciona como lo pediste."] };
+  return unaLinea(tres?.hizo ?? tarjeta.titulo, MAXIMO_QUE_SE_ARREGLO);
+}
+
+/**
+ * La línea 3 del aviso de "listo" y de "problema": "ahora" y "revisar" del agente juntos, en una sola línea y recortada.
+ * Si faltan, "hizo"; como último recurso, el título de la tarjeta.
+ */
+function lineaDeLoQueSeHizo(tarjeta: Pick<TarjetaParaAvisarAlQuePidio, "titulo" | "resultado">): string {
+  const tres = tresLineasDeLaSubida(comoObjeto(tarjeta.resultado).subida);
+  const juntos = [tres?.ahora, tres?.revisar].filter(Boolean).join(" ");
+  return unaLinea(juntos || tres?.hizo || tarjeta.titulo, MAXIMO_LINEA_TRES);
 }
 
 export type MotivoDelTexto = "listo" | "problema" | "recordatorio24" | "recordatorio72";
 
-/** El WhatsApp para quien pidió la tarjeta. `nombre` es el de quien lo recibe. */
+/**
+ * El WhatsApp para quien pidió la tarjeta. "listo" y "problema" llevan el formato exacto de Alexander (sin etiquetas ni
+ * dos puntos): encabezado, T-n, qué se hizo y el resultado. Los recordatorios conservan su texto. `nombre` solo se usa en ellos.
+ */
 export function textoDelAvisoAlQuePidio(motivo: MotivoDelTexto, tarjeta: Pick<TarjetaParaAvisarAlQuePidio, "id" | "numero" | "titulo" | "resultado">, nombre: string | null): string {
   const codigo = `T-${tarjeta.numero}`;
+  if (motivo === "listo" || motivo === "problema") {
+    const cierre = motivo === "listo" ? "✅ Exitoso" : "❌ Falló, ya lo estamos revisando";
+    return ["👩‍💻 *TECNICO*", codigo, lineaDeLoQueSeHizo(tarjeta), cierre].join("\n");
+  }
   const saludo = nombre ? `Hola ${nombre}. ` : "";
   const link = linkDeLaTarjeta(tarjeta.id);
-  if (motivo === "problema") return `${saludo}Tu pedido ${codigo} tuvo un problema, ya lo estamos revisando. ${link}`;
-  const { arreglo, pasos } = queSeArreglo(tarjeta);
-  const cierre = "Responde funciona o no funciona.";
-  if (motivo === "listo") {
-    return [`${saludo}Tu pedido ${codigo} ya está listo: ${arreglo}`, "Para probarlo:", ...pasos.map((paso, i) => `${i + 1}. ${paso}`), link, cierre].join("\n");
-  }
   const hace = motivo === "recordatorio24" ? "1 día" : "3 días";
-  return [`${saludo}Tu pedido ${codigo} quedó listo hace ${hace} y no sabemos si funciona: ${arreglo}`, link, cierre].join("\n");
+  return [`${saludo}Tu pedido ${codigo} quedó listo hace ${hace} y no sabemos si funciona: ${queSeArreglo(tarjeta)}`, link, "Responde funciona o no funciona."].join("\n");
 }
 
 export type PersonaDelEquipo = { userId: string; nombre: string | null; numero: string | null };
