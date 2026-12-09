@@ -2132,7 +2132,17 @@ await prueba("29-oct revisión: veredictos, pantallas, 'resultado:' con y sin re
   assert.match(texto, /resultado: build=OK tests=OK segundos=<N> modelo=<tu id de modelo> revision=OK/);
   assert.match(texto, /revision=FALLO revisor=<seguridad\|experiencia\|diseno\|codigo> motivo=/);
   assert.match(texto, /Los ÚNICOS subagentes permitidos son los 4 de la REVISIÓN/);
-  assert.ok(textoParaLaNube().length < 3200, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  assert.ok(textoParaLaNube().length < 4200, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  // Capturas obligatorias con pantallas (celular y computador) y las líneas CAPTURA: del commit.
+  assert.match(textoParaLaNube(), /npx playwright screenshot/);
+  assert.match(textoParaLaNube(), /CAPTURA:/);
+  assert.match(textoParaLaNube(), /--viewport-size=375,812/);
+  assert.match(textoParaLaNube(), /--viewport-size=1280,800/);
+  assert.match(textoParaLaNube(), /NUNCA/);
+  for (const clave of ["experiencia", "diseno"]) {
+    const criterios = REVISORES.find((revisor) => revisor.clave === clave).criterios;
+    for (const palabra of ["375", "computador", "44 px", "scroll de lado", "shadcn"]) assert.ok(criterios.includes(palabra), `${clave} nombra "${palabra}"`);
+  }
   const sinRevision = promptDeNube(tarjeta, { clave: "aizencrm" }, "tablero/abc", { revision: false });
   assert.ok(!/REVISIÓN \(obligatoria|revision=/.test(sinRevision), "con la revisión apagada la nube no la hace");
   // La configuración: prendida y 2 vueltas por defecto; validada.
@@ -2183,6 +2193,30 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
   });
   assert.equal(caido.paso, true);
   assert.equal(caido.informes.codigo.estado, "sin respuesta");
+  // Con pantallas, experiencia o diseño que no responden quedan en CAMBIOS (no aprueban); sin pantallas siguen "no aplica".
+  const sinRespuestaConPantallas = await revisarConCuatro({
+    archivos: ["src/app/cliente/x/page.tsx"],
+    revisar: async (revisor) => {
+      if (revisor.clave === "experiencia") throw new Error("se cayó");
+      return "APROBADO";
+    },
+    corregir: async () => {},
+    vueltas: 0,
+  });
+  assert.equal(sinRespuestaConPantallas.paso, false);
+  assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "CAMBIOS");
+  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, ["no respondió: vuelve a revisar en celular (375 px) y computador con las capturas"]);
+  const sinPantallasCaido = await revisarConCuatro({
+    archivos: ["src/x.ts"],
+    revisar: async (revisor) => {
+      if (revisor.clave === "codigo") throw new Error("se cayó");
+      return "APROBADO";
+    },
+    corregir: async () => {},
+  });
+  assert.equal(sinPantallasCaido.paso, true);
+  assert.equal(sinPantallasCaido.informes.experiencia.estado, "no aplica");
+  assert.equal(sinPantallasCaido.informes.codigo.estado, "sin respuesta");
   const sinCupo = revisarConCuatro({
     archivos: ["a.ts"],
     revisar: async () => {

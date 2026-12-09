@@ -507,6 +507,15 @@ máximo `revision.vueltas` (2) correcciones. Si sigue sin pasar: ERROR `revision
   `resultado:` en la nube); el revisor de código pide CAMBIOS si uno no se cumple o no tiene evidencia. Los planes viejos ya
   aprobados sin estas secciones se construyen como antes.
 
+**Pantallas: capturas en celular y computador (obligatorias).** Si el cambio trae `.tsx`, `.jsx` o `.css`, los revisores de
+experiencia y diseño nunca son «no aplica»: miran capturas del celular (375 px) y del computador (1280 px), tomadas con
+`npx playwright screenshot` y guardadas en `docs/capturas/<id-corto>/`. El commit «resultado:» lleva una línea
+`CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla; si no se puede tomar la foto, `revision=FALLO`.
+Si experiencia o diseño no responden en un cambio con pantallas, cuentan como CAMBIOS («no respondió: vuelve a revisar en
+celular (375 px) y computador con las capturas»); seguridad, código y los cambios sin pantallas siguen como antes. Piden
+cambios por botones de menos de 44 px, scroll de lado en 375 px, textos largos o piezas hechas a mano en vez de shadcn.
+Comparan contra [`docs/diseno.md`](../docs/diseno.md). Parte 1: todavía no hay candado que compruebe las líneas CAPTURA.
+
 ### Alerta de uso de Claude
 
 Cada 5 minutos (`vigilarUsoMinutos`; cada 2 desde el 70 % o en pausa: `pausaUso.vigilarCercaMinutos`) el trabajador corre `claude -p /usage` y lee algo así:
