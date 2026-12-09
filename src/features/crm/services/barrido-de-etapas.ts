@@ -1,3 +1,4 @@
+import { conNegocioDeIA, textoDeIA } from "@/lib/ia-claude";
 import { prisma as prismaReal } from "@/lib/prisma";
 import {
   causaCorta,
@@ -83,28 +84,18 @@ FRIO si pregunta el precio o pide fotos.
 NADA si solo saluda, pregunta información general o no se sabe.
 Nunca contestes otra cosa.`;
 
-/** La IA de verdad (la misma barata de etapa-por-lectura). Sin clave, no pregunta. */
-const iaReal: PreguntaALaIA = async (chat) => {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const respuesta = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODELO,
-      temperature: 0,
-      max_tokens: 3,
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: chat.slice(0, 4_000) },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(ESPERA_IA_MS),
+/** La IA de verdad (Claude Haiku o, si no hay clave, la misma barata de OpenAI). Sin ninguna clave, no pregunta. */
+export const iaReal: PreguntaALaIA = async (chat) => {
+  return textoDeIA({
+    sistema: SISTEMA,
+    usuario: chat.slice(0, 4_000),
+    maxTokens: 8,
+    temperatura: 0,
+    modeloOpenAI: MODELO,
+    timeoutMs: ESPERA_IA_MS,
+    silencioso: true, // esta pieza deja su propia línea de registro cuando la IA no contesta
+    origen: "barrido-de-etapas",
   });
-  if (!respuesta.ok) throw new Error(`OpenAI respondió ${respuesta.status}`);
-  const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  return datos.choices?.[0]?.message?.content ?? null;
 };
 
 function leerMetadata(valor: unknown): Record<string, unknown> {
@@ -296,7 +287,8 @@ async function barrerConIA(
       leidos += 1;
       let respuesta: string | null;
       try {
-        respuesta = await ia(chatParaLaIA(mensajes));
+        // Dentro del negocio de este chat, para que la IA use la clave de Claude de ese negocio.
+        respuesta = await conNegocioDeIA(workspaceId, () => ia(chatParaLaIA(mensajes)));
       } catch (falla) {
         // Sin respuesta no se marca como leído: se intenta en la próxima vuelta.
         console.info(`[barrido-de-etapas] la IA no contestó conversationId=${conversacion.id} causa=${causaCorta(falla)}`);

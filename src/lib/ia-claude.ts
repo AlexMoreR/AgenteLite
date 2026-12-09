@@ -45,6 +45,8 @@ export type PedidoIA = {
   timeoutMs?: number;
   /** Quién llama, para el registro (p. ej. "etapa-por-lectura"). */
   origen?: string;
+  /** Quien llama deja su propia línea de registro (una sola, para la vigilancia): acá no se escribe nada. */
+  silencioso?: boolean;
 };
 
 export class ErrorDeIA extends Error {
@@ -75,14 +77,14 @@ export function conNegocioDeIA<T>(workspaceId: string, fn: () => T): T {
 }
 
 /** La clave de Claude que vale para este negocio: la que pegó el negocio y, si no, ANTHROPIC_API_KEY. */
-export async function claveDeClaude(workspaceId?: string | null): Promise<{ clave: string; origen: "negocio" | "servidor" } | null> {
+export async function claveDeClaude(workspaceId?: string | null, silencioso = false): Promise<{ clave: string; origen: "negocio" | "servidor" } | null> {
   const negocio = workspaceId || negocioActual.getStore();
   if (negocio) {
     try {
       const guardada = await leerClaveClaudeDelNegocio(negocio);
       if (guardada) return { clave: guardada, origen: "negocio" };
     } catch (error) {
-      console.warn("[ia] no se pudo leer la clave de Claude del negocio:", error instanceof Error ? error.message : String(error));
+      if (!silencioso) console.warn("[ia] no se pudo leer la clave de Claude del negocio:", error instanceof Error ? error.message : String(error));
     }
   }
   const delServidor = process.env.ANTHROPIC_API_KEY?.trim();
@@ -167,6 +169,7 @@ async function pedirConReintento<T>(
   origen: string,
   hacer: () => Promise<Response>,
   leer: (respuesta: Response) => Promise<T>,
+  silencioso = false,
 ): Promise<T> {
   let ultimo: ErrorDeIA | null = null;
   for (let intento = 0; intento < 2; intento += 1) {
@@ -188,12 +191,12 @@ async function pedirConReintento<T>(
     if (!ultimo.reintentable || intento === 1) break;
     await dormir(ESPERA_ANTES_DEL_REINTENTO_MS);
   }
-  console.warn(`[ia] ${origen}: ${ultimo?.message ?? "falló"}`);
+  if (!silencioso) console.warn(`[ia] ${origen}: ${ultimo?.message ?? "falló"}`);
   throw ultimo ?? new ErrorDeIA(`${proveedor} falló`, proveedor, null, false);
 }
 
 /** Una llamada cruda a /v1/messages (con 1 reintento ante 429, 5xx o tiempo agotado). Devuelve el JSON de la respuesta. Lanza ErrorDeIA si falla. */
-export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown>, opciones: { origen?: string; timeoutMs?: number } = {}): Promise<ClaudeRespuesta> {
+export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown>, opciones: { origen?: string; timeoutMs?: number; silencioso?: boolean } = {}): Promise<ClaudeRespuesta> {
   return pedirConReintento(
     "claude",
     opciones.origen ?? "ia",
@@ -206,6 +209,7 @@ export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown
         signal: AbortSignal.timeout(opciones.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
       }),
     async (respuesta) => (await respuesta.json()) as ClaudeRespuesta,
+    opciones.silencioso,
   );
 }
 
@@ -227,11 +231,11 @@ export async function llamarClaudeConClave(clave: string, pedido: PedidoIA): Pro
 ${INSTRUCCION_JSON}` : pedido.sistema;
   const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
   if (pedido.temperatura !== undefined) cuerpo.temperature = Math.min(1, Math.max(0, pedido.temperatura));
-  const texto = textoDeClaude(await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs }));
+  const texto = textoDeClaude(await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs, silencioso: pedido.silencioso }));
   if (!pedido.json) return texto;
   const json = extraerJson(texto);
   if (!json) {
-    console.warn(`[ia] ${origen}: claude no devolvió un JSON que se pueda leer`);
+    if (!pedido.silencioso) console.warn(`[ia] ${origen}: claude no devolvió un JSON que se pueda leer`);
     throw new ErrorDeIA("claude no devolvió un JSON que se pueda leer", "claude", null, false);
   }
   return json;
@@ -275,6 +279,7 @@ export async function llamarOpenAIConClave(clave: string, pedido: PedidoIA): Pro
       const datos = (await respuesta.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
       return datos.choices?.[0]?.message?.content?.trim() ?? "";
     },
+    pedido.silencioso,
   );
 }
 
@@ -284,10 +289,10 @@ export async function llamarOpenAIConClave(clave: string, pedido: PedidoIA): Pro
  */
 export async function llamarIA(pedido: PedidoIA): Promise<RespuestaIA | null> {
   const origen = pedido.origen ?? "ia";
-  const claude = await claveDeClaude(pedido.workspaceId);
+  const claude = await claveDeClaude(pedido.workspaceId, pedido.silencioso);
   const openai = claveDeOpenAI();
   if (!claude && !openai) {
-    console.warn(`[ia] ${origen}: no hay clave de IA (ni Claude ni OpenAI)`);
+    if (!pedido.silencioso) console.warn(`[ia] ${origen}: no hay clave de IA (ni Claude ni OpenAI)`);
     return null;
   }
   let fallo: unknown = null;
@@ -296,7 +301,7 @@ export async function llamarIA(pedido: PedidoIA): Promise<RespuestaIA | null> {
       return { texto: await llamarClaudeConClave(claude.clave, pedido), proveedor: "claude" };
     } catch (error) {
       fallo = error;
-      if (openai) console.warn(`[ia] ${origen}: Claude falló, se intenta con OpenAI`);
+      if (openai && !pedido.silencioso) console.warn(`[ia] ${origen}: Claude falló, se intenta con OpenAI`);
     }
   }
   if (openai) {

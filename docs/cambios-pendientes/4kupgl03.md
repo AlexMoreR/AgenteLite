@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `coach_de_ventas`: resúmenes de contactos, lectura de conversaciones, informe diario, coach y etapas (por lectura y barrido) usan Claude Haiku 5.5 si hay clave en Mi empresa → Negocio → Claude (o ANTHROPIC_API_KEY); si no hay o Claude falla, usan OpenAI. Con Claude el coach no cuenta tokens, así que su costo sale en 0 USD (el informe guarda el modelo claude-haiku-5-5). Las transcripciones de audio no cambian: siguen necesitando la clave de OpenAI.

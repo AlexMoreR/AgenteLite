@@ -1,3 +1,4 @@
+import { textoDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 import { PRODUCT_FUNNEL_STAGES } from "@/lib/product-funnel-stages";
 
@@ -92,36 +93,25 @@ export function estaMuerta(input: {
 export async function analyzeConversation(input: {
   transcript: string;
   model?: string;
+  workspaceId?: string;
 }): Promise<ConversationInsightResult | null> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey || !input.transcript.trim()) {
+  if (!input.transcript.trim()) {
     return null;
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: input.model?.trim() || "gpt-4.1-mini",
-      temperature: 0,
-      max_tokens: 220,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SISTEMA },
-        { role: "user", content: input.transcript },
-      ],
-    }),
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const crudo = payload.choices?.[0]?.message?.content?.trim();
+  // Claude Haiku si hay clave (del negocio o del servidor); si no, OpenAI como hasta hoy.
+  const crudo = (
+    await textoDeIA({
+      workspaceId: input.workspaceId,
+      sistema: SISTEMA,
+      usuario: input.transcript,
+      maxTokens: 220,
+      temperatura: 0,
+      json: true,
+      modeloOpenAI: input.model?.trim() || "gpt-4.1-mini",
+      origen: "lectura-conversacion",
+    })
+  )?.trim();
   if (!crudo) {
     return null;
   }

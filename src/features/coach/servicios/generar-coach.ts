@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { conNegocioDeIA, llamarIA as llamarIAComun, MODELO_CLAUDE, proveedorDeIA } from "@/lib/ia-claude";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -136,7 +137,7 @@ type ErrorDuroConChat = ChatMedido["erroresDuros"][number] & { chat: ChatMedido 
 
 type ResultadoIA = { contenido: string | null; entrada: number; salida: number };
 
-type Contadores = { llamadas: number; entrada: number; salida: number };
+type Contadores = { llamadas: number; entrada: number; salida: number; claude?: boolean };
 
 export type ResultadoDelCoach = {
   decision: DecisionDeCorrida | "error";
@@ -152,38 +153,26 @@ export function modeloDelCoach() {
   return process.env.COACH_MODEL?.trim() || POLITICA_COACH.ia.modelo;
 }
 
+// Claude Haiku si hay clave (del negocio o del servidor); si no, OpenAI con el modelo de hoy. El workspace sale de conNegocioDeIA.
+// Con Claude no se cuentan tokens (el ayudante devuelve solo el texto), así que su costo sale en 0 USD.
 async function llamarIA(sistema: string, usuario: string, maxTokens: number, contadores: Contadores): Promise<ResultadoIA> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return { contenido: null, entrada: 0, salida: 0 };
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: modeloDelCoach(),
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: sistema },
-        { role: "user", content: usuario },
-      ],
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(120_000),
-  });
   contadores.llamadas += 1;
-  if (!response.ok) {
-    throw new Error(`OpenAI respondio ${response.status}`);
+  const respuesta = await llamarIAComun({
+    sistema,
+    usuario,
+    maxTokens,
+    temperatura: 0.2,
+    json: true,
+    modeloOpenAI: modeloDelCoach(),
+    timeoutMs: 120_000,
+    origen: "coach",
+  });
+  if (!respuesta) {
+    contadores.llamadas -= 1;
+    return { contenido: null, entrada: 0, salida: 0 };
   }
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string | null } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-  const entrada = data.usage?.prompt_tokens ?? 0;
-  const salida = data.usage?.completion_tokens ?? 0;
-  contadores.entrada += entrada;
-  contadores.salida += salida;
-  return { contenido: data.choices?.[0]?.message?.content ?? null, entrada, salida };
+  if (respuesta.proveedor === "claude") contadores.claude = true;
+  return { contenido: respuesta.texto, entrada: 0, salida: 0 };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -537,7 +526,7 @@ async function analizarAsesora(input: {
 }> {
   const analisis = new Map<string, AnalisisDeChat>();
   const transcripciones = new Map<string, string>();
-  if (!process.env.OPENAI_API_KEY?.trim() || !input.chats.length) {
+  if ((await proveedorDeIA()) === null || !input.chats.length) {
     return { analisis, resumen: null, iaUsada: false, transcripciones };
   }
   const fichas: FichaParaIA[] = input.chats.map((chat) => ({
@@ -608,7 +597,7 @@ async function redactarHabilidad(input: {
   transcripciones: Map<string, string>;
   contadores: Contadores;
 }): Promise<HabilidadDelDia> {
-  if (!process.env.OPENAI_API_KEY?.trim()) return input.habilidad;
+  if ((await proveedorDeIA()) === null) return input.habilidad;
   const chats = input.habilidad.evidencia
     .map((e) => ({ ref: e.ref, transcripcion: (input.transcripciones.get(e.ref) ?? "").slice(-3000) }))
     .filter((c) => c.transcripcion);
@@ -746,7 +735,7 @@ async function resumirEquipo(input: {
 }): Promise<ResumenDelEquipo> {
   let resumen = "";
   let fallas = input.fallas;
-  if (process.env.OPENAI_API_KEY?.trim()) {
+  if ((await proveedorDeIA()) !== null) {
     try {
       const respuesta = await llamarIA(
         [
@@ -866,7 +855,16 @@ async function tomarTurno(
   }
 }
 
-export async function generarCoachDelDia(
+/** Toda la corrida del coach usa la IA (Claude o OpenAI) del negocio al que pertenece. */
+export function generarCoachDelDia(
+  workspaceId: string,
+  dia: string,
+  opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
+): Promise<ResultadoDelCoach> {
+  return conNegocioDeIA(workspaceId, () => generarCoachDelDiaConIA(workspaceId, dia, opciones));
+}
+
+async function generarCoachDelDiaConIA(
   workspaceId: string,
   dia: string,
   opciones: { force?: boolean; origen?: "reloj" | "manual" } = {},
@@ -876,7 +874,9 @@ export async function generarCoachDelDia(
   if (turno.decision !== "generar" || !turno.informeId) return turno;
   const informeId = turno.informeId;
   const contadores: Contadores = { llamadas: 0, entrada: 0, salida: 0 };
-  const modelo = modeloDelCoach();
+  const modeloDeOpenAI = modeloDelCoach();
+  // Con Claude el informe guarda claude-haiku-5-5.
+  const modeloUsado = () => (contadores.claude ? MODELO_CLAUDE : modeloDeOpenAI);
 
   try {
     const ahora = new Date();
@@ -1046,14 +1046,14 @@ export async function generarCoachDelDia(
       where: { id: informeId },
       data: {
         estado: "LISTO",
-        modelo: contadores.llamadas ? modelo : null,
+        modelo: contadores.llamadas ? modeloUsado() : null,
         versionPolitica: POLITICA_COACH.version,
         resumenEquipo: resumenEquipo as unknown as Prisma.InputJsonValue,
         chatsLeidos: chats.length,
         llamadasIA: contadores.llamadas,
         tokensEntrada: contadores.entrada,
         tokensSalida: contadores.salida,
-        costoUsd: new Prisma.Decimal(costoUsd(modelo, contadores.entrada, contadores.salida)),
+        costoUsd: new Prisma.Decimal(costoUsd(modeloUsado(), contadores.entrada, contadores.salida)),
         terminadoEn: new Date(),
         error: null,
       },
@@ -1072,7 +1072,7 @@ export async function generarCoachDelDia(
           llamadasIA: contadores.llamadas,
           tokensEntrada: contadores.entrada,
           tokensSalida: contadores.salida,
-          costoUsd: new Prisma.Decimal(costoUsd(modelo, contadores.entrada, contadores.salida)),
+          costoUsd: new Prisma.Decimal(costoUsd(modeloUsado(), contadores.entrada, contadores.salida)),
           terminadoEn: new Date(),
         },
       })
