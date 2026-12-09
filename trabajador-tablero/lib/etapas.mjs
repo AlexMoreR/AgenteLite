@@ -911,14 +911,27 @@ export function bloqueDeLoQueAsumi(asumido) {
       ].join("\n"),
     );
   }
-  if (otras.length) {
-    const encabezado = otras.every((decision) => decision.sinPreguntar)
-      ? "Estas decisiones del dueño no están escritas y no se le preguntan (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:"
-      : "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:";
+  // Las que no se avisaron: cada grupo con su encabezado (no se mezclan: «no se le preguntan», «solo se avisó la más importante» y «3 rondas»).
+  const grupos = [
+    [
+      otras.filter((decision) => decision.sinPreguntar),
+      "Estas decisiones del dueño no están escritas y no se le preguntan (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:",
+    ],
+    [
+      otras.filter((decision) => decision.sinAvisar),
+      "Estas decisiones del dueño tampoco están escritas; en esta pasada solo se le avisó la más importante y la tarjeta no espera respuesta. No las preguntes: planea con la opción que recomiendas y escribe en el plan una sección \"Lo que asumí:\" con cada una y la opción que tomaste, para que el dueño la pueda corregir:",
+    ],
+    [
+      otras.filter((decision) => !decision.sinPreguntar && !decision.sinAvisar),
+      "Al dueño ya se le hicieron 3 rondas de preguntas y estas decisiones siguen sin respuesta. No se las vuelvas a preguntar: planea igual y escribe en el plan una sección \"Lo que asumí:\" con cada una de estas decisiones y la opción que tomaste (la más prudente), para que el dueño la pueda corregir:",
+    ],
+  ];
+  for (const [decisiones, encabezado] of grupos) {
+    if (!decisiones.length) continue;
     bloques.push(
       [
         encabezado,
-        ...otras.map((decision) =>
+        ...decisiones.map((decision) =>
           decision.anterior
             ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
             : `- (${decision.categoria}) ${decision.pregunta}`,
@@ -1739,8 +1752,10 @@ export async function planear(contexto, tarjetaOriginal) {
   // Preguntar antes de planear (29-nov-2026): si al dueño le falta una decisión, se le pregunta y no se abre la sesión del plan.
   const previa = await revisarDecisionesAntesDePlanear(contexto, tarjeta);
   // La duda ya se avisó con su opción (sigueCon): el plan la lleva en «Lo que asumí» y no espera respuesta.
-  const salida = await planearEnElRepo(contexto, previa.asumido?.length ? { ...tarjeta, decisionesAsumidas: previa.asumido } : tarjeta);
-  return repoCambiado ? { ...salida, repoCambiado } : salida;
+  const { dudaQueSigue, ...salida } = await planearEnElRepo(contexto, previa.asumido?.length ? { ...tarjeta, decisionesAsumidas: previa.asumido } : tarjeta);
+  // UNA sola llamada a /preguntar por planeación: si la revisión previa ya avisó una duda, la del plan queda solo en la nota arriba del plan.
+  const conDuda = previa.avisada || !dudaQueSigue ? salida : { ...salida, dudaQueSigue };
+  return repoCambiado ? { ...conDuda, repoCambiado } : conDuda;
 }
 
 /** Cuántos cambios de repo (intentos "repo_equivocado") se le permiten a una tarjeta; el CRM usa el mismo tope. */
@@ -1818,8 +1833,8 @@ async function manualesParaLaRevisionPrevia(repo, tarjeta) {
 /**
  * REVISIÓN PREVIA DE DECISIONES (29-nov-2026, «Coordinador: preguntar ANTES de planear»). Una lectura corta con Sonnet (nunca Opus) mira si
  * a la tarjeta le falta una decisión del dueño (plata, política, caso raro o lo que ve la clienta), que no esté ya escrita en los manuales.
- * -> { esperandoRespuesta: true, pregunta, ronda } si se le preguntó al dueño (crm.preguntar: la tarjeta queda en APROBADO sin gastar
- * intento y NO se planea), o { asumido } con lo que faltaba y se asume en la 3.ª ronda (el plan lo deja escrito en «Lo que asumí»).
+ * -> { asumido, avisada? } (9-dic-2026: la duda ya NO frena la tarjeta): la pregunta más importante se avisa con crm.preguntar({ sigueCon }) (`avisada`)
+ * y viaja en `asumido` con su opción para que el plan la deje escrita en «Lo que asumí»; lo demás que faltaba también va en `asumido`.
  * Nunca lanza: si Sonnet falla, llega al límite de uso, contesta algo que no se entiende, el CRM no tiene la acción (404), ya van 3 rondas
  * (409) o falla la red, queda una línea en el registro y se planea como siempre.
  */

@@ -120,6 +120,13 @@ prueba("9-dic: lee el formato nuevo (4 campos) y el viejo (3 campos, la opción 
   assert.match(bloque, /Lo que asumí/);
   assert.match(bloque, /¿Cuánto es el abono\? — sigue con: 50 %/);
   assert.match(bloque, /NO espera su respuesta/);
+  // Las demás dudas de plata o política que no se avisan en esta pasada NO se presentan como «3 rondas» (eso sería falso).
+  const dos = decidir("FALTA: plata | 3 | ¿Cuánto es el abono? | 50 %\nFALTA: politica | 2 | ¿Se devuelve el abono? | sí");
+  assert.deepEqual(dos.asumido.map((una) => [una.categoria, una.sinAvisar]), [["politica", true]]);
+  const mixto = bloqueDeLoQueAsumi([{ categoria: "plata", pregunta: "¿Cuánto es el abono?", sigueCon: "50 %" }, ...dos.asumido]);
+  assert.match(mixto, /solo se le avisó la más importante/);
+  assert.ok(!/3 rondas/.test(mixto));
+  assert.match(mixto, /- \(politica\) ¿Se devuelve el abono\?/);
 });
 
 prueba("el prompt trae las categorías, la tarjeta, los manuales y los tres formatos", () => {
