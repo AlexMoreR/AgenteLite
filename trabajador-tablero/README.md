@@ -762,7 +762,7 @@ y se manda **un solo aviso** `arranque` (ver abajo). No suma al tope de subidas 
 
 **El aviso `arranque`.** `POST /api/trabajador/aviso` acepta el tipo `arranque`: va al WhatsApp del dueño por la línea Admin (como
 «necesita», pero siempre urgente), con 3 líneas o menos: qué tarjeta, qué pasó y la causa. Respeta las horas de silencio (9 p. m. a
-7 a. m.) y deja un candado por tarjeta (`coord:arranque:<id>`) para no repetirlo. Si el aviso no sale, la tarjeta igual queda en ERROR.
+7 a. m.: de noche no sale el WhatsApp, pero la alerta queda en la página) y deja un candado por tarjeta (`coord:arranque:<id>`) para no repetirlo. Si el aviso no sale, la tarjeta igual queda en ERROR.
 
 **El log con `--since`.** Cuando una subida real falla y se deshace, el log del arranque ya no se lee con la ventana fija de 3 o 10 min:
 se lee `docker logs --since <hora ISO de la subida>` (la hora del push). Si el comando configurado (`repo.logsArranque` o `ssh.logs`)

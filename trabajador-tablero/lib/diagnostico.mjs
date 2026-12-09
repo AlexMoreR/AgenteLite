@@ -1311,13 +1311,19 @@ const esFaltaDeVariable = (texto) => ARRANQUE_VARIABLE.test(texto) || ARRANQUE_V
 /** El nombre de la variable que falta en un log («Missing env X», «Environment variable not found: X», «X is not defined»), o "". */
 export function nombreDeLaVariableQueFalta(texto) {
   const t = String(texto ?? "");
-  const calce =
-    t.match(/missing (?:required )?(?:env(?:ironment)?(?: var(?:iable)?)?)[:\s]+["'`]?([A-Z][A-Z0-9_]{2,})/i) ??
-    t.match(/(?:Environment variable not found|environment variable)[:\s]+["'`]?([A-Z][A-Z0-9_]{2,})/i) ??
-    t.match(/\benv(?:ironment)? var(?:iable)?\s+["'`]?([A-Z][A-Z0-9_]{2,})["'`]?[^\n]{0,30}(?:missing|not set|required|undefined)/i) ??
-    t.match(/\b([A-Z][A-Z0-9]*_[A-Z0-9_]+) is not (?:defined|set)/) ??
-    t.match(/["'`]?([A-Z][A-Z0-9]*_[A-Z0-9_]+)["'`]? (?:is|was) (?:not set|missing|required)/i);
-  return calce?.[1] ?? "";
+  const reglas = [
+    /missing (?:required )?(?:env(?:ironment)?(?: var(?:iable)?s?)?)[:\s]+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i,
+    /(?:Environment variable not found|environment variable)[:\s]+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i,
+    /\benv(?:ironment)? var(?:iable)?\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)["'`]?[^\n]{0,30}(?:missing|not set|required|undefined)/i,
+    /\b([A-Z][A-Z0-9]*_[A-Z0-9_]+) is not (?:defined|set)/,
+    /["'`]?([A-Za-z_][A-Za-z0-9_]*)["'`]? (?:is|was) (?:not set|missing|required)/i,
+  ];
+  // Solo vale un nombre en MAYÚSCULAS (AUTH_SECRET): «Missing environment variables: x» no es el nombre de ninguna variable.
+  for (const regla of reglas) {
+    const nombre = t.match(regla)?.[1] ?? "";
+    if (/^[A-Z][A-Z0-9_]{2,}$/.test(nombre)) return nombre;
+  }
+  return "";
 }
 const ARRANQUE_MIGRACION = /\bP30(?:0[0-9]|1[0-9])\b|migrate deploy[^\n]*(?:fail|error)|migration[^\n]*(?:failed|fall[oó])|(?:fall[oó]|error)[^\n]*migraci[oó]n/i;
 const ARRANQUE_ENTRYPOINT = /entrypoint\.sh[^\n]*(?:error|fail|fall|exit|code [1-9]|status [1-9])|(?:error|fail|exit)[^\n]*entrypoint\.sh/i;

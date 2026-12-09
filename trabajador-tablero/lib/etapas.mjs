@@ -3237,6 +3237,8 @@ export async function subir(contexto, tarjeta) {
     }
     // 25-oct-2026: rebase (con los .md y demás "sin choque" juntados solos, git.mjs: rebaseSobre), verificar y push. Si
     // main cambió MIENTRAS se verificaba (push rechazado), se reintenta UNA vez sola: fetch, rebase y verificar de nuevo.
+    // El arreglo automático del arranque se hace UNA sola vez por subida, aunque el push rechazado repita la vuelta.
+    let arregloDelArranqueHecho = false;
     for (let vuelta = 1; !yaEnMain; vuelta += 1) {
       antes = (await git(carpeta, ["rev-parse", base])).salida.trim();
       // Si main sigue donde estaba al construir y la rama es la que se probó, ya está todo verificado.
@@ -3340,9 +3342,13 @@ export async function subir(contexto, tarjeta) {
           // se repite el ensayo de la migración y la prueba. Si falla otra vez: ERROR con el log y UN aviso «arranque» al dueño.
           const primera = describirLaFallaDeArranque(arranque);
           registro.info(`la prueba de arranque falló (${arranque.segundos} s): ${arranque.motivo ?? "no respondió"}; causa: ${primera.causa.clase}; se intenta un arreglo automático`);
-          const arreglo = await repararElArranque(contexto, tarjeta, repo, carpeta, { causa: primera.causa, lineas: primera.lineas, reloj });
-          if (arreglo.commit) commit = arreglo.commit;
-          registro.info(`arreglo automático del arranque: ${arreglo.resumen}`);
+          let arreglo = { resumen: "ya se había intentado un arreglo antes en esta subida" };
+          if (!arregloDelArranqueHecho) {
+            arregloDelArranqueHecho = true;
+            arreglo = await repararElArranque(contexto, tarjeta, repo, carpeta, { causa: primera.causa, lineas: primera.lineas, reloj });
+            if (arreglo.commit) commit = arreglo.commit;
+            registro.info(`arreglo automático del arranque: ${arreglo.resumen}`);
+          }
           const migracion = await ensayarLoQueSube();
           if (migracion) pruebas.push(`✔ ensayo de la migración (después del arreglo): ${migracion}`);
           arranque = await probarElArranque();
