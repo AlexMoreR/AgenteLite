@@ -340,6 +340,8 @@ export const TABLERO_NO_ARCHIVADO = `NOT EXISTS (
 /**
  * Una tarjeta que espera una pregunta previa (29-nov-2026): la MISMA regla que esperaPreguntaPrevia (reglas-trabajador.ts), APROBADO con
  * resultado.preguntaPrevia sin `respondidaEn`. No se toma ni sale de candidata: si no, se tomaría, se soltaría y se repetiría en bucle.
+ * Una duda que sigue (resultado.dudasQueSiguen, con `sigueCon`) NO entra aquí a propósito: no frena a la tarjeta, así que /candidatas
+ * y /tomar no la saltan (la regla mira solo preguntaPrevia).
  */
 const ESPERA_PREGUNTA_PREVIA = `(c."estado" = 'APROBADO'
       AND COALESCE(c."resultado" -> 'preguntaPrevia' ->> 'pregunta', '') <> ''

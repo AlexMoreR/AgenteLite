@@ -193,6 +193,81 @@ test("responder guarda el texto en `respuesta` de la ronda contestada, sin borra
   assert.equal(fila.resultado.respuestaDelDueno.texto, "No, solo mayoristas", "lo de la última respuesta sigue igual");
 });
 
+/* ------------------------------------------------------------------ sigueCon: una duda que no frena la tarjeta */
+
+const SIGUE = { ...PREGUNTA, sigueCon: "Sigo con el mismo precio para todos" };
+
+test("preguntar con sigueCon: la tarjeta sigue en PLANEANDO, sin tocar intentos, candado ni filas de intento", async () => {
+  tarjeta("PLANEANDO", null);
+  const salida = await preguntar(SIGUE);
+  assert.equal(salida.estado, "PLANEANDO");
+  assert.equal(fila.estado, "PLANEANDO");
+  assert.equal(fila.intentos, 1, "no baja el contador de intentos");
+  assert.ok(fila.trabajoVenceEn, "el candado sigue");
+  assert.equal(filasDeIntento, 0);
+  assert.equal(fila.resultado.preguntaPrevia, undefined, "no es una pregunta previa");
+  assert.equal(fila.resultado.preguntasPrevias, undefined, "no cuenta para el tope de rondas");
+  const duda = json(fila.resultado.dudasQueSiguen);
+  assert.equal(duda.length, 1);
+  assert.equal(duda[0].pregunta, PREGUNTA.pregunta);
+  assert.equal(duda[0].sigueCon, SIGUE.sigueCon);
+  assert.equal(duda[0].cuando, AHORA.toISOString());
+  assert.equal(duda[0].respondida, false);
+  assert.equal(reglas.rondasPrevias(fila.resultado), 0);
+  assert.equal(reglas.esperaRespuestaDelDueno({ estado: "PLANEANDO", resultado: fila.resultado }), false, "no cuenta como esperando respuesta");
+  assert.equal(reglas.esperaPreguntaPrevia({ estado: "APROBADO", resultado: fila.resultado }), false);
+});
+
+test("preguntar con sigueCon no cuenta para el tope: tras 3 rondas normales todavía se puede dejar una duda que sigue", async () => {
+  const rondas = [1, 2, 3].map((ronda) => ({ ...PREGUNTA, ronda, cuando: hace(100 - ronda), respondidaEn: hace(50 - ronda) }));
+  tarjeta("PLANEANDO", { preguntaPrevia: rondas[2], preguntasPrevias: rondas });
+  await assert.rejects(() => preguntar(PREGUNTA), (e: any) => e.status === 409);
+  const salida = await preguntar(SIGUE);
+  assert.equal(salida.estado, "PLANEANDO");
+  assert.equal(json(fila.resultado.preguntasPrevias).length, 3);
+});
+
+test("preguntar con sigueCon: 400 si no es un texto; vacío o ausente es el /preguntar de siempre", async () => {
+  tarjeta("PLANEANDO", null);
+  await assert.rejects(() => preguntar({ ...PREGUNTA, sigueCon: 5 }), (e: any) => e.status === 400);
+  assert.equal(escrituras, 0);
+  assert.equal((await preguntar({ ...PREGUNTA, sigueCon: "   " })).estado, "APROBADO");
+  tarjeta("PLANEANDO", null);
+  assert.equal((await preguntar({ ...PREGUNTA, sigueCon: null })).estado, "APROBADO");
+});
+
+test("/candidatas y /tomar no saltan una tarjeta con una duda que sigue (solo saltan la pregunta previa)", () => {
+  for (const nombre of ["SQL_CANDIDATAS", "SQL_CANDIDATAS_EN_AREA", "SQL_TOMAR_UNA", "SQL_TOMAR_UNA_EN_AREA"]) {
+    assert.ok(!String(sql[nombre]).includes("dudasQueSiguen"), `${nombre} no mira dudasQueSiguen`);
+  }
+  const conDuda = { dudasQueSiguen: [{ pregunta: "¿?", sigueCon: "algo", cuando: hace(5), respondida: false }] };
+  assert.equal(reglas.esperaPreguntaPrevia({ estado: "APROBADO", resultado: conDuda }), false);
+  assert.equal(reglas.esperaRespuestaDelDueno({ estado: "APROBADO", resultado: conDuda }), false);
+  assert.equal(reglas.tieneDudaQueSigue(conDuda), true);
+});
+
+test("responder una duda que sigue: se puede en cualquier estado (hasta PLANEANDO) y no mueve la tarjeta", async () => {
+  tarjeta("PLANEANDO", null);
+  await preguntar(SIGUE);
+  const salida = await servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "Sí, pero con 10 % menos", quien: "Alexander" }, new Date(AHORA.getTime() + 600_000));
+  assert.equal(salida.estado, "PLANEANDO");
+  assert.equal(fila.estado, "PLANEANDO");
+  assert.ok(fila.trabajoVenceEn, "el candado no se toca");
+  assert.equal(fila.resultado.respuestaDelDueno.texto, "Sí, pero con 10 % menos");
+  assert.equal(json(fila.resultado.dudasQueSiguen)[0].respondida, true);
+  // Sin duda abierta, responder vuelve a dar 409.
+  await assert.rejects(() => servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "otra vez" }, AHORA), (e: any) => e.status === 409);
+});
+
+test("el plan guardado conserva la respuesta del dueño y las dudas que siguen", async () => {
+  tarjeta("PLANEANDO", null);
+  await preguntar(SIGUE);
+  await servicio.accionDelTrabajador(contexto, "t1", "responder", { texto: "Sí", quien: "Alexander" }, new Date(AHORA.getTime() + 600_000));
+  await servicio.accionDelTrabajador(contexto, "t1", "plan", { plan: "RIESGO: BAJO\nUn plan corto." }, new Date(AHORA.getTime() + 700_000));
+  assert.equal(fila.resultado.respuestaDelDueno.texto, "Sí");
+  assert.equal(json(fila.resultado.dudasQueSiguen).length, 1);
+});
+
 /* ------------------------------------------------------------------ decision-faltante */
 
 const decisionFaltante = (cuerpo: Record<string, unknown>) => servicio.accionDelTrabajador(contexto, "t1", "decision-faltante", cuerpo, AHORA);

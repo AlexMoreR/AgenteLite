@@ -579,7 +579,7 @@ export const HERRAMIENTAS_MCP_TABLEROS = [
       "Antes, léele la pregunta con ver_plan_y_resultado y pasa su respuesta TAL CUAL, sin cambiarla ni inventarla. " +
       "Guarda la respuesta en la tarjeta, la anota en el historial ('respondida por voz desde Claude'), cierra la alerta y la deja EN FILA para el Coordinador, que sigue donde se paró; no vuelve a POR_APROBAR y no hace falta aprobarla otra vez. " +
       "NO APRUEBA nada: para aprobar la tarea, el plan o el sí final está aprobar_tarjeta, y para mover estados cambiar_estado_tarjeta. " +
-      "Solo responde la cuenta dueña del negocio (o la de Sistemas, hasta el 29-nov-2026, en tarjetas de Tecnología que no tocan dinero, Meta Ads ni zonas protegidas). Si el Coordinador está trabajando la tarjeta (PLANEANDO, EN_CURSO o SUBIENDO) no se puede: se espera a que la suelte. Si la tarjeta no espera una respuesta, el error lo dice." +
+      "Solo responde la cuenta dueña del negocio (o la de Sistemas, hasta el 29-nov-2026, en tarjetas de Tecnología que no tocan dinero, Meta Ads ni zonas protegidas). Si el Coordinador está trabajando la tarjeta (PLANEANDO, EN_CURSO o SUBIENDO) no se puede: se espera a que la suelte; la ÚNICA excepción es una duda que sigue (el Coordinador preguntó y siguió con otra opción mientras tanto): esa se responde en CUALQUIER estado. Si la tarjeta aún no se construyó, la respuesta queda guardada para cuando la construya; si ya se construyó (EN_CURSO, SUBIENDO, POR_REVISAR o HECHO), además se crea una tarjeta nueva «Ajustar T-n a tu respuesta», aprobada y unida a la original (con tu respuesta en el detalle), salvo que la respuesta sea solo «sí», «ok», «dale» o «de acuerdo». Si la tarjeta no espera una respuesta, el error lo dice." +
       REGLA_DEL_TABLERO,
     inputSchema: {
       type: "object",
@@ -1277,7 +1277,12 @@ export async function ejecutarHerramientaMcpTableros(
         antes: resultado.antes,
         ahora: resultado.estado,
         pregunta_respondida: resultado.pregunta,
-        aviso: `Respuesta guardada con la cuenta ${resultado.quien}: "${resultado.titulo}" quedó ${resultado.estado}, en fila para el Coordinador. No hace falta aprobarla otra vez.`,
+        ...(resultado.ajusteId ? { tarjeta_de_ajuste: resultado.ajusteId } : {}),
+        aviso: resultado.ajusteId
+          ? `Respuesta guardada con la cuenta ${resultado.quien}: "${resultado.titulo}" ya estaba construida (${resultado.estado}), así que se creó una tarjeta nueva «Ajustar…» unida a ella, ya aprobada. No hace falta aprobar nada.`
+          : resultado.antes === resultado.estado && resultado.estado !== "APROBADO"
+            ? `Respuesta guardada con la cuenta ${resultado.quien}: "${resultado.titulo}" sigue ${resultado.estado}; el Coordinador la lee cuando le toque. No hace falta aprobarla otra vez.`
+            : `Respuesta guardada con la cuenta ${resultado.quien}: "${resultado.titulo}" quedó ${resultado.estado}, en fila para el Coordinador. No hace falta aprobarla otra vez.`,
         link: linkDeLaTarjeta(String(args.tarjeta_id ?? "")),
       };
     }

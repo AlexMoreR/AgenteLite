@@ -42,6 +42,13 @@ export const dynamic = "force-dynamic";
               tomarla baja 1); queda en el historial «Esperando respuesta: <pregunta>». categoria: plata | politica | caso_raro | clienta.
               /candidatas y /tomar no la devuelven hasta que se responda (con `responder`, que también vale desde APROBADO: la deja lista
               para planear, sin sumar reparación). 400 sin pregunta o con otra categoría; 409 si ya hizo 3 rondas (TOPE_DE_RONDAS_PREVIAS).
+  - preguntar { pregunta, categoria, sigueCon }   `sigueCon` (opcional, texto corto: la opción que se sigue mientras tanto) vuelve la pregunta una «duda que
+              sigue» (parte 1 de 4, 9-dic-2026): se guarda en resultado.dudasQueSiguen[] con { pregunta, sigueCon, cuando, respondida:false }.
+              NO cambia el estado (sigue PLANEANDO), el candado ni `intentos`; la tarjeta NO queda «esperando respuesta»; NO cuenta para el
+              tope de 3 rondas; /candidatas y /tomar no la saltan. `responder` la contesta con la tarjeta en CUALQUIER estado: si aún no se
+              construyó guarda resultado.respuestaDelDueno sin mover el estado; si ya se construyó (EN_CURSO, SUBIENDO, POR_REVISAR, HECHO)
+              crea además la tarjeta «Ajustar T-n a tu respuesta» en APROBADO, unida a la original; si la respuesta es solo «sí»/«ok»/«dale»/
+              «de acuerdo», solo la anota. 400 si sigueCon no es un texto. Sin `sigueCon` todo sigue como arriba.
   - decision-faltante { categoria, falto, asumio} PLANEANDO | EN_CURSO (29-nov-2026): el agente anota que le faltó una decisión del dueño y qué asumió.
               Deja una fila en el historial de intentos (categoria decision_faltante, NO cuenta para el tope de 2 intentos) y la línea
               «Decisión faltante (<categoria>): faltaba X; asumió Y». No cambia el estado ni el candado. categoria: plata | politica |

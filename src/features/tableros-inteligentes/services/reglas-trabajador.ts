@@ -1347,15 +1347,17 @@ export type PersonaQueAprueba = {
 
 /**
  * ¿Esta persona puede responder por voz la pregunta del Coordinador en esta tarjeta? null = puede; si no, el texto del error.
- * Nunca mientras el Coordinador la trabaja. La cuenta dueña siempre; Sistemas solo si vetoDeSistemas (ya calculado) no lo impide.
+ * Nunca mientras el Coordinador la trabaja (salvo con una duda que sigue sin responder: ahí en cualquier estado). La cuenta dueña siempre; Sistemas solo si vetoDeSistemas (ya calculado) no lo impide.
  * Si la tarjeta no espera respuesta, lo dice el servicio («Esta tarjeta no está esperando una respuesta del dueño.»).
  */
 export function puedeResponderPorVoz(datos: {
   estado: string;
   persona: PersonaQueAprueba;
   vetoDeSistemas: string | null;
+  /** Hay una duda que sigue (sigueCon) sin responder: se puede responder en cualquier estado, aunque el Coordinador trabaje. */
+  conDudaQueSigue?: boolean;
 }): string | null {
-  if (["PLANEANDO", "EN_CURSO", "SUBIENDO"].includes(datos.estado)) {
+  if (!datos.conDudaQueSigue && ["PLANEANDO", "EN_CURSO", "SUBIENDO"].includes(datos.estado)) {
     return "El Coordinador está trabajando esta tarjeta ahora: no se responde hasta que la suelte.";
   }
   const { persona } = datos;
@@ -2592,15 +2594,105 @@ export function puedePreguntarAntes(resultado: unknown): string | null {
 /** Letras máximas de una pregunta previa (8-dic-2026: eran 500 y el Coordinador mandaba 200; ahora llega completa). */
 export const TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA = 2000;
 
-/** La entrada de `preguntar`: la pregunta (una línea, máximo 2000 letras) y su categoría; un texto si algo falta o está mal. */
-export function preguntaPreviaDeEntrada(cuerpo: Record<string, unknown>): { pregunta: string; categoria: CategoriaDePreguntaPrevia } | string {
+/** Letras máximas de `sigueCon` (la opción que se sigue mientras el dueño contesta). */
+export const TOPE_DE_LETRAS_DE_SIGUE_CON = 500;
+
+/**
+ * La entrada de `preguntar`: la pregunta (una línea, máximo 2000 letras) y su categoría; un texto si algo falta o está mal.
+ * `sigueCon` (opcional, una línea, máximo 500 letras): la opción que se sigue mientras tanto. Con `sigueCon` la duda NO frena la
+ * tarjeta (ver resultadoConDudaQueSigue). Sin `sigueCon` todo queda como siempre.
+ */
+export function preguntaPreviaDeEntrada(cuerpo: Record<string, unknown>): { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon?: string } | string {
   const pregunta = typeof cuerpo?.pregunta === "string" ? cuerpo.pregunta.replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA_PREVIA) : "";
   if (!pregunta) return "Falta la pregunta.";
   const categoria = cuerpo.categoria;
   if (typeof categoria !== "string" || !(CATEGORIAS_DE_PREGUNTA_PREVIA as readonly string[]).includes(categoria)) {
     return `La categoría tiene que ser una de: ${CATEGORIAS_DE_PREGUNTA_PREVIA.join(", ")}.`;
   }
-  return { pregunta, categoria: categoria as CategoriaDePreguntaPrevia };
+  const bruto = cuerpo.sigueCon;
+  if (bruto === undefined || bruto === null) return { pregunta, categoria: categoria as CategoriaDePreguntaPrevia };
+  if (typeof bruto !== "string") return "sigueCon tiene que ser un texto corto con la opción que se sigue mientras tanto.";
+  const sigueCon = bruto.replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_SIGUE_CON);
+  if (!sigueCon) return { pregunta, categoria: categoria as CategoriaDePreguntaPrevia };
+  return { pregunta, categoria: categoria as CategoriaDePreguntaPrevia, sigueCon };
+}
+
+/* ─────────────── dudas que siguen (sigueCon): preguntas que NO frenan la tarjeta ── */
+
+/** Una duda que sigue, guardada en resultado.dudasQueSiguen[]: la tarjeta siguió con `sigueCon` mientras el dueño contesta. */
+export type DudaQueSigue = {
+  pregunta: string;
+  categoria?: CategoriaDePreguntaPrevia;
+  sigueCon: string;
+  cuando: string;
+  respondida: boolean;
+  respondidaEn?: string;
+  respuesta?: string;
+};
+
+/** Las dudas que siguen guardadas en el resultado (las que no tienen forma válida se ignoran). */
+export function dudasQueSiguen(resultado: unknown): DudaQueSigue[] {
+  const lista = objetoDe(resultado).dudasQueSiguen;
+  if (!Array.isArray(lista)) return [];
+  return lista.filter((d): d is DudaQueSigue => {
+    if (!d || typeof d !== "object" || Array.isArray(d)) return false;
+    const f = d as Record<string, unknown>;
+    return typeof f.pregunta === "string" && typeof f.sigueCon === "string" && typeof f.cuando === "string";
+  });
+}
+
+/** ¿Hay una duda que sigue sin responder? Con una, el dueño puede responder con la tarjeta en cualquier estado. */
+export function tieneDudaQueSigue(resultado: unknown): boolean {
+  return dudasQueSiguen(resultado).some((d) => d.respondida !== true);
+}
+
+/**
+ * El resultado con una duda que sigue nueva: queda en `dudasQueSiguen[]` con respondida:false. NO toca `preguntaPrevia` ni
+ * `preguntasPrevias` (por eso no cuenta para el tope de rondas ni deja la tarjeta «esperando respuesta») y no quita el error.
+ */
+export function resultadoConDudaQueSigue(resultado: unknown, entrada: { pregunta: string; categoria: CategoriaDePreguntaPrevia; sigueCon: string }, ahora: Date) {
+  const previo = objetoDe(resultado);
+  const nueva: DudaQueSigue = { pregunta: entrada.pregunta, categoria: entrada.categoria, sigueCon: entrada.sigueCon, cuando: ahora.toISOString(), respondida: false };
+  return { ...previo, dudasQueSiguen: [...dudasQueSiguen(resultado), nueva] };
+}
+
+/** El resultado con todas las dudas que siguen marcadas como respondidas (con la respuesta del dueño). */
+export function resultadoConDudasRespondidas(resultado: unknown, ahora: Date, texto: string) {
+  const previo = objetoDe(resultado);
+  if (!tieneDudaQueSigue(resultado)) return previo;
+  const nuevas = dudasQueSiguen(resultado).map((d) => (d.respondida === true ? d : { ...d, respondida: true, respondidaEn: ahora.toISOString(), respuesta: texto.slice(0, 4000) }));
+  return { ...previo, dudasQueSiguen: nuevas };
+}
+
+/** ¿La respuesta es solo un «sí»? («sí», «ok», «dale», «de acuerdo»…): se anota y no hace falta ajustar nada. */
+export function esRespuestaSoloAfirmativa(texto: string): boolean {
+  const limpio = texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /^(si|ok|okay|vale|dale|listo|claro|de acuerdo|esta bien|perfecto|correcto|adelante)( (si|ok|dale|gracias|perfecto))?$/.test(limpio);
+}
+
+/** ¿La tarjeta ya se construyó o se está construyendo / subiendo? Entonces responder una duda crea una tarjeta de ajuste. */
+export function tarjetaYaConstruida(estado: string): boolean {
+  return ["EN_CURSO", "SUBIENDO", "POR_REVISAR", "HECHO"].includes(estado);
+}
+
+/**
+ * Al guardar un resultado nuevo (plan, subida, error), lo que llegó mientras tanto no se pierde: la respuesta del dueño más
+ * nueva y las dudas que siguen que ya estén guardadas en la tarjeta (`fresco`) pasan al resultado nuevo.
+ */
+export function conservarLoQueLlegoTarde(nuevo: Record<string, unknown>, fresco: unknown): Record<string, unknown> {
+  const f = objetoDe(fresco);
+  const salida = { ...nuevo };
+  const respF = objetoDe(f.respuestaDelDueno);
+  const respN = objetoDe(salida.respuestaDelDueno);
+  if (typeof respF.cuando === "string" && (typeof respN.cuando !== "string" || respF.cuando > respN.cuando)) salida.respuestaDelDueno = f.respuestaDelDueno;
+  if (Array.isArray(f.dudasQueSiguen)) salida.dudasQueSiguen = f.dudasQueSiguen;
+  return salida;
 }
 
 /** El resultado con la pregunta nueva: queda en `preguntaPrevia` y se suma al historial `preguntasPrevias[]`. */
@@ -2650,6 +2742,8 @@ export function historialDePreguntasPrevias(resultado: unknown): Record<string, 
   return {
     ...(previo.preguntaPrevia ? { preguntaPrevia: previo.preguntaPrevia } : {}),
     ...(previo.preguntasPrevias ? { preguntasPrevias: previo.preguntasPrevias } : {}),
+    // Las dudas que siguen (sigueCon) también se conservan: un plan guardado no las borra.
+    ...(previo.dudasQueSiguen ? { dudasQueSiguen: previo.dudasQueSiguen } : {}),
   };
 }
 
