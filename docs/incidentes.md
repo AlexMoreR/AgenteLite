@@ -2470,3 +2470,19 @@ no está en aizencrm: respuesta-a-la-nube.mjs
 no está en aizencrm: .md
 no está en aizencrm: probar-respuesta-a-la-nube.mjs
 ```
+
+### 2026-12-08 22:53 · gf7wyghk Coordinador: que la fila nunca se quede parada en silencio — parte 1: El CRM guarda el latido y suelta solo los candados sin señal a los 10 minutos
+<!-- incidente:gf7wyghk:2026-12-08 22:53 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: scripts/check-tablero-candado-sin-latido.mjs
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: scripts/check-tablero-candado-sin-latido.mjs
+```
