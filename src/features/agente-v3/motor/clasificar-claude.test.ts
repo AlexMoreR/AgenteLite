@@ -33,7 +33,7 @@ test("clasificador: pide JSON a Claude Haiku, entiende cercas de código y solo 
   responder('```json\n{"ids":["envio","inventado"]}\n```');
   assert.deepEqual(await clasificador.clasificarIntenciones(entrada), ["envio"]);
   assert.equal(cuerpo.model, "claude-haiku-5-5");
-  assert.equal(cuerpo.temperature, 0);
+  assert.equal("temperature" in cuerpo, false);
   assert.ok(cuerpo.system.startsWith("Eres un clasificador."));
   assert.ok(cuerpo.system.includes("JSON"));
   const texto = cuerpo.messages[0].content[0].text;

@@ -153,3 +153,12 @@ test("429 por falta de saldo no se reintenta", async () => {
   await assert.rejects(() => modulo.llamarIA(pedido), /claude 429/);
   assert.equal(llamadas.length, 1);
 });
+
+test("el cuerpo enviado a Anthropic no lleva temperature, top_p ni top_k (claude-haiku-5-5 los rechaza con 400)", async () => {
+  claveDelNegocio = "sk-ant-negocio";
+  simular(() => new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }] }), { status: 200 }));
+  await modulo.llamarIA({ ...pedido, temperatura: 0.2 });
+  await modulo.pedirAClaude("k", { max_tokens: 5, messages: [], temperature: 0, top_p: 1, top_k: 5 });
+  assert.equal(llamadas.length, 2);
+  for (const l of llamadas) for (const prohibido of ["temperature", "top_p", "top_k"]) assert.equal(prohibido in l.cuerpo, false, prohibido);
+});

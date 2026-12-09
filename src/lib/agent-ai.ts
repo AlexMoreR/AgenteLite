@@ -587,7 +587,7 @@ async function generateWithClaudeAndTools(input: GenerateAgentReplyInput, apiKey
   while (remainingIterations-- > 0) {
     const data = await pedirAClaude(
       apiKey,
-      { max_tokens: 512, system, messages, tools, temperature: Math.min(1, input.temperature ?? (input.rawSystemPrompt ? 0.2 : 0.7)) },
+      { max_tokens: 512, system, messages, tools },
       { origen: "agent-ai-herramientas", timeoutMs: 40_000 },
     );
     const toolUses = (data.content ?? []).filter((block) => block.type === "tool_use");

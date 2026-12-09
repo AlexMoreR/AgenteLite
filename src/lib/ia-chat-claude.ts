@@ -122,7 +122,6 @@ export async function completarChat(pedido: PedidoChat): Promise<(ChatCompletion
       if (pedido.herramientas?.length) {
         cuerpo.tools = pedido.herramientas.map((h) => ({ name: h.function.name, description: h.function.description ?? "", input_schema: h.function.parameters }));
       }
-      if (pedido.temperatura !== undefined) cuerpo.temperature = Math.min(1, Math.max(0, pedido.temperatura));
       const datos = await pedirAClaude(claude.clave, cuerpo, { origen: pedido.origen, timeoutMs: pedido.timeoutMs ?? 40_000 });
       return { ...respuestaClaudeComoOpenAI(datos), proveedor: "claude" };
     } catch (error) {

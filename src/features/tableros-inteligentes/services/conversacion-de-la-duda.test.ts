@@ -128,3 +128,30 @@ test("sin clave de Claude ni de OpenAI y una duda: se explica sin IA (no se guar
   const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("sí, firmarla")]), modulo.llamarALaIAde("sin-clave"));
   assert.deepEqual(r, { tipo: "respuesta", respuesta: "sí, firmarla", texto: "Listo, lo anoté." });
 });
+
+test("detector de dudas: tolera tildes, mayúsculas y erratas", () => {
+  for (const texto of ["no entendi", "No entiendo", "no entiendi", "no entendí", "no entiendos ?", "como asi firmar no entiendos ?", "Cómo así", "qué es eso", "explica", "explícame", "no le entiendo", "no comprendo", "no se que es", "?", "¿"]) {
+    assert.equal(modulo.pareceUnaDuda(texto), true, texto);
+  }
+  for (const texto of ["el B", "hoy", "no compro", "no entregar", "sí, déjalo así"]) {
+    assert.equal(modulo.pareceUnaDuda(texto), false, texto);
+  }
+});
+
+test("IA caída: «no entendi» no se guarda como respuesta, se explica sin IA", async () => {
+  const falla = async () => { throw new Error("claude 400"); };
+  const p = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entendi")]), falla);
+  assert.equal(p.tipo, "explicar");
+  assert.ok(p.texto.startsWith("Te lo explico más fácil"));
+});
+
+test("IA contesta «respuesta» a una duda: se fuerza «explicar» (la IA explica o se usa el texto sin IA)", async () => {
+  const siempreRespuesta = async () => JSON.stringify({ tipo: "respuesta", respuesta: "no entendi", texto: "Listo, lo anoté." });
+  const sinIA = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entendi")]), siempreRespuesta);
+  assert.equal(sinIA.tipo, "explicar");
+  assert.ok(sinIA.texto.startsWith("Te lo explico más fácil"));
+  let n = 0;
+  const luegoExplica = async () => (++n === 1 ? JSON.stringify({ tipo: "respuesta", respuesta: "no entendi", texto: "Listo, anotado." }) : JSON.stringify({ tipo: "explicar", texto: "Es elegir el precio A o el B." }));
+  const conIA = await modulo.siguientePasoDeLaConversacion(entrada([persona("como asi firmar no entiendos ?")]), luegoExplica);
+  assert.deepEqual([conIA.tipo, conIA.texto], ["explicar", "Es elegir el precio A o el B."]);
+});

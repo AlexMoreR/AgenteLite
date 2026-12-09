@@ -115,7 +115,8 @@ function pasoValido(salida: Record<string, unknown> | null): PasoDeLaConversacio
 }
 
 const sinTildes = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const FRASES_DE_DUDA = /no entiendo|como asi|\bque es\b|explicame|no se que|que significa/;
+// Tolerante a tildes, mayúsculas y erratas: «no entendi», «no entiendi», «no entiendos», «no le entiendo», «no comprendo», «explica…».
+const FRASES_DE_DUDA = /\bno (le |lo |la |te )?(ent[ie]|comprend)|como asi|\bque (es|significa|quiere decir)\b|\bexplic(a|ame|alo|ar)\b|no se que|no (me )?quedo claro/;
 
 /** ¿Lo que escribió la persona parece una duda y no una decisión? («?», «¿» o frases como «no entiendo», «cómo así», «explícame»). */
 export function pareceUnaDuda(texto: string): boolean {
@@ -127,6 +128,19 @@ export function pareceUnaDuda(texto: string): boolean {
 export function explicacionSinIA(pregunta: string): string {
   const corta = cortarA15Palabras(pregunta);
   return `Te lo explico más fácil: ${corta} Ejemplo: si la tarea es cambiar un precio, te pregunto "¿lo cambio hoy o mañana?" y tú respondes "hoy". Respóndeme con una palabra o una frase corta.`;
+}
+
+async function explicarOtraVez(entrada: EntradaDeLaConversacion, usuario: string, llamar: LlamadaIA): Promise<PasoDeLaConversacion> {
+  try {
+    const salida = await llamar(SISTEMA_CONVERSACION, `${usuario}
+
+IMPORTANTE: la persona NO respondió, tiene una duda. Devuelve el paso "explicar" con una explicación corta y un ejemplo.`);
+    const paso = pasoValido(comoObjeto(salida));
+    if (paso && paso.tipo === "explicar") return paso;
+  } catch (error) {
+    console.warn("[conversacion-de-la-duda] no pude pedir la explicación a la IA:", error instanceof Error ? error.message : String(error));
+  }
+  return { tipo: "explicar", texto: explicacionSinIA(entrada.pregunta) };
 }
 
 /**
@@ -144,7 +158,13 @@ export async function siguientePasoDeLaConversacion(entrada: EntradaDeLaConversa
     ].join("\n");
     const salida = await llamar(SISTEMA_CONVERSACION, usuario);
     const paso = pasoValido(comoObjeto(salida));
-    if (paso) return paso;
+    if (paso) {
+      // Si la persona preguntó y la IA contestó "respuesta", eso NO se guarda: se vuelve a pedir que explique, o se explica sin IA.
+      if (paso.tipo === "respuesta" && pareceUnaDuda(ultimoDeLaPersona(entrada.conversacion))) {
+        return await explicarOtraVez(entrada, usuario, llamar);
+      }
+      return paso;
+    }
     console.warn("[conversacion-de-la-duda] la IA no devolvió un JSON que sirva:", salida === null ? "(sin respuesta)" : salida.slice(0, 200));
   } catch (error) {
     console.warn("[conversacion-de-la-duda] la IA no contestó:", error instanceof Error ? error.message : String(error));

@@ -202,6 +202,15 @@ async function pedirConReintento<T>(
 }
 
 /** Una llamada cruda a /v1/messages (con 1 reintento ante 429, 5xx o tiempo agotado). Devuelve el JSON de la respuesta. Lanza ErrorDeIA si falla. */
+/** Parámetros que claude-haiku-5-5 rechaza con 400 ("temperature is deprecated for this model"). Nunca viajan a Anthropic. */
+const PARAMETROS_QUE_CLAUDE_RECHAZA = ["temperature", "top_p", "top_k"] as const;
+
+export function cuerpoParaClaude(cuerpo: Record<string, unknown>): Record<string, unknown> {
+  const limpio: Record<string, unknown> = { model: MODELO_CLAUDE, ...cuerpo };
+  for (const clave of PARAMETROS_QUE_CLAUDE_RECHAZA) delete limpio[clave];
+  return limpio;
+}
+
 export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown>, opciones: { origen?: string; timeoutMs?: number } = {}): Promise<ClaudeRespuesta> {
   return pedirConReintento(
     "claude",
@@ -210,7 +219,7 @@ export async function pedirAClaude(clave: string, cuerpo: Record<string, unknown
       fetch(URL_CLAUDE, {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": clave, "anthropic-version": VERSION_ANTHROPIC },
-        body: JSON.stringify({ model: MODELO_CLAUDE, ...cuerpo }),
+        body: JSON.stringify(cuerpoParaClaude(cuerpo)),
         cache: "no-store",
         signal: AbortSignal.timeout(opciones.timeoutMs ?? PLAZO_POR_DEFECTO_MS),
       }),
@@ -242,7 +251,6 @@ export async function llamarClaudeConUso(clave: string, pedido: PedidoIA): Promi
 
 ${INSTRUCCION_JSON}` : pedido.sistema;
   const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
-  if (pedido.temperatura !== undefined) cuerpo.temperature = Math.min(1, Math.max(0, pedido.temperatura));
   const datos = await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs });
   const texto = textoDeClaude(datos);
   const uso = { entrada: datos.usage?.input_tokens ?? 0, salida: datos.usage?.output_tokens ?? 0 };
