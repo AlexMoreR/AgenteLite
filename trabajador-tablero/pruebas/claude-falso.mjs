@@ -42,7 +42,13 @@ if (argumentos[0] === "--trabajo-de-la-nube") {
     git(carpeta, "add", "-A");
     if (git(carpeta, "status", "--porcelain").trim()) git(carpeta, "commit", "--quiet", "-m", "cambios de la nube");
     if (titulo.includes("[nube-fallo-limite]")) git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=FALLO tests=FALLO segundos=3", "-m", "Claude AI usage limit reached|1761210000");
-    else if (titulo.includes("[nube-fallo]")) {
+    else if (titulo.includes("[nube-tests-fallo")) {
+      // 9-dic-2026: compiló y solo fallaron las pruebas. [nube-tests-fallo-nueva] además deja una falla que main no tiene.
+      if (titulo.includes("[nube-tests-fallo-nueva]")) fs.writeFileSync(path.join(carpeta, "FALLA_NUEVA"), "sí\n");
+      git(carpeta, "add", "-A");
+      if (git(carpeta, "status", "--porcelain").trim()) git(carpeta, "commit", "--quiet", "-m", "falla nueva de la nube");
+      git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=OK tests=FALLO segundos=9", "-m", "not ok 3 - prueba vieja");
+    } else if (titulo.includes("[nube-fallo]")) {
       const lineas = Array.from({ length: 35 }, (_, i) => `linea ${i + 1} del error`).join("\n");
       git(carpeta, "commit", "--quiet", "--allow-empty", "-m", "resultado: build=FALLO tests=OK segundos=7", "-m", lineas);
     } else if (titulo.includes("[nube-rev-fallo]")) {

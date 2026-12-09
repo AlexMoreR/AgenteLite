@@ -1431,6 +1431,7 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
         { categoria: "no_cambio_nada", archivosCambiados: 0 },
       );
     }
+    let verificarEnAizen1 = false;
     registro.info(
       `la nube terminó: build=${resultado.build} tests=${resultado.tests} segundos=${resultado.segundos ?? "?"}${resultado.revision ? ` revision=${resultado.revision}${resultado.revisor ? ` revisor=${resultado.revisor}` : ""}` : ""}`,
     );
@@ -1441,9 +1442,17 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
       if (esLimiteDeUso(resultado.detalle)) {
         throw new ErrorDeEtapa(`Claude llegó a su límite de uso en la nube: ${ultimasLineas(resultado.detalle, 5)}`, { limiteDeUso: true, motor: "claude" });
       }
-      throw new ErrorDeEtapa(
-        `La sesión de la nube dejó el resultado FALLO (build=${resultado.build} tests=${resultado.tests}). No se subió nada.\nÚltimas líneas del error que dejó en la rama ${rama}:\n${ultimasLineas(resultado.detalle, 30) || "(no dejó líneas)"}\nSesión de la nube: ${lanzado.link}`,
-      );
+      // 9-dic-2026: compiló y solo fallaron las pruebas: no se marca ERROR de una vez, porque puede ser una prueba que ya fallaba en
+      // main. Se verifica la rama en aizen1 por el camino normal (verificar compara con main): si solo fallan las viejas, sigue
+      // y sube; si hay una falla nueva, queda en ERROR (fallan_pruebas) como siempre.
+      if (resultado.build === "OK" && resultado.tests === "FALLO") {
+        registro.aviso(`la nube dejó build=OK tests=FALLO: se verifica la rama en aizen1 (compara con lo que ya fallaba en main)`);
+        verificarEnAizen1 = true;
+      } else {
+        throw new ErrorDeEtapa(
+          `La sesión de la nube dejó el resultado FALLO (build=${resultado.build} tests=${resultado.tests}). No se subió nada.\nÚltimas líneas del error que dejó en la rama ${rama}:\n${ultimasLineas(resultado.detalle, 30) || "(no dejó líneas)"}\nSesión de la nube: ${lanzado.link}`,
+        );
+      }
     }
     // La revisión de los 4 (29-oct-2026, revisores.mjs): con FALLO no se sube nada y va al dueño (revision_no_paso, sin
     // reparar). Un commit sin `revision=` (sesión vieja, o la sesión no lo puso) sigue como antes: se anota en el resumen.
@@ -1488,6 +1497,8 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
       modeloPedido: !resultado.modelo && !lanzado.modeloForzado,
       // El commit "resultado: build=OK tests=OK": lo que se empuje tiene que tener su mismo código (confiarEnResultado).
       commitVerificado: resultado.sha,
+      // 9-dic-2026: la nube dejó tests=FALLO con build=OK: aizen1 sí compila y prueba (no confía en el resultado de la nube).
+      verificarEnAizen1,
       resumen: [
         resultado.modelo ? `Modelo que dijo la sesión: ${resultado.modelo}.` : lanzado.modeloForzado ? "" : "La nube no deja elegir modelo; se pidió en el prompt.",
         `Construido por Claude en la nube (${resultado.segundos === null ? "sin tiempo" : `${resultado.segundos} s`}): build=${resultado.build} tests=${resultado.tests}. Sesión: ${lanzado.link}`,
@@ -2086,7 +2097,7 @@ export async function construir(contexto, tarjeta) {
     // build y pruebas, aizen1 NO compila ni prueba NADA (ni npm ci, prisma generate, tsc, build, pruebas ni lint). Solo
     // lee los nombres de archivos (zonas protegidas, .env), ensaya la migración en producción dentro de BEGIN…ROLLBACK si
     // hay, y empuja la rama. El código que se empuja tiene que ser EXACTAMENTE el que verificó la nube.
-    const confiarEnLaNube = Boolean(nube) && config.nube?.confiarEnResultado !== false;
+    const confiarEnLaNube = Boolean(nube) && config.nube?.confiarEnResultado !== false && !nube.verificarEnAizen1;
     // Ya volvió de la nube: sin confiar, lo que sigue (instalar, tipos, build, pruebas, ensayo) corre en aizen1. Hace fila
     // por un puesto (no más verificaciones a la vez que puestos de aizen1) y tiene su propio reloj, que no gastó la espera
     // de la nube. Confiando no hay nada pesado: no ocupa puesto.
@@ -3188,7 +3199,8 @@ export async function subir(contexto, tarjeta) {
     // Construida en la nube con build y pruebas OK (nube.confiarEnResultado): aizen1 no compila ni prueba nada al subir.
     // Solo el ensayo de la migración (BEGIN…ROLLBACK) si main cambió, y subir. Si el rebase cambió algo además de .md
     // respecto del commit que verificó la nube, no se sube: se manda a verificar otra vez a la nube.
-    let confiarEnLaNube = tarjeta.resultado?.construidoEn === "nube" && config.nube?.confiarEnResultado !== false && Boolean(tarjeta.resultado?.commit);
+    // 9-dic-2026: si al construir se verificó en aizen1 (la nube dejó tests=FALLO), aquí también se verifica en aizen1.
+    let confiarEnLaNube = tarjeta.resultado?.construidoEn === "nube" && tarjeta.resultado?.verificadoEn !== "aizen1" && config.nube?.confiarEnResultado !== false && Boolean(tarjeta.resultado?.commit);
     let antes;
     let pruebas;
     let commit;

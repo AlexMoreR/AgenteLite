@@ -98,6 +98,13 @@ export function firmasDeFalla(texto) {
       firmas.add(`prueba|${prueba[1].replace(/\s*\(\d+(?:\.\d+)?\s*m?s\)\s*$/, "").trim()}`);
       continue;
     }
+    // node:assert (9-dic-2026): "AssertionError [ERR_ASSERTION]: <mensaje>". La firma lleva el mensaje (con los números normalizados:
+    // tiempos, puertos, contadores), no solo "AssertionError": un mensaje distinto es una falla nueva y sigue frenando.
+    const asercion = linea.match(/^(?:node:\w+\s+)?\w*AssertionError(?:\s*\[[\w_]+\])?:\s*(.+)$/);
+    if (asercion) {
+      firmas.add(`assert|${asercion[1].replace(/\d+(?:\.\d+)?/g, "N").replace(/\s+/g, " ").trim()}`);
+      continue;
+    }
     // Build: "Failed to compile", "Type error: …", "Module not found: …".
     const build = linea.match(/^(?:Type error|Module not found|Error):\s*(.+)$/);
     if (build) firmas.add(`build|${build[1].trim()}`);
