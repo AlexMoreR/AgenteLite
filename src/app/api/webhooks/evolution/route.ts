@@ -66,6 +66,7 @@ import {
 } from "@/features/agente-v3/servicios/flujos-de-la-linea";
 import { leerFotoParaElV3, transcribirAudioParaElV3 } from "@/features/agente-v3/servicios/medios";
 import { sendChatPushToWorkspace } from "@/lib/web-push";
+import { respuestaDelDuenoPorWhatsapp } from "@/features/tableros-inteligentes/services/respuesta-por-whatsapp";
 import { quienesNoSeEnteran } from "@/lib/quien-se-entera-del-mensaje";
 import {
   cancelPendingFollowsByContact,
@@ -5084,6 +5085,17 @@ export async function POST(request: NextRequest) {
       }, error, "error");
     }
   });
+
+  // Si el dueño le responde al Coordinador por la línea Admin, la respuesta llega a la tarjeta. Sin esperar y sin frenar el webhook.
+  void respuestaDelDuenoPorWhatsapp({
+    workspaceId: channel.workspaceId,
+    tipoDeLinea: channel.purpose,
+    instancia: instanceName,
+    entrante: direction === "INBOUND" && !messageWasEdited && !messageWasDeleted && !isCallEvent,
+    telefono: phoneNumber,
+    texto: messageText,
+    citado: extractEvolutionQuotedText(payload),
+  }).catch((error) => console.warn("[EVOLUTION] respuesta del dueño por WhatsApp falló", error instanceof Error ? error.message : error));
 
   return response;
 }
