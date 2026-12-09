@@ -831,12 +831,14 @@ export async function historialDeTarjeta(alcance: Alcance, tarjetaId: unknown) {
 
 /** Prefijo de `HistorialTarjeta.quien` cuando el cambio lo hizo el Coordinador (sigue el id de su clave). */
 export const QUIEN_TRABAJADOR = "trabajador:";
+/** `HistorialTarjeta.quien` de lo que suelta solo el reloj del CRM (tarjetas sin latido, 9-dic-2026). */
+export const QUIEN_RELOJ_DEL_CRM = "sistema:reloj-del-crm";
 
 /** El nombre de cada `quien` del historial: una persona, o "Coordinador (<nombre de la clave>)". */
 async function nombresDeQuien(quienes: string[]) {
   const unicos = [...new Set(quienes)];
   const claves = unicos.filter((quien) => quien.startsWith(QUIEN_TRABAJADOR)).map((quien) => quien.slice(QUIEN_TRABAJADOR.length));
-  const ids = unicos.filter((quien) => !quien.startsWith(QUIEN_TRABAJADOR) && quien !== QUIEN_AUTOMATICO);
+  const ids = unicos.filter((quien) => !quien.startsWith(QUIEN_TRABAJADOR) && quien !== QUIEN_AUTOMATICO && quien !== QUIEN_RELOJ_DEL_CRM);
   const [personas, trabajadores] = await Promise.all([
     ids.length ? prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }) : [],
     claves.length ? prisma.claveTrabajador.findMany({ where: { id: { in: claves } }, select: { id: true, nombre: true } }) : [],
@@ -845,6 +847,7 @@ async function nombresDeQuien(quienes: string[]) {
     ...personas.map((persona) => [persona.id, persona.name?.trim() || persona.email || "Alguien"] as const),
     ...trabajadores.map((clave) => [`${QUIEN_TRABAJADOR}${clave.id}`, `Coordinador (${clave.nombre})`] as const),
     [QUIEN_AUTOMATICO, NOMBRE_AUTOMATICO] as const,
+    [QUIEN_RELOJ_DEL_CRM, "Reloj del CRM"] as const,
   ]);
 }
 

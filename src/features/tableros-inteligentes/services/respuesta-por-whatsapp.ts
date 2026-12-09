@@ -51,6 +51,7 @@ const SELECT_TARJETA = {
   reparaciones: true,
   trabajoIniciadoEn: true,
   trabajoVenceEn: true,
+  ultimoLatidoEn: true,
   actualizadoEn: true,
   tablero: { select: { nombre: true } },
 } as const;

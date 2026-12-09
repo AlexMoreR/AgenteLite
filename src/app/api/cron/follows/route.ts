@@ -26,7 +26,8 @@ import { aprobarPlanesListosQueEsperan, aprobarSolasLasPendientes } from "@/feat
 import { prepararFeaturesDeTodos } from "@/features/tableros-inteligentes/services/preparar-features";
 import { sincronizarCerebroDeTodos } from "@/features/cerebro/services/sincronizar-negocio";
 import { revisarAlertaDeConexion } from "@/features/cerebro/services/alerta-de-conexion";
-import { revisarAvisosAlDueno } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { revisarAvisosAlDueno, revisarSesionesMuertasDeTodos } from "@/features/tableros-inteligentes/services/avisos-al-dueno";
+import { liberarCandadosSinLatido } from "@/features/tableros-inteligentes/services/trabajador";
 import { anotarVersionQueCorre, enviarResumenDiarioAlDueno } from "@/features/tableros-inteligentes/services/resumen-diario";
 import { revisarAvisosDeTerminadas } from "@/features/tableros-inteligentes/services/avisos-de-terminadas";
 import { revisarAvisosAlEquipo } from "@/features/tableros-inteligentes/services/avisos-al-equipo";
@@ -334,6 +335,16 @@ async function handleCron(request: Request) {
       await conCandado("tablero-aprobacion-de-planes", aprobarPlanesListosQueEsperan);
     } catch (error) {
       console.error("[cron/follows] aprobacion de planes del tablero error", error);
+    }
+    try {
+      // Candados sin latido (9-dic-2026): la tarjeta cuya sesión no late hace 10 min vuelve sola a la fila (sin ERROR ni intento
+      // gastado), aunque el Coordinador no pida nada; y de la 3.ª muerte seguida, aviso al dueño (máximo 1 cada 2 h).
+      await conCandado("tablero-candados-sin-latido", async () => {
+        await liberarCandadosSinLatido();
+        await revisarSesionesMuertasDeTodos();
+      });
+    } catch (error) {
+      console.error("[cron/follows] candados sin latido del tablero error", error);
     }
     try {
       await conCandado("tablero-avisos-al-dueno", revisarAvisosAlDueno);

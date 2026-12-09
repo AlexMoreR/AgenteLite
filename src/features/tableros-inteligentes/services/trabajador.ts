@@ -8,6 +8,8 @@ import {
   AL_TOMAR,
   ETAPA_DEL_ESTADO,
   MINUTOS_DE_GRACIA_DEL_LATIDO,
+  MINUTOS_SIN_LATIDO,
+  candadoSinLatido,
   MINUTOS_PARA_HUERFANA,
   MOTIVO_HUERFANA,
   MOTIVO_VENCIDA,
@@ -171,6 +173,7 @@ import {
   SQL_CANDADO_DEL_NEGOCIO,
   SQL_CANDIDATAS,
   SQL_CANDIDATAS_EN_AREA,
+  SQL_LIBERAR_SIN_LATIDO,
   SQL_ES_PARTE,
   SQL_MADRES_PARTIDAS,
   SQL_PASAR_HUERFANAS_A_ERROR,
@@ -180,7 +183,7 @@ import {
   SQL_TRABAJANDO,
 } from "./sql-trabajador";
 import { cerrarAlertasDeTarjeta, leerAreasDeTarjetas } from "@/features/alertas/servicios/alertas";
-import { QUIEN_TRABAJADOR, linkDeLaTarjeta, personaQueAprueba, textosDelCoordinador, type ContextoTablero } from "./tableros";
+import { QUIEN_RELOJ_DEL_CRM, QUIEN_TRABAJADOR, linkDeLaTarjeta, personaQueAprueba, textosDelCoordinador, type ContextoTablero } from "./tableros";
 import { cerrarLaMadreDeLaParte, cerrarLaMadreSiToca as cerrarMadrePartida } from "./madre-partida";
 import { dondeTableroVivo } from "./tableros-archivados";
 
@@ -431,6 +434,7 @@ const SELECT_PARA_TRABAJAR = {
   reparaciones: true,
   trabajoIniciadoEn: true,
   trabajoVenceEn: true,
+  ultimoLatidoEn: true,
   actualizadoEn: true,
   tablero: { select: { nombre: true } },
 } as const;
@@ -532,6 +536,8 @@ function paraElTrabajador(fila: FilaParaTrabajar, intentos: DatosDeIntentos, anc
     riesgoMotivo: fila.riesgoMotivo,
     intentos: fila.intentos,
     venceEn: fila.trabajoVenceEn ? fila.trabajoVenceEn.toISOString() : null,
+    // La hora en que se tomó (9-dic-2026): identifica la sesión que la tiene; el latido la puede mandar de vuelta como `tomadaEn`.
+    tomadaEn: fila.trabajoIniciadoEn ? fila.trabajoIniciadoEn.toISOString() : null,
     link: linkDeLaTarjeta(fila.id),
   };
 }
@@ -544,6 +550,58 @@ export type TarjetaParaTrabajar = ReturnType<typeof paraElTrabajador>;
  * con "Transaction API error ... expired transaction" (26-nov-2026). `maxWait` acota la espera por una conexión libre.
  */
 const PLAZO_CON_CANDADO_DEL_NEGOCIO = { maxWait: 10_000, timeout: 30_000 };
+
+const NOTA_SESION_MUERTA = `sesión muerta: sin latido hace ${MINUTOS_SIN_LATIDO} min; vuelve a la fila (no cuenta)`;
+
+/**
+ * Suelta las tarjetas cuya sesión murió (sin latido en MINUTOS_SIN_LATIDO min, antes del tope de su etapa): vuelven a la fila
+ * sin ERROR y sin gastar intento (SQL_LIBERAR_SIN_LATIDO) y queda la línea en el historial. DENTRO de una transacción que ya
+ * tiene el candado del negocio. Devuelve las que soltó.
+ */
+export async function liberarSinLatidoEnTx(tx: Tx, quien: string, workspaceId: string, ahora: Date) {
+  const sueltas = await tx.$queryRawUnsafe<{ id: string; tableroId: string; antes: string; estado: string; seguidas: number | null }[]>(
+    SQL_LIBERAR_SIN_LATIDO,
+    workspaceId,
+    ahora.toISOString(),
+    MINUTOS_SIN_LATIDO,
+  );
+  for (const suelta of sueltas) {
+    await tx.historialTarjeta.create({
+      data: {
+        tarjetaId: suelta.id,
+        quien,
+        origen: "TRABAJADOR",
+        accion: "estado",
+        antes: { estado: suelta.antes } as Prisma.InputJsonValue,
+        despues: { estado: suelta.estado, nota: NOTA_SESION_MUERTA, muertesSeguidas: suelta.seguidas ?? 1 } as Prisma.InputJsonValue,
+      },
+    });
+  }
+  await tocarTableros(tx, sueltas.map((fila) => fila.tableroId), ahora);
+  return sueltas;
+}
+
+/**
+ * El reloj del CRM (cada minuto, api/cron/follows): suelta las tarjetas sin latido de cada negocio con tableros, aunque el
+ * Coordinador no pida nada. Una transacción por negocio, con el mismo candado atómico de /tomar. Un negocio que falla no frena a
+ * los demás. Devuelve cuántas soltó en total.
+ */
+export async function liberarCandadosSinLatido(ahora = new Date()): Promise<{ sueltas: number; negocios: number }> {
+  const negocios = await prisma.tableroInteligente.findMany({ select: { workspaceId: true }, distinct: ["workspaceId"] });
+  let sueltas = 0;
+  for (const { workspaceId } of negocios) {
+    try {
+      const hechas = await prisma.$transaction(async (tx) => {
+        await tx.$queryRawUnsafe(SQL_CANDADO_DEL_NEGOCIO, workspaceId);
+        return liberarSinLatidoEnTx(tx, QUIEN_RELOJ_DEL_CRM, workspaceId, ahora);
+      }, PLAZO_CON_CANDADO_DEL_NEGOCIO);
+      sueltas += hechas.length;
+    } catch (error) {
+      console.warn("[trabajador] no se pudieron soltar las tarjetas sin latido", error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { sueltas, negocios: negocios.length };
+}
 
 /**
  * POST /tomar. Devuelve `{ tarjeta: null, motivo }` si no hay nada (o ya tiene `maxParalelo` en las
@@ -558,6 +616,10 @@ export async function tomarTarjeta(contexto: ContextoTrabajador, pedido: PedidoD
   const vence = new Date(ahora.getTime() + MINUTOS_DE_GRACIA_DEL_LATIDO * 60_000).toISOString();
   const resultado = await prisma.$transaction(async (tx) => {
     await tx.$queryRawUnsafe(SQL_CANDADO_DEL_NEGOCIO, contexto.workspaceId);
+
+    // La misma regla del reloj del CRM (9-dic-2026): sin latido en 10 min la sesión murió; la tarjeta vuelve a la fila sin ERROR
+    // ni intento gastado. Va ANTES de las vencidas para que estas no la cuenten como «coordinador_cortado».
+    const sesionesMuertas = await liberarSinLatidoEnTx(tx, QUIEN_RELOJ_DEL_CRM, contexto.workspaceId, ahora);
 
     // Las vencidas sin latido vuelven a la fila (sueltas; una SUBIENDO, a SUBIENDO pendiente) o, si se pasaron del tope
     // o esperaron mucho, pasan a ERROR (con su fila en IntentoTarjeta).
@@ -612,12 +674,12 @@ export async function tomarTarjeta(contexto: ContextoTrabajador, pedido: PedidoD
 
     await tocarTableros(
       tx,
-      [...vencidasODejadas.map((fila) => fila.tableroId), ...tablerosDeLasMadres, ...huerfanas.map((fila) => fila.tableroId)],
+      [...vencidasODejadas.map((fila) => fila.tableroId), ...sesionesMuertas.map((fila) => fila.tableroId), ...tablerosDeLasMadres, ...huerfanas.map((fila) => fila.tableroId)],
       ahora,
     );
     const avisos = {
       vencidas: vencidas.map((fila) => fila.id),
-      sueltas: sueltas.map((fila) => fila.id),
+      sueltas: [...sueltas.map((fila) => fila.id), ...sesionesMuertas.map((fila) => fila.id)],
       huerfanas: huerfanas.map((fila) => fila.id),
       madresCerradas,
     };
@@ -1068,6 +1130,20 @@ async function tarjetaDelTrabajador(contexto: ContextoTrabajador, tarjetaId: str
   return fila;
 }
 
+/** El `tomadaEn` del latido (ISO o milisegundos) como milisegundos; null si no viene o no es una fecha (el trabajador viejo no lo manda). */
+function tomadaEnDeEntrada(valor: unknown): number | null {
+  if (typeof valor === "number" && Number.isFinite(valor)) return valor;
+  if (typeof valor !== "string" || !valor.trim()) return null;
+  const hora = Date.parse(valor);
+  return Number.isFinite(hora) ? hora : null;
+}
+
+/** Dónde se construye (resultado.construccion.lugar), para el tope de la etapa. */
+function lugarDeLaConstruccion(resultado: unknown): "aizen1" | "nube" | "orquestador" | null {
+  const lugar = resultadoComoObjeto(resultadoComoObjeto(resultado).construccion).lugar;
+  return lugar === "aizen1" || lugar === "nube" || lugar === "orquestador" ? lugar : null;
+}
+
 const resultadoComoObjeto = (valor: unknown) =>
   valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
 
@@ -1092,7 +1168,17 @@ export async function accionDelTrabajador(
   if (accion === "latido") {
     const etapa = ETAPA_DEL_ESTADO[estado];
     if (!etapa || !actual.trabajoVenceEn || actual.trabajoVenceEn.getTime() <= ahora.getTime() || !actual.trabajoIniciadoEn) {
-      throw new ErrorDelTrabajador("El candado de esta tarjeta ya venció: no sigas (el próximo /tomar la pasa a ERROR).", 409);
+      throw new ErrorDelTrabajador("Esta tarjeta ya no tiene tu candado (se soltó o venció): corta esta sesión, no sigas.", 409);
+    }
+    // 9-dic-2026: la sesión que late dice cuándo tomó la tarjeta (`tomadaEn`, lo que /tomar le devolvió). Si no es la hora de la toma
+    // de ahora, otra sesión la tomó después de que esta murió: se corta, para que nunca haya dos con la misma tarjeta.
+    const tomadaEn = tomadaEnDeEntrada(cuerpo.tomadaEn);
+    if (tomadaEn !== null && tomadaEn !== actual.trabajoIniciadoEn.getTime()) {
+      throw new ErrorDelTrabajador("Otra sesión tiene esta tarjeta: corta esta sesión, no sigas.", 409);
+    }
+    // Pasaron 10 min sin latido: la sesión se dio por muerta (el reloj del CRM la suelta en su próxima vuelta).
+    if (candadoSinLatido({ ...actual, lugar: lugarDeLaConstruccion(actual.resultado) }, ahora)) {
+      throw new ErrorDelTrabajador(`Llevas más de ${MINUTOS_SIN_LATIDO} min sin latido: la tarjeta se soltó. Corta esta sesión, no sigas.`, 409);
     }
     // Construyendo, el latido dice dónde (aizen1, nube u orquestador) y el link de la sesión de la nube. En la nube el tope
     // es de 180 min (no 90) y en el orquestador de 24 h, y la tarjeta muestra "La está construyendo Claude en la nube… Ver la sesión".
@@ -1101,14 +1187,24 @@ export async function accionDelTrabajador(
     const previo = resultadoComoObjeto(actual.resultado);
     const construccionAntes = resultadoComoObjeto(previo.construccion);
     const cambiaConstruccion = etapa === "construir" && lugar !== null && (construccionAntes.lugar !== lugar || (construccionAntes.linkSesion ?? null) !== linkSesion);
+    // Atómico: solo si SIGUE siendo la misma toma, con candado vigente y sin pasar MINUTOS_SIN_LATIDO desde el último latido
+    // (o desde la toma si nunca latió). Si el reloj la soltó entre la lectura y esta escritura, no encuentra la fila.
+    const limite = new Date(ahora.getTime() - MINUTOS_SIN_LATIDO * 60_000);
     const hecho = await prisma.tarjetaTablero.updateMany({
-      where: { id: actual.id, estado: actual.estado, trabajoVenceEn: { gt: ahora } },
+      where: {
+        id: actual.id,
+        estado: actual.estado,
+        trabajoIniciadoEn: actual.trabajoIniciadoEn,
+        trabajoVenceEn: { gt: ahora },
+        OR: [{ ultimoLatidoEn: { gt: limite } }, { trabajoIniciadoEn: { gt: limite } }],
+      },
       data: {
         trabajoVenceEn: venceEn,
+        ultimoLatidoEn: ahora,
         ...(cambiaConstruccion ? { resultado: { ...previo, construccion: { lugar, linkSesion } } as Prisma.InputJsonValue } : {}),
       },
     });
-    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió mientras tanto.", 409);
+    if (hecho.count !== 1) throw new ErrorDelTrabajador("La tarjeta cambió o se soltó mientras tanto: corta esta sesión, no sigas.", 409);
     // Lo único visible que cambia un latido: dónde se construye y el link de la sesión (una o dos veces por tarjeta).
     if (cambiaConstruccion) await prisma.tableroInteligente.updateMany({ where: { id: actual.tableroId }, data: { actualizadoEn: ahora } });
     return { ok: true, venceEn: venceEn.toISOString(), topeAlcanzado: venceEn.getTime() < ahora.getTime() + MINUTOS_DE_GRACIA_DEL_LATIDO * 60_000 };
@@ -1561,8 +1657,10 @@ export async function accionDelTrabajador(
         // Las 3 líneas del agente (qué se hizo, qué se ve ahora, qué revisar juntos); sin ellas, la subida queda como antes.
         ...(resumenTres ? { resumenTres } : {}),
       };
-      const { error: _errorViejo, ...sinError } = previo;
+      // La subida es una etapa terminada bien: las muertes seguidas de la sesión vuelven a cero (9-dic-2026).
+      const { error: _errorViejo, sesionesMuertas: _muertes, ...sinError } = previo;
       void _errorViejo;
+      void _muertes;
       datos.resultado = { ...sinError, subida } as Prisma.InputJsonValue;
       despues.subida = subida;
       // Las zonas que suben solas (bot, Meta Ads, libro V3) se vigilan 30 min: el Coordinador manda lo que vio.

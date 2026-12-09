@@ -1,0 +1,5 @@
+## Automatizaciones
+- `candados_sin_latido`: cada minuto (desde `/api/cron/follows`) el CRM suelta solo las tarjetas del Coordinador (PLANEANDO, EN_CURSO, SUBIENDO) que llevan 10 minutos sin latido (`TarjetaTablero.ultimoLatidoEn`; si nunca latió, desde que se tomó), aunque el Coordinador no pida nada. Vuelven a la fila (APROBADO, PLAN_APROBADO o SUBIENDO pendiente) sin ERROR y sin gastar intento, y dejan en el historial una fila `sesion_muerta` que no cuenta. Desde la 3.ª muerte seguida de la misma tarjeta, WhatsApp al dueño con el motivo (máximo 1 cada 2 h por negocio, nunca de 9 p. m. a 7 a. m.). Las muertes seguidas se reinician cuando la tarjeta termina una etapa bien.
+
+## Advertencias de operación
+- `candado_a_10_minutos`: el candado del Coordinador pasó de 5 a 10 minutos sin latido. Un latido de una sesión que ya se soltó (o de otra toma, si manda `tomadaEn`) se rechaza con 409 para que esa sesión se corte. Hasta que el Coordinador mande `tomadaEn` (parte 4), un latido tardío se acepta si otra sesión retomó la tarjeta antes de que llegue.
