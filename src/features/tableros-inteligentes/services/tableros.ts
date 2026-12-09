@@ -2927,6 +2927,17 @@ export async function deshacerCambioTarjeta(contexto: ContextoTablero, cambioId:
     datos.riesgo = typeof antes.riesgo === "string" ? antes.riesgo : null;
     ahora.riesgo = tarjeta.riesgo;
   }
+  if ("pedidaPor" in antes) {
+    const anterior = typeof antes.pedidaPor === "string" ? antes.pedidaPor : null;
+    // Se devuelve el valor de antes solo si sigue siendo válido: AGENTE, ALEXANDER o una persona activa del Equipo.
+    const valido = await pedidaPorDeEntrada(contexto.workspaceId, anterior).catch(() => {
+      throw new Error("Quien había pedido la tarjeta antes ya no es una persona activa del Equipo: no se puede deshacer. Ponla de nuevo con editar_tarjeta.");
+    });
+    datos.pedidaPor = valido?.valor ?? null;
+    datos.pedidaPorNombre = valido?.nombre ?? null;
+    ahora.pedidaPor = tarjeta.pedidaPor;
+    ahora.pedidaPorNombre = tarjeta.pedidaPorNombre;
+  }
   if ("prioridad" in antes) {
     datos.prioridad = prioridadDeEntrada(antes.prioridad) ?? PRIORIDAD_POR_DEFECTO;
     ahora.prioridad = tarjeta.prioridad;

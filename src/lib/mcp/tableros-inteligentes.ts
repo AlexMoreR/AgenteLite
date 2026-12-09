@@ -211,19 +211,19 @@ const PROPIEDAD_RESPONSABLE = {
  * El valor de `pedida_por` para el servicio: undefined si no vino, "" si vino vacío (quitarla), 'AGENTE' o
  * 'ALEXANDER', o el userId de la persona del Equipo (por nombre o email; si hay dudas, error).
  */
-async function pedidaPorDeArgumento(contexto: ContextoTablero, valor: unknown): Promise<string | undefined> {
+export async function pedidaPorDeArgumento(contexto: ContextoTablero, valor: unknown): Promise<string | undefined> {
   if (valor === undefined || valor === null) return undefined;
   const texto = typeof valor === "string" ? valor.trim() : "";
   if (!texto) return "";
   const fijo = texto.toUpperCase();
   if (fijo === "AGENTE" || fijo === "ALEXANDER") return fijo;
-  const elegido = elegirMiembro(await miembrosDelNegocio(contexto.workspaceId), texto, "responsable");
+  const elegido = elegirMiembro(await miembrosDelNegocio(contexto.workspaceId), texto, "persona que pidió");
   if ("error" in elegido) throw new Error(elegido.error);
   return elegido.miembro.userId;
 }
 
 /** Quien dictó: el dueño de la clave MCP, si sigue siendo una persona activa del Equipo; si no, nadie. */
-async function quienDicto(contexto: ContextoTablero): Promise<string | undefined> {
+export async function quienDicto(contexto: ContextoTablero): Promise<string | undefined> {
   const miembros = await miembrosDelNegocio(contexto.workspaceId);
   return miembros.some((m) => m.userId === contexto.userId) ? contexto.userId : undefined;
 }

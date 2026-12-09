@@ -2197,13 +2197,13 @@ model TarjetaTablero {
   /// Quién puso el riesgo: 'CLAUDE' | 'TRABAJADOR' | 'DUENO'.
   riesgoPor         String?
   /// Cuántas veces la tomó el trabajador.
+  intentos          Int                @default(0)
   /// Quién pidió el arreglo: userId de una persona activa del Equipo, 'AGENTE' o 'ALEXANDER'. Sin dato en las tarjetas de antes.
   pedidaPor         String?
   /// El nombre de quien la pidió (se completa solo al poner pedidaPor).
   pedidaPorNombre   String?
   /// Cuántas veces se reabrió la tarjeta después de darla por lista.
   reaperturas       Int                @default(0)
-  intentos          Int                @default(0)
   /// Candado del trabajador: desde cuándo la tiene y hasta cuándo (cada latido lo corre, hasta el tope de la etapa).
   trabajoIniciadoEn DateTime?
   trabajoVenceEn    DateTime?

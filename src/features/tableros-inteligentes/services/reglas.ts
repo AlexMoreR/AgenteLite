@@ -494,7 +494,7 @@ export type MiembroDelNegocio = { userId: string; nombre: string; email: string 
 export function elegirMiembro(
   miembros: MiembroDelNegocio[],
   pedido: unknown,
-  rol: "dueño" | "responsable" = "dueño",
+  rol: "dueño" | "responsable" | "persona que pidió" = "dueño",
 ): { miembro: MiembroDelNegocio } | { error: string } {
   const texto = typeof pedido === "string" ? pedido.trim() : "";
   if (!texto) return { error: `Falta el ${rol}: el nombre o el email de una persona del negocio.` };
@@ -507,7 +507,7 @@ export function elegirMiembro(
   if (candidatos.length === 1) return { miembro: candidatos[0] };
   if (!candidatos.length) {
     return {
-      error: `"${texto}" no es una persona activa de este negocio. Pueden ser ${rol === "dueño" ? "dueños" : "responsables"}: ${
+      error: `"${texto}" no es una persona activa de este negocio. Pueden ser ${rol === "dueño" ? "dueños" : rol === "responsable" ? "responsables" : "personas que pidieron"}: ${
         miembros.map((miembro) => miembro.nombre).join(", ") || "nadie"
       }.`,
     };

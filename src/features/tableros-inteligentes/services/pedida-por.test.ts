@@ -59,10 +59,19 @@ before(async () => {
     },
     historialTarjeta: {
       create: async ({ data }: { data: Fila }) => {
-        historial.push({ id: `h${historial.length + 1}`, quien: data.quien, origen: data.origen, accion: data.accion, antes: data.antes, despues: data.despues, deshechoEn: null, creadoEn: new Date() });
+        historial.push({ id: `h${historial.length + 1}`, quien: data.quien, origen: data.origen, accion: data.accion, antes: data.antes, despues: data.despues, deshechoEn: null, creadoEn: new Date(1_800_000_000_000 + historial.length * 1000) });
         return { id: `h${historial.length}` };
       },
-      findMany: async () => [...historial].reverse(),
+      findMany: async ({ where }: { where?: { NOT?: { id: string }; creadoEn?: { gte: Date } } }) =>
+        [...historial]
+          .filter((fila) => !where?.NOT || fila.id !== where.NOT.id)
+          .filter((fila) => !where?.creadoEn || (fila.creadoEn as Date) >= where.creadoEn.gte)
+          .reverse(),
+      findFirst: async ({ where }: { where: { id: string } }) => {
+        const fila = historial.find((c) => c.id === where.id);
+        return fila ? { ...fila, tarjetaId: "t1", tarjeta: { ...tarjetas.get("t1"), tableroId: "tab1" } } : null;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Fila }) => Object.assign(historial.find((c) => c.id === where.id)!, data),
     },
     user: { findMany: async () => [{ id: "u-dueno", name: "Alex", email: "alex@x.co" }] },
     claveTrabajador: { findMany: async () => [] },
@@ -130,4 +139,45 @@ test("editar cambia 'pedida por' y el historial anota el antes y el después; va
   const quitada = await servicio.editarTarjeta(CTX, "t1", { pedidaPor: "" });
   assert.equal(quitada.tarjeta.pedidaPor, null);
   assert.equal(quitada.tarjeta.pedidaPorNombre, null);
+});
+
+test("deshacer un cambio de 'pedida por' devuelve el valor de antes; si ya no es válido, avisa", async () => {
+  tarjetas.clear();
+  historial.length = 0;
+  await nuevaTarjeta({ pedidaPor: "AGENTE" });
+  await servicio.editarTarjeta(CTX, "t1", { pedidaPor: "u-emanuel" });
+  const cambio = historial.find((c) => c.accion === "editar")!;
+  await servicio.deshacerCambioTarjeta(CTX, cambio.id);
+  assert.equal(tarjetas.get("t1")!.pedidaPor, "AGENTE");
+  assert.equal(tarjetas.get("t1")!.pedidaPorNombre, "Agente");
+
+  // Si antes era una persona que ya no está en el Equipo, no se devuelve.
+  tarjetas.clear();
+  historial.length = 0;
+  await nuevaTarjeta({ pedidaPor: "u-emanuel" });
+  await servicio.editarTarjeta(CTX, "t1", { pedidaPor: "ALEXANDER" });
+  const quitada = MIEMBROS.splice(0, 1);
+  try {
+    const otro = historial.find((c) => c.accion === "editar")!;
+    await assert.rejects(() => servicio.deshacerCambioTarjeta(CTX, otro.id), /ya no es una persona activa del Equipo/);
+  } finally {
+    MIEMBROS.unshift(...quitada);
+  }
+});
+
+test("MCP: pedida_por acepta nombre, email o agente/alexander en cualquier mayúscula; vacío la quita; un desconocido da error", async () => {
+  const { pedidaPorDeArgumento } = await import("@/lib/mcp/tableros-inteligentes");
+  assert.equal(await pedidaPorDeArgumento(CTX, undefined), undefined);
+  assert.equal(await pedidaPorDeArgumento(CTX, "   "), "");
+  assert.equal(await pedidaPorDeArgumento(CTX, "agente"), "AGENTE");
+  assert.equal(await pedidaPorDeArgumento(CTX, "Alexander"), "ALEXANDER");
+  assert.equal(await pedidaPorDeArgumento(CTX, "emanuel"), "u-emanuel");
+  assert.equal(await pedidaPorDeArgumento(CTX, "alex@x.co"), "u-dueno");
+  await assert.rejects(() => pedidaPorDeArgumento(CTX, "Fulano"), /personas que pidieron/);
+});
+
+test("MCP: sin pedida_por al crear se toma a quien dictó, si sigue en el Equipo", async () => {
+  const { quienDicto } = await import("@/lib/mcp/tableros-inteligentes");
+  assert.equal(await quienDicto(CTX), "u-dueno");
+  assert.equal(await quienDicto({ ...CTX, userId: "u-que-ya-no-esta" }), undefined);
 });
