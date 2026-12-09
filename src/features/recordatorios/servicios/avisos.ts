@@ -98,6 +98,8 @@ export async function procesarAvisosVencidos(dependencias: DependenciasDeAvisos,
 
   for (const fila of filas) {
     resultado.revisados += 1;
+    // Apartado = ya está en ENVIANDO. Si algo lanza antes de mandar, no se queda ahí para siempre: pasa a FALLO.
+    let apartadoSinMandar = false;
     try {
       // Sin número: queda SIN_NUMERO y se vuelve a probar en la vuelta siguiente (si guardan el número antes de la hora,
       // sale). No gasta intentos.
@@ -119,6 +121,7 @@ export async function procesarAvisosVencidos(dependencias: DependenciasDeAvisos,
         data: { aviso: "ENVIANDO", avisoMotivo: null, intentos: { increment: 1 } },
       });
       if (apartado.count === 0) continue;
+      apartadoSinMandar = true;
       const intentos = fila.intentos + 1;
 
       const fallar = async (motivo: string) => {
@@ -147,6 +150,7 @@ export async function procesarAvisosVencidos(dependencias: DependenciasDeAvisos,
 
       const quien = (await dependencias.nombreDe(fila.workspaceId, fila.creadoPorUserId).catch(() => null)) ?? NOMBRE_SIN_DATO;
       try {
+        apartadoSinMandar = false;
         await dependencias.enviar({ instancia: linea.instancia, numero, texto: textoDelAviso(fila.texto, quien) });
       } catch (error) {
         const motivo = `no salió: ${mensajeDe(error)}`;
@@ -161,8 +165,16 @@ export async function procesarAvisosVencidos(dependencias: DependenciasDeAvisos,
       await base.recordatorio.update({ where: { id: fila.id }, data: { aviso: "ENVIADO", avisoMotivo: null, avisadoEn: ahora } });
       resultado.enviados += 1;
     } catch (error) {
-      // Un recordatorio con error no frena a los demás. Si ya estaba apartado queda ENVIANDO: no se reenvía solo.
+      // Un recordatorio con error no frena a los demás.
       console.error("[recordatorios] aviso con error", fila.id, mensajeDe(error));
+      if (apartadoSinMandar) {
+        await base.recordatorio
+          .update({ where: { id: fila.id }, data: { aviso: "FALLO", avisoMotivo: "error antes de mandar: no se mandó" } })
+          .then(() => {
+            resultado.fallidos += 1;
+          })
+          .catch(() => {});
+      }
     }
   }
   return resultado;
