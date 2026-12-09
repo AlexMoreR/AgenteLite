@@ -1,5 +1,5 @@
-// Pruebas de los recordatorios internos del equipo (parte 1): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
-// texto del WhatsApp) y el servicio con una base simulada. Sin base ni red.
+// Pruebas de los recordatorios internos del equipo (partes 1 y 2): reglas puras (hora de Bogotá, permisos, cuándo toca avisar,
+// texto del WhatsApp), el servicio y la vuelta de avisos por WhatsApp, con una base simulada. Sin base ni red.
 // Correr: npm run test:recordatorios
 import assert from "node:assert/strict";
 import { cargar } from "./supervisor-cargar.mjs";
@@ -53,6 +53,7 @@ function cumple(fila, where = {}) {
     if (cond && typeof cond === "object") {
       if ("in" in cond) return cond.in.includes(valor);
       if ("gte" in cond && !(valor >= cond.gte)) return false;
+      if ("lte" in cond && !(valor <= cond.lte)) return false;
       if ("lt" in cond && !(valor < cond.lt)) return false;
       return true;
     }
@@ -60,7 +61,15 @@ function cumple(fila, where = {}) {
   });
 }
 
+// La línea interna, el canal y el envío, que cada prueba de avisos cambia.
+let lineaDeAvisos = { canalId: "c-admin", instancia: "admin-1" };
+let propositoDelCanal = "TEAM";
+let equipoDeAvisos = [];
+let envio = async () => ({ ok: true });
+let enviados = [];
+
 const prismaFalso = {
+  whatsAppChannel: { findFirst: async ({ where }) => (where.id === lineaDeAvisos?.canalId ? { purpose: propositoDelCanal } : null) },
   user: {
     findUnique: async ({ where }) => usuarios[where.id] ?? null,
     findMany: async ({ where }) => where.id.in.map((id) => usuarios[id]).filter(Boolean),
@@ -94,6 +103,15 @@ const prismaFalso = {
         .filter((f) => cumple(f, where))
         .sort((a, b) => a.fechaHora - b.fechaHora)
         .map((f) => ({ ...f })),
+    updateMany: async ({ where, data }) => {
+      const quedan = filas.filter((f) => cumple(f, where));
+      for (const fila of quedan) {
+        for (const [clave, valor] of Object.entries(data)) {
+          fila[clave] = valor && typeof valor === "object" && "increment" in valor ? fila[clave] + valor.increment : valor;
+        }
+      }
+      return { count: quedan.length };
+    },
     update: async ({ where, data }) => {
       const fila = filas.find((f) => f.id === where.id);
       Object.assign(fila, data, { actualizadoEn: new Date() });
@@ -104,7 +122,13 @@ const prismaFalso = {
 
 const mocks = {
   "@/lib/prisma": { prisma: prismaFalso },
-  "@/features/avisos-gravedad/servicios/enrutador": { numeroDeAvisosDeLaPersona: async (_ws, userId) => numerosDeAvisos[userId] ?? null },
+  "@/features/avisos-gravedad/servicios/enrutador": {
+    numeroDeAvisosDeLaPersona: async (_ws, userId) => numerosDeAvisos[userId] ?? null,
+    leerConfigGravedad: async () => ({}),
+    lineaInterna: async () => lineaDeAvisos,
+  },
+  "@/features/agentes-de-area/servicios/config": { leerEquipoDeAvisos: async () => equipoDeAvisos },
+  "@/lib/evolution": { sendEvolutionTextMessageWithReconnect: async (pedido) => envio(pedido) },
   "@/features/tableros-inteligentes/services/avisos-al-dueno": {
     normalizarTelefono: (valor) => {
       let d = String(valor ?? "").replace(/\D/g, "");
@@ -118,6 +142,7 @@ const mocks = {
   },
 };
 const servicio = cargar("src/features/recordatorios/servicios/recordatorios.ts", mocks);
+const avisos = cargar("src/features/recordatorios/servicios/avisos.ts", mocks);
 
 const AHORA = new Date("2026-12-09T15:00:00Z"); // 10:00 en Bogotá
 const ctx = (actorUserId) => ({ workspaceId: WS, actorUserId });
@@ -329,6 +354,224 @@ await prueba("lista por rango de fechas en hora de Bogotá (los dos días inclui
   await servicio.crearRecordatorio(ctx(ALEX), { para: "Ingrid", texto: "tarde en la noche", fechaHora: "2026-12-10 23:30" }, AHORA);
   assert.ok((await textos({ desde: "2026-12-10", hasta: "2026-12-10" })).includes("tarde en la noche"));
   assert.ok(!(await textos({ desde: "2026-12-11", hasta: "2026-12-11" })).includes("tarde en la noche"));
+});
+
+/* ────────────────────────────────────────────────────── parte 2: aviso por WhatsApp ── */
+const T0 = new Date("2026-12-10T15:00:00Z"); // 10:00 en Bogotá del 10 de diciembre
+const minutos = (n) => new Date(T0.getTime() + n * 60 * 1000);
+const horas = (n) => minutos(n * 60);
+
+/** Deja la base sin recordatorios y el envío funcionando: cada prueba arma lo suyo. */
+function reiniciar() {
+  filas = [];
+  lineaDeAvisos = { canalId: "c-admin", instancia: "admin-1" };
+  propositoDelCanal = "TEAM";
+  equipoDeAvisos = [
+    { numero: "573001110000", userId: MARIA, soloDe: null },
+    { numero: "573001112233", userId: INGRID, soloDe: null },
+    { numero: "573001110001", userId: SOFIA, soloDe: null },
+  ];
+  enviados = [];
+  envio = async (pedido) => {
+    enviados.push(pedido);
+    return { ok: true };
+  };
+}
+const sembrar = (datos) =>
+  prismaFalso.recordatorio.create({ data: { workspaceId: WS, paraUserId: INGRID, creadoPorUserId: MARIA, texto: "llamar al proveedor", fechaHora: minutos(-1), ...datos } });
+const vuelta = (cuando = T0) => avisos.procesarAvisosVencidos(dependencias(), cuando);
+const dependencias = () => ({
+  prisma: prismaFalso,
+  numeroPara: servicioNumero,
+  numerosPermitidos: async () => [...equipoDeAvisos.map((p) => p.numero), "573009998877"],
+  lineaDeAvisos: async () => {
+    if (!lineaDeAvisos) return null;
+    const canal = await prismaFalso.whatsAppChannel.findFirst({ where: { id: lineaDeAvisos.canalId } });
+    return { instancia: lineaDeAvisos.instancia, esDeVentas: !canal || canal.purpose === "SALES" };
+  },
+  nombreDe: async (_ws, userId) => usuarios[userId]?.name ?? null,
+  enviar: ({ instancia, numero, texto }) => envio({ instancia, numero, texto }),
+});
+const servicioNumero = servicio.numeroParaAvisar;
+const estadoDe = (id) => filas.find((f) => f.id === id);
+
+await prueba("sale un WhatsApp por la línea interna con el texto del aviso y queda ENVIADO", async () => {
+  reiniciar();
+  const r = await sembrar({});
+  const res = await vuelta();
+  assert.equal(res.enviados, 1);
+  assert.deepEqual(enviados, [
+    { instancia: "admin-1", numero: "573001112233", texto: "⏰ Recordatorio: llamar al proveedor. Te lo dejó: María Camila Ríos." },
+  ]);
+  const fila = estadoDe(r.id);
+  assert.equal(fila.aviso, "ENVIADO");
+  assert.equal(fila.intentos, 1);
+  assert.equal(fila.avisadoEn.getTime(), T0.getTime());
+});
+
+await prueba("dos vueltas seguidas del cron mandan un solo WhatsApp", async () => {
+  reiniciar();
+  await sembrar({});
+  await vuelta();
+  await vuelta(minutos(1));
+  assert.equal(enviados.length, 1);
+  // Dos vueltas al mismo tiempo: la que llega segunda no encuentra el aviso PENDIENTE y se salta.
+  reiniciar();
+  await sembrar({});
+  await Promise.all([vuelta(), vuelta()]);
+  assert.equal(enviados.length, 1);
+});
+
+await prueba("el aviso sale a la hora exacta aunque sea de noche (sin horario de silencio)", async () => {
+  reiniciar();
+  const r = await sembrar({ fechaHora: new Date("2026-12-11T07:30:00Z") }); // 02:30 de la madrugada en Bogotá
+  await vuelta(new Date("2026-12-11T07:29:00Z"));
+  assert.equal(enviados.length, 0, "antes de la hora no sale");
+  await vuelta(new Date("2026-12-11T07:30:00Z"));
+  assert.equal(enviados.length, 1);
+  assert.equal(estadoDe(r.id).aviso, "ENVIADO");
+});
+
+await prueba("una línea de ventas no se usa nunca", async () => {
+  reiniciar();
+  propositoDelCanal = "SALES";
+  const r = await sembrar({});
+  await vuelta();
+  assert.equal(enviados.length, 0);
+  assert.equal(estadoDe(r.id).aviso, "FALLO");
+  assert.match(estadoDe(r.id).avisoMotivo, /ventas/);
+  // Sin línea interna tampoco se manda.
+  reiniciar();
+  lineaDeAvisos = null;
+  const s = await sembrar({});
+  await vuelta();
+  assert.equal(enviados.length, 0);
+  assert.equal(estadoDe(s.id).aviso, "FALLO");
+});
+
+await prueba("un número que no es del equipo se bloquea", async () => {
+  reiniciar();
+  equipoDeAvisos = [{ numero: "573001110000", userId: MARIA, soloDe: null }]; // Ingrid ya no está en la lista
+  const r = await sembrar({});
+  await vuelta();
+  assert.equal(enviados.length, 0);
+  assert.equal(estadoDe(r.id).aviso, "FALLO");
+  assert.equal(estadoDe(r.id).avisoMotivo, "no es del equipo");
+});
+
+await prueba("el teléfono del dueño (Mi empresa → Claude) sí recibe", async () => {
+  reiniciar();
+  const r = await sembrar({ paraUserId: ALEX });
+  await vuelta();
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0].numero, "573009998877");
+  assert.equal(estadoDe(r.id).aviso, "ENVIADO");
+});
+
+await prueba("después de 3 intentos fallidos queda FALLO (antes vuelve a PENDIENTE)", async () => {
+  reiniciar();
+  envio = async () => {
+    throw new Error("Evolution caída");
+  };
+  const r = await sembrar({});
+  await vuelta();
+  assert.equal(estadoDe(r.id).aviso, "PENDIENTE");
+  assert.equal(estadoDe(r.id).intentos, 1);
+  await vuelta(minutos(1));
+  assert.equal(estadoDe(r.id).aviso, "PENDIENTE");
+  assert.equal(estadoDe(r.id).intentos, 2);
+  await vuelta(minutos(2));
+  assert.equal(estadoDe(r.id).aviso, "FALLO");
+  assert.equal(estadoDe(r.id).intentos, 3);
+  assert.match(estadoDe(r.id).avisoMotivo, /Evolution caída/);
+  await vuelta(minutos(3));
+  assert.equal(estadoDe(r.id).intentos, 3, "un FALLO no se vuelve a intentar");
+});
+
+await prueba("un fallo y luego éxito deja ENVIADO", async () => {
+  reiniciar();
+  let llamadas = 0;
+  envio = async (pedido) => {
+    llamadas += 1;
+    if (llamadas === 1) throw new Error("se cayó un momento");
+    enviados.push(pedido);
+  };
+  const r = await sembrar({});
+  await vuelta();
+  await vuelta(minutos(1));
+  assert.equal(estadoDe(r.id).aviso, "ENVIADO");
+  assert.equal(estadoDe(r.id).avisoMotivo, null);
+  assert.equal(enviados.length, 1);
+});
+
+await prueba("una persona sin número queda SIN_NUMERO y sale si se guarda su número antes de las 12 h", async () => {
+  reiniciar();
+  const r = await sembrar({ paraUserId: PEDRO });
+  await vuelta();
+  assert.equal(estadoDe(r.id).aviso, "SIN_NUMERO");
+  assert.equal(estadoDe(r.id).intentos, 0, "sin número no gasta intentos");
+  await vuelta(horas(5)); // sigue sin número: lo vuelve a probar sin mandar nada
+  assert.equal(estadoDe(r.id).aviso, "SIN_NUMERO");
+  assert.equal(enviados.length, 0);
+  // Guardan su número de avisos (Mi empresa → Equipo) y entra a la lista del equipo.
+  numerosDeAvisos[PEDRO] = "573001115555";
+  equipoDeAvisos.push({ numero: "573001115555", userId: PEDRO, soloDe: null });
+  await vuelta(horas(6));
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0].numero, "573001115555");
+  assert.equal(estadoDe(r.id).aviso, "ENVIADO");
+  delete numerosDeAvisos[PEDRO];
+});
+
+await prueba("los borrados y los hechos no se avisan", async () => {
+  reiniciar();
+  const borrado = await sembrar({ borradoEn: minutos(-5) });
+  const hecho = await sembrar({ hechoEn: minutos(-5), hechoPorUserId: INGRID });
+  await vuelta();
+  assert.equal(enviados.length, 0);
+  assert.equal(estadoDe(borrado.id).aviso, "PENDIENTE");
+  assert.equal(estadoDe(hecho.id).aviso, "PENDIENTE");
+});
+
+await prueba("los de más de 12 h quedan NO_SE_AVISO y los que aún no llegan a su hora esperan", async () => {
+  reiniciar();
+  const viejo = await sembrar({ fechaHora: horas(-13) });
+  const sinNumeroViejo = await sembrar({ paraUserId: PEDRO, fechaHora: horas(-13), aviso: "SIN_NUMERO" });
+  const justo = await sembrar({ fechaHora: horas(-11) });
+  const futuro = await sembrar({ fechaHora: minutos(10) });
+  const res = await vuelta();
+  assert.equal(res.noSeAvisaron, 2);
+  assert.equal(estadoDe(viejo.id).aviso, "NO_SE_AVISO");
+  assert.equal(estadoDe(sinNumeroViejo.id).aviso, "NO_SE_AVISO");
+  assert.equal(estadoDe(justo.id).aviso, "ENVIADO");
+  assert.equal(estadoDe(futuro.id).aviso, "PENDIENTE");
+  assert.equal(enviados.length, 1);
+});
+
+await prueba("un recordatorio con error no frena a los demás y la vuelta respeta el límite", async () => {
+  reiniciar();
+  const primero = await sembrar({ texto: "uno", fechaHora: minutos(-3) });
+  await sembrar({ texto: "dos", fechaHora: minutos(-2) });
+  const original = prismaFalso.recordatorio.updateMany;
+  let primeraVez = true;
+  prismaFalso.recordatorio.updateMany = async (args) => {
+    if (primeraVez && args.where.id === primero.id) {
+      primeraVez = false;
+      throw new Error("la base se cayó un momento");
+    }
+    return original(args);
+  };
+  const silencio = console.error;
+  console.error = () => {};
+  try {
+    await vuelta();
+  } finally {
+    console.error = silencio;
+    prismaFalso.recordatorio.updateMany = original;
+  }
+  assert.equal(enviados.length, 1);
+  assert.match(enviados[0].texto, /dos/);
+  assert.equal(avisos.LIMITE_POR_VUELTA, 50);
 });
 
 console.log(`\n${pruebas} pruebas pasaron`);

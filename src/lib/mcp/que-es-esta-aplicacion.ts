@@ -850,6 +850,35 @@ async function estadoDelRepartoPorTurno(workspaceId: string): Promise<string | {
   });
 }
 
+/** Recordatorios del equipo: corre siempre; cuántos hay pendientes para hoy y cuántos fallaron o quedaron sin número en 24 h. */
+async function estadoDeLosRecordatoriosDelEquipo(workspaceId: string): Promise<string | { no_se_pudo_leer: string }> {
+  return seguro("recordatorios_del_equipo", async () => {
+    const ahora = new Date();
+    // El día de Bogotá (UTC-5): desde las 00:00 de hoy hasta las 00:00 de mañana.
+    const inicioDeHoy = new Date(Math.floor((ahora.getTime() - 5 * 3600000) / 86400000) * 86400000 + 5 * 3600000);
+    const [pendientesHoy, conProblema] = await Promise.all([
+      prisma.recordatorio.count({
+        where: {
+          workspaceId,
+          aviso: "PENDIENTE",
+          borradoEn: null,
+          hechoEn: null,
+          fechaHora: { gte: inicioDeHoy, lt: new Date(inicioDeHoy.getTime() + 86400000) },
+        },
+      }),
+      prisma.recordatorio.count({
+        where: {
+          workspaceId,
+          aviso: { in: ["FALLO", "SIN_NUMERO"] },
+          borradoEn: null,
+          fechaHora: { gte: new Date(ahora.getTime() - 24 * 3600000), lte: ahora },
+        },
+      }),
+    ]);
+    return `activa (corre siempre): ${pendientesHoy} pendientes para hoy; ${conProblema} fallaron o quedaron sin número en las últimas 24 h`;
+  });
+}
+
 async function automatizaciones(
   workspaceId: string,
   descritas: Map<string, string>,
@@ -904,6 +933,8 @@ async function automatizaciones(
     retomar_envios_de_flujo: sinInterruptor,
     // Cron cada minuto: push a la asesora si su chat de ventas lleva 5 min sin respuesta humana (7:00 a 23:00).
     demora_de_asesora: await estadoDeLaDemoraDeAsesora(workspaceId).catch(() => "no se pudo leer"),
+    // Cron cada minuto: WhatsApp interno (línea Admin) a quien le toca un recordatorio del equipo, a la hora exacta.
+    recordatorios_del_equipo: await estadoDeLosRecordatoriosDelEquipo(workspaceId).catch(() => "no se pudo leer"),
     // Corre en cada mensaje de la clienta (webhook) y en el rescate de cada minuto. Cuándo asigna lo
     // dicen los interruptores (Equipo > Asignación o cambiar_asignacion); quién, la pausa de reparto.
     reparto_por_turno: await estadoDelRepartoPorTurno(workspaceId),
