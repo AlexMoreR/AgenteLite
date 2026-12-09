@@ -121,7 +121,7 @@ await prueba("SQL real (PGlite): el arranque cuelga de Features solo las sueltas
   await db.close();
 });
 
-await prueba("trabajador.ts: ninguna tarjetaTablero.create del Coordinador queda sin padre; las tres toman el padre de padreDeTarjetaDelCoordinador", () => {
+await prueba("trabajador.ts: ninguna tarjetaTablero.create del Coordinador queda sin padre; las cuatro toman el padre de padreDeTarjetaDelCoordinador", () => {
   const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
   const cuerpoDe = (nombre) => {
     const inicio = codigo.indexOf(`async function ${nombre}(`);
@@ -129,7 +129,7 @@ await prueba("trabajador.ts: ninguna tarjetaTablero.create del Coordinador queda
     const fin = codigo.indexOf("\nasync function ", inicio + 10);
     return codigo.slice(inicio, fin < 0 ? undefined : fin);
   };
-  const casos = { partirTarjeta: "parte", pedirLimpieza: "limpieza", pedirCausaExterna: "causa-externa" };
+  const casos = { partirTarjeta: "parte", pedirLimpieza: "limpieza", pedirMejorarDiseno: "mejorar-diseno", pedirCausaExterna: "causa-externa" };
   for (const [nombre, caso] of Object.entries(casos)) {
     const cuerpo = cuerpoDe(nombre);
     assert.match(cuerpo, new RegExp(`const padreId = padreDeTarjetaDelCoordinador\\(\\{\\s*caso: "${caso}"`), `${nombre} decide el padre con la regla`);
@@ -138,8 +138,30 @@ await prueba("trabajador.ts: ninguna tarjetaTablero.create del Coordinador queda
     for (const [, data] of creates) assert.match(data, /\bpadreId\b/, `${nombre}: el create lleva padreId`);
   }
   const todos = (codigo.match(/tx\.tarjetaTablero\.create\(/g) ?? []).length;
-  assert.equal(todos, 3, "trabajador.ts crea tarjetas solo en esas tres funciones");
+  assert.equal(todos, 5, "trabajador.ts crea tarjetas solo en esas cuatro funciones y en el ajuste de responderPreguntaDeTarjeta (que también cuelga de padreDeTarjetaDelCoordinador)");
   assert.match(cuerpoDe("arranqueDelTrabajador"), /SQL_SUELTAS_DEL_COORDINADOR_A_FEATURES/, "el arranque arregla las sueltas");
+});
+
+await prueba("mejorar-diseno cuelga de Desarrollos (TARJETA_AREA_FEATURES_ID) en el tablero de Features, esté donde esté la original", () => {
+  assert.equal(padre({ caso: "mejorar-diseno", tableroId: TABLERO }), FEATURES, "de una suelta");
+  assert.equal(padre({ caso: "mejorar-diseno", tableroId: TABLERO, padreDeLaOriginal: FEATURES, ancestrosDeLaOriginal: [FEATURES, MAGILUS] }), FEATURES, "dentro");
+  assert.equal(padre({ caso: "mejorar-diseno", tableroId: TABLERO, padreDeLaOriginal: "otraArea", ancestrosDeLaOriginal: ["otraArea", MAGILUS] }), FEATURES, "de otra área");
+  assert.equal(padre({ caso: "mejorar-diseno", tableroId: "otro", padreDeLaOriginal: "areaX" }), "areaX", "en otro tablero sigue al padre de la original");
+});
+
+await prueba("mejorar-diseno: reusa la abierta con el mismo título, no se encadena y nunca mueve la original", () => {
+  assert.equal(trabajo.tituloDeMejorarDiseno("Chats"), "Mejorar diseño de Chats");
+  assert.ok(trabajo.ACCIONES_DEL_TRABAJADOR.includes("mejorar-diseno"));
+  for (const desde of ["EN_CURSO", "SUBIENDO", "POR_REVISAR", "HECHO"]) assert.ok(trabajo.TRANSICIONES_DEL_TRABAJADOR["mejorar-diseno"].desde.includes(desde), desde);
+  assert.equal(trabajo.TRANSICIONES_DEL_TRABAJADOR["mejorar-diseno"].a, null, "no cambia el estado de la original");
+  const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
+  const inicio = codigo.indexOf("async function pedirMejorarDiseno(");
+  const cuerpo = codigo.slice(inicio, codigo.indexOf("\nasync function ", inicio + 10));
+  assert.match(cuerpo, /actual\.titulo\.startsWith\(PREFIJO_MEJORAR_DISENO\)\) return \{ ok: true, creada: false/, "sin cadena: responde ok sin crear");
+  assert.match(cuerpo, /titulo, estado: \{ notIn: \["HECHO", "FALLIDO"\] \}/, "busca la abierta con el mismo título");
+  assert.match(cuerpo, /tx\.tarjetaTablero\.update\(\{ where: \{ id: abierta\.id \}/, "a la abierta le agrega los pedidos");
+  assert.doesNotMatch(cuerpo, /tarjetaTablero\.update\(\{ where: \{ id: actual\.id/, "nunca mueve la original");
+  assert.match(cuerpo, /estado: "APROBADO"/, "nace en APROBADO");
 });
 
 console.log(`\n${pruebas} pruebas, todas bien`);
