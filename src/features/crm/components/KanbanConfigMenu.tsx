@@ -2,16 +2,21 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { MoreVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, MoreVertical } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { KanbanConfig } from "@/lib/kanban-config";
+import type { KanbanColumna, KanbanConfig } from "@/lib/kanban-config";
 
 const URL_CONFIG = "/api/cliente/crm/kanban-config";
+const MAX_NOMBRE_COLUMNA = 30;
+
+function columnasDeVentas(cfg: KanbanConfig): KanbanColumna[] {
+  return cfg.tableros.find((t) => t.id === "ventas")?.columnas ?? [];
+}
 
 function soloDigitos(valor: string) {
   return valor.replace(/[^0-9]/g, "");
@@ -19,7 +24,7 @@ function soloDigitos(valor: string) {
 
 /**
  * Menu de tres puntos del Kanban (solo dueño y administradores).
- * Parte 2: solo la pestaña "Excluir equipo". Al guardar manda la configuracion COMPLETA
+ * Pestañas "Excluir equipo" y "Columnas" (renombrar, subir/bajar y ocultar). Al guardar manda la configuracion COMPLETA
  * (con los tableros tal como llegaron) para no perder columnas ni tableros de otras partes.
  */
 export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
@@ -28,6 +33,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
   const [base, setBase] = React.useState<KanbanConfig>(config);
   const [excluirEquipo, setExcluirEquipo] = React.useState(config.excluirEtiquetaEquipo);
   const [numeros, setNumeros] = React.useState<string[]>(config.numerosExcluidos);
+  const [columnas, setColumnas] = React.useState<KanbanColumna[]>(columnasDeVentas(config));
   const [nuevo, setNuevo] = React.useState("");
   const [aviso, setAviso] = React.useState("");
   const [error, setError] = React.useState("");
@@ -37,7 +43,21 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
     setBase(cfg);
     setExcluirEquipo(cfg.excluirEtiquetaEquipo);
     setNumeros(cfg.numerosExcluidos);
+    setColumnas(columnasDeVentas(cfg));
   }, []);
+
+  const nombreInvalido = (nombre: string) => nombre.trim().length === 0 || nombre.length > MAX_NOMBRE_COLUMNA;
+  const hayNombreInvalido = columnas.some((c) => nombreInvalido(c.nombre));
+  const cambiarColumna = (indice: number, cambio: Partial<KanbanColumna>) =>
+    setColumnas((actual) => actual.map((c, i) => (i === indice ? { ...c, ...cambio } : c)));
+  const mover = (indice: number, delta: number) =>
+    setColumnas((actual) => {
+      const destino = indice + delta;
+      if (destino < 0 || destino >= actual.length) return actual;
+      const copia = [...actual];
+      [copia[indice], copia[destino]] = [copia[destino], copia[indice]];
+      return copia;
+    });
 
   const abrir = (valor: boolean) => {
     setAbierto(valor);
@@ -67,6 +87,10 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
   };
 
   const guardar = async () => {
+    if (hayNombreInvalido) {
+      setError(`El nombre de cada columna debe tener entre 1 y ${MAX_NOMBRE_COLUMNA} caracteres.`);
+      return;
+    }
     setGuardando(true);
     setError("");
     try {
@@ -76,7 +100,10 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
         body: JSON.stringify({
           excluirEtiquetaEquipo: excluirEquipo,
           numerosExcluidos: numeros,
-          tableros: base.tableros,
+          // Solo cambian las columnas de «ventas»; los demás tableros quedan como llegaron.
+          tableros: base.tableros.map((t) =>
+            t.id === "ventas" ? { ...t, columnas: columnas.map((c) => ({ ...c, nombre: c.nombre.trim() })) } : t,
+          ),
         }),
       });
       if (!res.ok) {
@@ -121,6 +148,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
           <Tabs defaultValue="equipo">
             <TabsList>
               <TabsTrigger value="equipo">Excluir equipo</TabsTrigger>
+              <TabsTrigger value="columnas">Columnas</TabsTrigger>
             </TabsList>
             <TabsContent value="equipo" className="space-y-4 pt-3">
               <label className="flex items-start justify-between gap-3 text-sm">
@@ -174,6 +202,57 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
                 {aviso ? <p className="text-sm text-destructive">{aviso}</p> : null}
               </div>
             </TabsContent>
+
+            <TabsContent value="columnas" className="space-y-2 pt-3">
+              <ul className="max-h-80 space-y-3 overflow-y-auto">
+                {columnas.map((columna, indice) => (
+                  <li key={columna.stage} className="space-y-1">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        value={columna.nombre}
+                        aria-label={`Nombre de la columna ${indice + 1}`}
+                        aria-invalid={nombreInvalido(columna.nombre)}
+                        className="h-11 min-w-0 flex-1 sm:h-9"
+                        onChange={(event) => cambiarColumna(indice, { nombre: event.target.value })}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+                        aria-label="Subir columna"
+                        disabled={indice === 0}
+                        onClick={() => mover(indice, -1)}
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
+                        aria-label="Bajar columna"
+                        disabled={indice === columnas.length - 1}
+                        onClick={() => mover(indice, 1)}
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <label className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                      <span>Ocultar columna</span>
+                      <Switch
+                        checked={columna.oculta}
+                        onCheckedChange={(valor) => cambiarColumna(indice, { oculta: valor })}
+                        aria-label={`Ocultar ${columna.nombre}`}
+                      />
+                    </label>
+                    {nombreInvalido(columna.nombre) ? (
+                      <p className="text-sm text-destructive">Entre 1 y {MAX_NOMBRE_COLUMNA} caracteres.</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </TabsContent>
           </Tabs>
 
           {error ? (
@@ -183,7 +262,7 @@ export function KanbanConfigMenu({ config }: { config: KanbanConfig }) {
           ) : null}
 
           <DialogFooter>
-            <Button type="button" className="h-11 sm:h-9" disabled={guardando} onClick={guardar}>
+            <Button type="button" className="h-11 sm:h-9" disabled={guardando || hayNombreInvalido} onClick={guardar}>
               {guardando ? "Guardando…" : "Guardar"}
             </Button>
           </DialogFooter>

@@ -24,6 +24,7 @@ import {
   CRM_LOST_REASONS,
   LARGO_DEL_OTRO_MOTIVO,
   MOTIVO_OTRO,
+  aplicarColumnas,
   getCrmStageMeta,
   getCrmLostReasonLabel,
   motivoOtroConDetalle,
@@ -406,6 +407,11 @@ export function CrmKanbanBoard({
       }),
     }));
   }, [dateRange, localColumns, query, referenceNow]);
+  // Orden, nombres y columnas ocultas del tablero «ventas». Solo cambia lo que se dibuja.
+  const { visibles: columnasAlDibujar, ocultas: columnasOcultas } = React.useMemo(
+    () => aplicarColumnas(visibleColumns, kanbanConfig?.tableros.find((t) => t.id === "ventas")),
+    [visibleColumns, kanbanConfig],
+  );
   const [draggedRecordId, setDraggedRecordId] = React.useState<string | null>(null);
   const [savingRecordIds, setSavingRecordIds] = React.useState<Record<string, boolean>>({});
   const [dropTargetStage, setDropTargetStage] = React.useState<CrmColumn["stage"] | null>(null);
@@ -628,9 +634,25 @@ export function CrmKanbanBoard({
         </div>
       </div>
 
+    {columnasOcultas.length > 0 ? (
+      <ul className="mb-2 space-y-1">
+        {columnasOcultas.map((aviso) => (
+          <li key={aviso.stage} className="text-sm text-muted-foreground">
+            {aviso.nombre}: columna oculta con {aviso.cantidad} {aviso.cantidad === 1 ? "clienta" : "clientas"}
+          </li>
+        ))}
+      </ul>
+    ) : null}
+
     <div className="overflow-x-auto pb-2">
-      <div className="grid min-w-[1320px] grid-cols-6 gap-3">
-        {visibleColumns.map((column) => {
+      <div
+        className="grid gap-3"
+        style={{
+          minWidth: `${Math.max(columnasAlDibujar.length, 1) * 220}px`,
+          gridTemplateColumns: `repeat(${Math.max(columnasAlDibujar.length, 1)}, minmax(0, 1fr))`,
+        }}
+      >
+        {columnasAlDibujar.map((column) => {
           const meta = getCrmStageMeta(column.stage);
           const isDropTarget = dropTargetStage === column.stage;
 

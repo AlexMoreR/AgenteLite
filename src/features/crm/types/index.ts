@@ -73,6 +73,20 @@ export type CrmColumn = {
   records: CrmRecord[];
 };
 
+/** Columna ya configurada para dibujar: etapa, nombre a mostrar y cuantas clientas tiene. */
+export type CrmColumnaConfigurada = CrmColumn & {
+  nombre: string;
+  oculta: boolean;
+  cantidad: number;
+};
+
+/** Aviso de una columna oculta: «columna oculta con X clientas». */
+export type CrmAvisoColumnaOculta = {
+  stage: CrmStage;
+  nombre: string;
+  cantidad: number;
+};
+
 export type CrmData = {
   workspaceName: string;
   records: CrmRecord[];

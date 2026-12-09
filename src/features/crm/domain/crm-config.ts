@@ -1,4 +1,4 @@
-import type { CrmOrigin, CrmOriginMeta, CrmRecord, CrmStage, CrmStageMeta } from "../types";
+import type { CrmAvisoColumnaOculta, CrmColumn, CrmColumnaConfigurada, CrmOrigin, CrmOriginMeta, CrmRecord, CrmStage, CrmStageMeta } from "../types";
 
 export const CRM_STAGE_ORDER: CrmStage[] = [
   "NUEVO",
@@ -134,6 +134,45 @@ export function groupCrmRecordsByStage(records: CrmRecord[]) {
     title: CRM_STAGE_META[stage].label,
     records: records.filter((record) => record.status === stage),
   }));
+}
+
+/**
+ * Aplica la configuracion de un tablero a las columnas ya agrupadas: las ordena, les pone el nombre
+ * configurado y separa las ocultas en una lista de avisos. Es pura: NO mueve clientas de una
+ * columna a otra ni cambia su etapa. Sin configuracion (o danada) deja el orden y los nombres de
+ * siempre. Una etapa que falte en la configuracion va al final, en el orden de CRM_STAGE_ORDER.
+ */
+export function aplicarColumnas(
+  columnasAgrupadas: CrmColumn[],
+  tableroConfig?: { columnas?: { stage: string; nombre?: string; oculta?: boolean }[] } | null,
+): { visibles: CrmColumnaConfigurada[]; ocultas: CrmAvisoColumnaOculta[] } {
+  const config = Array.isArray(tableroConfig?.columnas) ? tableroConfig.columnas : [];
+  const porEtapa = new Map<string, { nombre?: string; oculta?: boolean }>();
+  const orden: string[] = [];
+  for (const item of config) {
+    if (!item || typeof item.stage !== "string" || porEtapa.has(item.stage)) continue;
+    porEtapa.set(item.stage, item);
+    orden.push(item.stage);
+  }
+  const columnas = new Map(columnasAgrupadas.map((c) => [c.stage as string, c]));
+  const etapas = [
+    ...orden.filter((stage) => columnas.has(stage)),
+    ...CRM_STAGE_ORDER.filter((stage) => columnas.has(stage) && !porEtapa.has(stage)),
+    ...columnasAgrupadas.map((c) => c.stage as string).filter((stage) => !orden.includes(stage) && !CRM_STAGE_ORDER.includes(stage as CrmStage)),
+  ];
+
+  const visibles: CrmColumnaConfigurada[] = [];
+  const ocultas: CrmAvisoColumnaOculta[] = [];
+  for (const stage of etapas) {
+    const columna = columnas.get(stage)!;
+    const item = porEtapa.get(stage);
+    const nombre = typeof item?.nombre === "string" && item.nombre.trim() ? item.nombre.trim() : columna.title;
+    const oculta = item?.oculta === true;
+    const cantidad = columna.records.length;
+    if (oculta) ocultas.push({ stage: columna.stage, nombre, cantidad });
+    else visibles.push({ ...columna, title: nombre, nombre, oculta, cantidad });
+  }
+  return { visibles, ocultas };
 }
 
 /**

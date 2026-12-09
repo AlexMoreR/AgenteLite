@@ -147,4 +147,57 @@ await prueba("decidirGuardado: 403 si no es administrador; 200 con config limpia
   assert.equal(ok.config.tableros[0].id, "ventas");
 });
 
+// ---- aplicarColumnas ----
+const { aplicarColumnas, CRM_STAGE_ORDER, groupCrmRecordsByStage } = cargar("src/features/crm/domain/crm-config.ts");
+const registros = [
+  ...["a", "b", "c"].map((id) => ({ id, status: "CALIFICADO" })),
+  ...["d", "e"].map((id) => ({ id, status: "PROPUESTA" })),
+  { id: "f", status: "NUEVO" },
+];
+const agrupadas = groupCrmRecordsByStage(registros);
+const colsConfig = (cambios = {}, orden = ETAPAS) =>
+  orden.map((stage) => ({ stage, nombre: cambios[stage]?.nombre ?? stage, oculta: cambios[stage]?.oculta ?? false }));
+const contar = (r) => [...r.visibles.map((c) => c.records.length), ...r.ocultas.map((o) => o.cantidad)].reduce((a, b) => a + b, 0);
+
+await prueba("aplicarColumnas: orden y nombres configurados", () => {
+  const orden = ["PROPUESTA", "NUEVO", "CALIFICADO", "NEGOCIACION", "GANADO", "PERDIDO"];
+  const r = aplicarColumnas(agrupadas, { columnas: colsConfig({ PROPUESTA: { nombre: "Tibias" } }, orden) });
+  assert.deepEqual(r.visibles.map((c) => c.stage), orden);
+  assert.equal(r.visibles[0].nombre, "Tibias");
+  assert.equal(r.visibles[0].title, "Tibias");
+  assert.equal(r.ocultas.length, 0);
+});
+
+await prueba("aplicarColumnas: ocultar no cambia los totales ni mueve clientas", () => {
+  const r = aplicarColumnas(agrupadas, { columnas: colsConfig({ CALIFICADO: { oculta: true } }) });
+  assert.equal(contar(r), registros.length);
+  assert.equal(r.visibles.length, 5);
+  assert.equal(r.visibles.some((c) => c.stage === "CALIFICADO"), false);
+  // Cada visible conserva exactamente sus clientas.
+  for (const c of r.visibles) {
+    assert.deepEqual(c.records, agrupadas.find((g) => g.stage === c.stage).records);
+  }
+  assert.ok(registros.every((x) => ["CALIFICADO", "PROPUESTA", "NUEVO"].includes(x.status)));
+});
+
+await prueba("aplicarColumnas: el aviso cuenta las clientas correctas", () => {
+  const r = aplicarColumnas(agrupadas, { columnas: colsConfig({ CALIFICADO: { oculta: true, nombre: "Frias" }, PROPUESTA: { oculta: true } }) });
+  assert.deepEqual(r.ocultas, [
+    { stage: "CALIFICADO", nombre: "Frias", cantidad: 3 },
+    { stage: "PROPUESTA", nombre: "PROPUESTA", cantidad: 2 },
+  ]);
+});
+
+await prueba("aplicarColumnas: sin configuracion o danada sale el orden de siempre", () => {
+  for (const cfg of [undefined, null, {}, { columnas: "no" }, { columnas: [null, { stage: 3 }] }]) {
+    const r = aplicarColumnas(agrupadas, cfg);
+    assert.deepEqual(r.visibles.map((c) => c.stage), CRM_STAGE_ORDER);
+    assert.equal(r.visibles[1].nombre, agrupadas[1].title);
+    assert.equal(r.ocultas.length, 0);
+  }
+  // Etapa que falta en la configuracion: va al final en el orden de siempre.
+  const parcial = aplicarColumnas(agrupadas, { columnas: [{ stage: "GANADO", nombre: "G", oculta: false }] });
+  assert.deepEqual(parcial.visibles.map((c) => c.stage), ["GANADO", "NUEVO", "CALIFICADO", "PROPUESTA", "NEGOCIACION", "PERDIDO"]);
+});
+
 console.log(`\n${pruebas} pruebas ok`);
