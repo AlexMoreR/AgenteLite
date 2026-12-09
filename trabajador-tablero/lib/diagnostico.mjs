@@ -1303,7 +1303,25 @@ export function recortarAviso(texto, n = LARGO_MAXIMO_DEL_AVISO, maxLineas = 3) 
 /* ─────────────── la causa de una subida que se deshizo, en palabras sencillas (parte 1 de 3) ── */
 
 /** El arranque del servidor: falta una variable de entorno, la migración de Prisma, entrypoint.sh con error, puerto ocupado. */
-const ARRANQUE_VARIABLE = /Environment variable not found|variable de entorno|missing (?:required )?(?:env|environment)|env(?:ironment)? var(?:iable)?[^\n]{0,40}(?:missing|not set|required|undefined)|is not set in the environment/i;
+const ARRANQUE_VARIABLE = /Environment variable not found|variable de entorno|missing (?:required )?(?:env|environment)|environment variable|env(?:ironment)? var(?:iable)?[^\n]{0,40}(?:missing|not set|required|undefined)|is not set in the environment|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+ is not defined/i;
+/** Un nombre de variable de entorno: MAYÚSCULAS con guion bajo (DATABASE_URL, AUTH_SECRET). */
+const NOMBRE_DE_VARIABLE = "([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z][A-Z0-9]{3,})";
+/** El nombre de la variable que falta, si el log lo dice (una por línea de log; la primera). null si no se ve. */
+export function variableQueFalta(texto) {
+  const reglas = [
+    new RegExp(`Environment variable not found:?\\s*${NOMBRE_DE_VARIABLE}`),
+    new RegExp(`Missing (?:required )?env(?:ironment)?(?: var(?:iable)?s?)?:?\\s*[\`'"]?${NOMBRE_DE_VARIABLE}`, "i"),
+    new RegExp(`environment variable[s]?:?\\s*[\`'"]?${NOMBRE_DE_VARIABLE}`, "i"),
+    new RegExp(`\\b${NOMBRE_DE_VARIABLE} (?:is not defined|is not set|is required|is missing)`),
+    new RegExp(`\\b${NOMBRE_DE_VARIABLE}\\b[^\\n]{0,30}(?:not found|missing|undefined)`),
+  ];
+  for (const regla of reglas) {
+    const nombre = String(texto ?? "").match(regla)?.[1];
+    // En las reglas con /i el grupo puede traer minúsculas ("variable"): solo cuenta si parece un nombre de variable.
+    if (nombre && /^[A-Z][A-Z0-9_]{2,}$/.test(nombre) && !/^(?:ERROR|WARN|FATAL|NODE|HTTP)$/.test(nombre)) return nombre;
+  }
+  return null;
+}
 const ARRANQUE_MIGRACION = /\bP30(?:0[0-9]|1[0-9])\b|migrate deploy[^\n]*(?:fail|error)|migration[^\n]*(?:failed|fall[oó])|(?:fall[oó]|error)[^\n]*migraci[oó]n/i;
 const ARRANQUE_ENTRYPOINT = /entrypoint\.sh[^\n]*(?:error|fail|fall|exit|code [1-9]|status [1-9])|(?:error|fail|exit)[^\n]*entrypoint\.sh/i;
 const ARRANQUE_PUERTO = /EADDRINUSE|address already in use|port[^\n]{0,30}(?:already|in use)|puerto[^\n]{0,30}ocupado/i;
@@ -1367,7 +1385,12 @@ export function causaDeLaSubidaFallida({ motivo = "", logs = "", vigilancia = fa
   // 29-nov-2026: `ultimas` = las últimas 30 líneas de lo que se leyó del servidor o de GitHub (van adjuntas al /error).
   const ultimas = String(logs ?? "").trimEnd().split(/\r?\n/).filter((linea) => linea.trim()).slice(-30).map((linea) => recortar(linea, 300));
   const con = (clase, frase, regla) => ({ clase, sencilla: FRASES_DE_LA_CAUSA[frase], lineas: lineasQueMuestran(texto, regla), ultimas });
-  if (ARRANQUE_VARIABLE.test(texto)) return con("arranque", "variable", ARRANQUE_VARIABLE);
+  if (ARRANQUE_VARIABLE.test(texto)) {
+    // 10-dic-2026: «falta una variable» con el nombre, si el log lo trae.
+    const nombre = variableQueFalta(texto);
+    const causa = con("arranque", "variable", ARRANQUE_VARIABLE);
+    return nombre ? { ...causa, variable: nombre, sencilla: `Falta una variable de configuración del servidor: ${nombre}.` } : causa;
+  }
   if (ARRANQUE_MIGRACION.test(texto)) return con("arranque", "migracion", new RegExp(`${ARRANQUE_MIGRACION.source}|${ARRANQUE_ENTRYPOINT.source}`, "i"));
   if (ARRANQUE_ENTRYPOINT.test(texto)) return con("arranque", "entrypoint", ARRANQUE_ENTRYPOINT);
   if (ARRANQUE_PUERTO.test(texto)) return con("arranque", "puerto", ARRANQUE_PUERTO);
@@ -1405,4 +1428,33 @@ export function textoDelAvisoDeReversion(titulo, motivo, reversion) {
   const espacio = LARGO_MAXIMO_DEL_AVISO - primera.length - ultima.length - 2 - "Motivo: ".length;
   const causa = enUnaLinea(causaDeLaReversion(motivo, reversion), Math.max(40, espacio));
   return recortarAviso([primera, `Motivo: ${causa}`, ultima].join("\n"));
+}
+
+/**
+ * Cuando no quedó ninguna línea de log (10-dic-2026, parte 2): el texto que dice qué comando se corrió, con qué código salió y qué
+ * escribió en stderr. Así el error de la tarjeta nunca queda vacío ni dice «No quedó causa». Pura.
+ *   comando  el comando (texto o lista de argumentos); ya sin claves: los comandos de config no las traen
+ *   codigo   el código de salida (o null si no llegó a correr)
+ *   errores  el stderr (o el mensaje del fallo)
+ * -> "Comando: … / Devolvió: código N, stderr: …"
+ */
+export function textoSinLineasDeLog({ comando = "", codigo = null, errores = "" } = {}) {
+  const texto = Array.isArray(comando) ? comando.join(" ") : String(comando ?? "");
+  const stderr = enUnaLinea(String(errores ?? ""), 300);
+  const devolvio = `${codigo === null || codigo === undefined ? "no llegó a correr" : `código de salida ${codigo}`}, stderr: ${stderr || "(vacío)"}`;
+  return `Comando: ${enUnaLinea(texto, 300) || "(ninguno configurado)"} / Devolvió: ${devolvio}`;
+}
+
+/**
+ * El comando de logs de docker con `--since <hora ISO de la subida>` (10-dic-2026, parte 2): en vez de la ventana fija de 3 o 10
+ * min, se leen los logs desde que se subió. Si el comando ya trae --since (o --since=), se reemplaza; si no, se agrega justo
+ * después de `docker logs`. Un comando que no es `docker logs` queda igual. Pura.
+ */
+export function comandoDesde(comando, desde) {
+  const texto = String(comando ?? "");
+  const hora = desde instanceof Date ? desde : new Date(desde);
+  if (!texto || Number.isNaN(hora.getTime())) return texto;
+  const iso = hora.toISOString();
+  if (/--since(?:=|\s+)\S+/.test(texto)) return texto.replace(/--since(?:=|\s+)\S+/, `--since ${iso}`);
+  return /\bdocker\s+logs\b/.test(texto) ? texto.replace(/\bdocker\s+logs\b/, `docker logs --since ${iso}`) : texto;
 }

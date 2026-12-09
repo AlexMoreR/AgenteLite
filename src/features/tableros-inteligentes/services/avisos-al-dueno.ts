@@ -175,15 +175,18 @@ export const claveAvisosDeAprobacion = (workspaceId: string) => `${PREFIJO_AVISO
 /** El ajuste que usaba el aviso del Coordinador antes de que existiera la caja de Mi empresa. */
 const claveTelefonoViejo = (workspaceId: string) => `trabajador:aviso-telefono:${workspaceId}`;
 
-export const TIPOS_DE_AVISO = ["caido", "sin_trabajo", "trabado", "necesita", "limite", "aprobar_en_pantalla", "cupos", "quieta"] as const;
+export const TIPOS_DE_AVISO = ["caido", "sin_trabajo", "trabado", "necesita", "limite", "aprobar_en_pantalla", "cupos", "quieta", "arranque"] as const;
 export type TipoDeAviso = (typeof TIPOS_DE_AVISO)[number];
 
 /** Los avisos técnicos: los atiende Emanuel. Los que piden dinero, Meta Ads o una clave no están acá. */
 const TIPOS_TECNICOS: readonly TipoDeAviso[] = ["caido", "sin_trabajo", "trabado", "limite", "cupos"];
 export const esAvisoTecnico = (tipo: TipoDeAviso): boolean => TIPOS_TECNICOS.includes(tipo);
 
-/** Lo que puede mandar el Coordinador (los otros tres los calcula el servidor). */
-export const TIPOS_DEL_COORDINADOR: readonly TipoDeAviso[] = ["limite", "necesita", "cupos"];
+/**
+ * Lo que puede mandar el Coordinador (los otros los calcula el servidor). "arranque" (10-dic-2026): la prueba de arranque falló
+ * dos veces y la tarjeta no se subió; va al WhatsApp del dueño por la línea Admin, como "necesita", con un candado por tarjeta.
+ */
+export const TIPOS_DEL_COORDINADOR: readonly TipoDeAviso[] = ["limite", "necesita", "cupos", "arranque"];
 
 const MS_MINUTO = 60_000;
 const MS_HORA = 3_600_000;
@@ -1532,6 +1535,8 @@ export function claveDelAvisoDelCoordinador(tipo: string, texto: string, tarjeta
   const id = idDeTarjetaValido(tarjetaId);
   // Cupos sin usar (31-oct-2026): clave fija, porque el texto cambia cada minuto ("hace 12 min").
   if (tipo === "cupos") return "coord:cupos";
+  // Candado por tarjeta (10-dic-2026): el aviso de arranque no repite por la misma tarjeta aunque el texto del log cambie.
+  if (tipo === "arranque" && id) return `coord:arranque:${id}`;
   return tipo === "necesita" && id ? `coord:necesita:${id}:${texto}` : `coord:${tipo}:${texto}`;
 }
 

@@ -28,7 +28,7 @@ import crypto from "node:crypto";
 import { agenteDelRepo, leccionesParaElPrompt, necesitoDe, repoDelNecesito, textoDeIdentidad } from "./agentes.mjs";
 import { anotarCorrida, leerSalidaClaude, modeloDeLosArgumentos, registroDeCorrida } from "./consumo.mjs";
 import { anotarIncidente, bloqueDeIncidentes, incidentesParaElPrompt } from "./bitacora.mjs";
-import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, enUnaLinea, esErrorDeSesionClaude, esLimiteDeUso, recortar, sinRuido } from "./diagnostico.mjs";
+import { MAXIMO_DE_PARTES, MINIMO_DE_PARTES, FRASES_DE_LA_CAUSA, causaDeLaSubidaFallida, comandoDesde, enUnaLinea, esErrorDeSesionClaude, esLimiteDeUso, recortar, recortarAviso, sinRuido, textoSinLineasDeLog } from "./diagnostico.mjs";
 import { ensayarMigraciones, migracionesNuevas } from "./ensayo.mjs";
 import { pruebaDeArranque } from "./prueba-de-arranque.mjs";
 import { PISO_VERSION_MINUTOS } from "./config.mjs";
@@ -2917,7 +2917,8 @@ async function revisarAntesDeDeshacer(contexto, repo, commit, subidoEn) {
       .slice(-LINEAS_DEL_LOG_EN_LA_CAUSA);
   const lineas = sshOk ? lineasDe(lectura.salida) : [];
   // Segunda lectura, solo lectura: el arranque del contenedor (el de Gestión es su propio contenedor: repo.logsArranque).
-  const comandoArranque = repo.logsArranque ?? config?.ssh?.logs ?? null;
+  // 10-dic-2026: desde la hora de la subida (--since), no la ventana fija de 3 o 10 min.
+  const comandoArranque = comandoDesde(repo.logsArranque ?? config?.ssh?.logs ?? null, subidoEn);
   let lecturaArranque = null;
   let falloArranque = "";
   if (!comandoArranque) {
@@ -2927,14 +2928,15 @@ async function revisarAntesDeDeshacer(contexto, repo, commit, subidoEn) {
   } else {
     try {
       lecturaArranque = await leerDelServidor(config, comandoArranque, contexto.senal);
-      if (!lecturaArranque.ok) falloArranque = enUnaLinea(lecturaArranque.salida, 160) || "sin respuesta";
+      if (!lecturaArranque.ok) falloArranque = textoSinLineasDeLog({ comando: comandoArranque, codigo: lecturaArranque.codigo, errores: lecturaArranque.salida });
     } catch (error) {
       lecturaArranque = null;
       falloArranque = enUnaLinea(String(error?.message ?? error), 160) || "error al leer";
     }
   }
   const arranqueOk = Boolean(lecturaArranque?.ok) && Boolean(lecturaArranque.salida.trim());
-  if (lecturaArranque?.ok && !arranqueOk) falloArranque = "el log salió vacío";
+  // Nunca «el log salió vacío» a secas: el comando que se corrió y qué devolvió.
+  if (lecturaArranque?.ok && !arranqueOk) falloArranque = textoSinLineasDeLog({ comando: comandoArranque, codigo: lecturaArranque.codigo, errores: lecturaArranque.errores });
   const lineasArranque = arranqueOk ? lineasDe(lecturaArranque.salida) : [];
   let listo = false;
   if (sshOk) {
@@ -3062,7 +3064,7 @@ const redondear = (numero) => Math.round(numero * 10) / 10;
 /** Lee algo del servidor por ssh (solo lectura). -> { ok, salida } */
 async function leerDelServidor(config, remoto, senal) {
   const resultado = await correr([...config.ssh.comando, config.ssh.destino, remoto], { timeoutMs: 60_000, senal, env: entornoSeguro() });
-  return { ok: resultado.codigo === 0 && !resultado.vencido, salida: `${resultado.salida}\n${resultado.errores ?? ""}`.trim() };
+  return { ok: resultado.codigo === 0 && !resultado.vencido, salida: `${resultado.salida}\n${resultado.errores ?? ""}`.trim(), codigo: resultado.codigo ?? null, errores: resultado.errores ?? "" };
 }
 
 /** Los reinicios del contenedor y si corre ("true 0"), o null si no se pudo leer o no hay comando de estado. */
@@ -3238,6 +3240,28 @@ export async function subir(contexto, tarjeta) {
       antes = (await git(carpeta, ["rev-parse", base])).salida.trim();
       // Si main sigue donde estaba al construir y la rama es la que se probó, ya está todo verificado.
       const mainIgual = vuelta === 1 && Boolean(tarjeta.resultado?.base) && tarjeta.resultado.base === antes && tarjeta.resultado?.commit === cabeza;
+      // El ensayo de la migración (lo de la rama contra main): se repite si la reparación de la prueba de arranque agrega una migración.
+      const ensayoDeLaMigracion = async () => {
+        const cambios = await archivosCambiados(carpeta, base);
+        const migraciones = migracionesNuevas(cambios, repo.carpetaMigraciones);
+        try {
+          const ensayar = () =>
+            ensayarMigraciones({
+              migraciones,
+              // Confiando en la nube no hay node_modules: queda el ensayo de producción dentro de BEGIN…ROLLBACK.
+              repo: confiarEnLaNube ? { ...repo, ensayoPglite: null } : repo,
+              ssh: config.ssh,
+              cwd: carpeta,
+              env: entornoSeguro(),
+              senal: contexto.senal,
+              timeoutMs: Math.min(reloj.resta(), config.tiempos.comandoMinutos * MINUTO),
+            });
+          return migraciones.length ? await conTurno(contexto, reloj, PRIORIDAD.subir, "ensayar la migración", ensayar) : await ensayar();
+        } catch (error) {
+          if (error instanceof ErrorDeEtapa && ["coordinador_cortado", "pc_sobrecargado"].includes(error.categoria)) throw error;
+          throw new ErrorDeEtapa(`${MOTIVO_ENSAYO}\nDetalle técnico: ${error.message}`, { categoria: "migracion" });
+        }
+      };
       // Lo de siempre antes de subir: instalar, verificar y pruebas (las fallas que main ya traía no frenan).
       const verificarLaSubida = async () => {
         if (repo.instalar) await paso(contexto, repo.instalar, { cwd: carpeta, reloj, que: "instalar dependencias", motivo: "No se pudieron instalar las dependencias", prioridad: PRIORIDAD.subir });
@@ -3289,26 +3313,8 @@ export async function subir(contexto, tarjeta) {
           pruebas = await verificarLaSubida();
         }
         contexto.fase?.("subiendo");
-        const cambios = await archivosCambiados(carpeta, base);
-        const migraciones = migracionesNuevas(cambios, repo.carpetaMigraciones);
-        try {
-          const ensayar = () =>
-            ensayarMigraciones({
-              migraciones,
-              // Confiando en la nube no hay node_modules: queda el ensayo de producción dentro de BEGIN…ROLLBACK.
-              repo: confiarEnLaNube ? { ...repo, ensayoPglite: null } : repo,
-              ssh: config.ssh,
-              cwd: carpeta,
-              env: entornoSeguro(),
-              senal: contexto.senal,
-              timeoutMs: Math.min(reloj.resta(), config.tiempos.comandoMinutos * MINUTO),
-            });
-          const migracion = migraciones.length ? await conTurno(contexto, reloj, PRIORIDAD.subir, "ensayar la migración", ensayar) : await ensayar();
-          if (migracion) pruebas.push(`✔ ensayo de la migración: ${migracion}`);
-        } catch (error) {
-          if (error instanceof ErrorDeEtapa && ["coordinador_cortado", "pc_sobrecargado"].includes(error.categoria)) throw error;
-          throw new ErrorDeEtapa(`${MOTIVO_ENSAYO}\nDetalle técnico: ${error.message}`, { categoria: "migracion" });
-        }
+        const migracion = await ensayoDeLaMigracion();
+        if (migracion) pruebas.push(`✔ ensayo de la migración: ${migracion}`);
       }
       if (vuelta > 1) pruebas.unshift(`✔ ${repo.ramaBase} cambió mientras se verificaba: rebase y verificación otra vez (reintento automático)`);
 
@@ -3317,20 +3323,59 @@ export async function subir(contexto, tarjeta) {
       // 10-dic-2026: la prueba de arranque. Después del ensayo de la migración y ANTES del push: si la imagen de este commit
       // no arranca en un contenedor de prueba, no se sube nada. Apagada con repo.pruebaDeArranque.activo = false.
       if (repo.pruebaDeArranque?.activo) {
-        const arranque = await pruebaDeArranque({
-          repo,
-          commit,
-          carpeta,
-          ssh: config.ssh ? { ...config.ssh, env: entornoSeguro() } : null,
-          // La limpieza (sinSenal) corre aunque la tarjeta se haya cancelado: no puede dejar contenedores con variables de producción.
-          ejecutar: (comando, { sinSenal, ...opciones } = {}) => correr(comando, { ...opciones, ...(sinSenal ? {} : { senal: contexto.senal }) }),
-        });
-        if (contexto.senal?.aborted) throw new ErrorDeEtapa("Se canceló la prueba de arranque: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
+        const probarElArranque = async () => {
+          const resultado = await pruebaDeArranque({
+            repo,
+            commit,
+            carpeta,
+            ssh: config.ssh ? { ...config.ssh, env: entornoSeguro() } : null,
+            // La limpieza (sinSenal) corre aunque la tarjeta se haya cancelado: no puede dejar contenedores con variables de producción.
+            ejecutar: (comando, { sinSenal, ...opciones } = {}) => correr(comando, { ...opciones, ...(sinSenal ? {} : { senal: contexto.senal }) }),
+          });
+          if (contexto.senal?.aborted) throw new ErrorDeEtapa("Se canceló la prueba de arranque: la tarjeta venció en el CRM.", { categoria: "coordinador_cortado" });
+          return resultado;
+        };
+        let arranque = await probarElArranque();
         if (!arranque.ok) {
-          const lineas = arranque.lineasLog.length ? arranque.lineasLog.join("\n") : `(el log de la prueba quedó vacío) ${arranque.motivo ?? ""}`.trim();
-          const causa = causaDeLaSubidaFallida({ motivo: arranque.motivo ?? "", logs: arranque.lineasLog.join("\n") });
-          registro.info(`la prueba de arranque falló (${arranque.segundos} s): ${arranque.motivo ?? "no respondió"}; causa: ${causa.clase}`);
-          throw new ErrorDeEtapa(`La prueba de arranque falló.\nÚltimas líneas del log de la prueba de arranque:\n${lineas}\nCausa (en sencillo): ${causa.sencilla}`, { categoria: "otra" });
+          // 10-dic-2026 (parte 2): UN intento de reparación por el camino de siempre (una sesión de Claude en este worktree, con el log
+          // y la causa); después se repite el ensayo y la prueba. No suma al TOPE_INTENTOS_DE_SUBIDA ni rehace el «Arreglo de subida».
+          const primera = fallaDeLaPruebaDeArranque(arranque);
+          registro.info(`la prueba de arranque falló (${arranque.segundos} s): ${arranque.motivo ?? "no respondió"}; causa: ${primera.causa.clase}; se intenta UNA reparación`);
+          contexto.fase?.("construyendo", { lugar: "aizen1" });
+          const reparacion = await repararLaPruebaDeArranque(contexto, tarjeta, repo, carpeta, { falla: primera, reloj });
+          let segunda = null;
+          if (reparacion.cambio) {
+            commit = (await git(carpeta, ["rev-parse", "HEAD"])).salida.trim();
+            contexto.fase?.("subiendo");
+            try {
+              const migracion = await ensayoDeLaMigracion();
+              if (migracion) pruebas.push(`✔ ensayo de la migración (después de reparar el arranque): ${migracion}`);
+              arranque = await probarElArranque();
+            } catch (error) {
+              if (error instanceof ErrorDeEtapa && ["coordinador_cortado", "pc_sobrecargado"].includes(error.categoria)) throw error;
+              arranque = { ok: false, segundos: 0, lineasLog: [], motivo: `Después de reparar: ${String(error?.message ?? error).split("\n")[0]}` };
+            }
+            if (!arranque.ok) segunda = fallaDeLaPruebaDeArranque(arranque);
+          } else {
+            segunda = primera;
+            registro.info(`la reparación de la prueba de arranque no cambió nada (${reparacion.motivo}): no se repite la prueba`);
+          }
+          if (segunda) {
+            const lineas = segunda.log;
+            const texto = textoDelAvisoDeArranque(tarjeta.titulo, segunda.causa.sencilla);
+            registro.info(`la prueba de arranque falló otra vez: ${segunda.causa.clase}; se avisa al dueño`);
+            // UN solo aviso (WhatsApp al dueño por la línea Admin): el CRM deja un candado por tarjeta. Si no sale, queda en el registro.
+            try {
+              await contexto.crm?.aviso?.(texto, "arranque", tarjeta.id);
+            } catch (error) {
+              registro.aviso?.(`no salió el aviso de arranque al dueño (${error?.status ?? "sin respuesta"}): ${error?.message ?? error}`);
+            }
+            throw new ErrorDeEtapa(
+              `La prueba de arranque falló${reparacion.cambio ? " otra vez, después de un intento de reparación" : ""}.\nÚltimas líneas del log de la prueba de arranque:\n${lineas}\nCausa (en sencillo): ${segunda.causa.sencilla}${reparacion.cambio ? "" : `\nReparación: ${reparacion.motivo}`}`,
+              { categoria: "otra" },
+            );
+          }
+          pruebas.push("✔ la prueba de arranque falló la primera vez y se reparó con un intento");
         }
         if (arranque.salto) {
           pruebas.push(`⚠ prueba de arranque saltada: ${arranque.motivo}`);
@@ -3363,14 +3408,14 @@ export async function subir(contexto, tarjeta) {
       registro.info(`${ci}; ${comprobada.texto}`);
     } catch (error) {
       // Se subió y no arrancó: se deshace lo subido para que producción vuelva a la versión anterior.
-      throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: error instanceof Error ? error.message : String(error), antesDeDeshacer: error?.antesDeDeshacer ?? null, ciFallo: error?.ciFallo ?? null });
+      throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: error instanceof Error ? error.message : String(error), antesDeDeshacer: error?.antesDeDeshacer ?? null, ciFallo: error?.ciFallo ?? null, subidoEn });
     }
     let vigilancia = null;
     if (foto) {
       contexto.fase?.("vigilando");
       const visto = await vigilarElServidor(contexto, repo, foto);
       if (!visto.ok) {
-        throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: visto.motivo, vigilancia: true });
+        throw await deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo: visto.motivo, vigilancia: true, subidoEn });
       }
       vigilancia = { zona: zonasAVigilar.join(", "), minutos: Math.round(repo.vigilancia.minutos), ok: true };
       registro.info(`vigilancia de ${repo.vigilancia.minutos} min OK (zona ${vigilancia.zona})`);
@@ -3381,6 +3426,79 @@ export async function subir(contexto, tarjeta) {
     soltarVigilancia?.();
     await quitarWorktree(repo, carpeta, ramaLocal);
   }
+}
+
+/* ─────────────────────────── la prueba de arranque falló: reparar una vez (10-dic-2026, parte 2) ── */
+
+/**
+ * Lo que dice una prueba de arranque fallida: el log (nunca vacío: si no quedó ninguna línea, «Comando: … / Devolvió: …») y la
+ * causa en sencillo (causaDeLaSubidaFallida). -> { log, causa }
+ */
+export function fallaDeLaPruebaDeArranque(arranque) {
+  const lineasLog = arranque.lineasLog ?? [];
+  const ultimo = arranque.ultimoComando ?? null;
+  const log = lineasLog.length
+    ? lineasLog.join("\n")
+    : `${textoSinLineasDeLog({ comando: ultimo?.comando ?? "prueba de arranque", codigo: ultimo?.codigo ?? null, errores: ultimo ? ultimo.errores : arranque.motivo || "" })}${arranque.motivo ? `\nMotivo: ${arranque.motivo}` : ""}`;
+  const causa = causaDeLaSubidaFallida({ motivo: arranque.motivo ?? "", logs: lineasLog.join("\n") });
+  return { log, causa };
+}
+
+/** El aviso al dueño de una prueba de arranque que falló dos veces: 3 líneas o menos, en sencillo (qué tarjeta, qué pasó, la causa). */
+export function textoDelAvisoDeArranque(titulo, causa) {
+  return recortarAviso(
+    [`La tarjeta "${enUnaLinea(titulo, 120)}" no se subió.`, "Su prueba de arranque falló dos veces, aun después de un intento de reparación.", `Causa: ${enUnaLinea(causa, 200)}`].join("\n"),
+  );
+}
+
+/** El prompt de la reparación del arranque: el log, la causa y, si es una migración, que la arregle con una migración nueva aditiva. */
+export function promptDeReparacionDeArranque(tarjeta, repo, { log, causa }) {
+  const esMigracion = /actualizaci[oó]n de la base de datos|migraci/i.test(causa.sencilla) || /\bP30\d\d\b|migrat/i.test(log);
+  return [
+    `${identidadDelAgente(repo)} Estás en un worktree aparte del repositorio "${repo.clave}", con el cambio de la tarjeta ya hecho y verificado. Antes de subirlo se armó la imagen de producción de este commit y se probó en un contenedor desechable (con las variables de producción y una base vacía): NO arrancó.`,
+    contextoDeLaTarjeta(tarjeta),
+    `CAUSA (en sencillo): ${causa.sencilla}`,
+    `LOG DE LA PRUEBA DE ARRANQUE (últimas líneas):\n${log}`,
+    [
+      "Qué hacer: busca la causa real en el código del cambio y arréglala. Es UN solo intento.",
+      ...(esMigracion
+        ? ["- Parece una migración: NO edites una migración que ya existe. Escribe una migración NUEVA, aditiva y a mano (una carpeta nueva en prisma/migrations con su migration.sql, con BEGIN/COMMIT y guardas IF NOT EXISTS) que deje la base como necesita el código."]
+        : []),
+      "- No hagas git push ni commit, no cambies de rama: el Coordinador hace el commit y repite el ensayo y la prueba de arranque.",
+      "- Migraciones: solo aditivas, escritas a mano. NUNCA prisma migrate, db push ni nada contra una base de datos.",
+      "- NO corras `npm run build` ni `next build` ni nada que quede corriendo. Si cambias código, corre `npx tsc --noEmit` y las pruebas del módulo que tocaste.",
+      "- No toques claves, tokens, .env ni nada secreto. Respeta el estilo del repo y escribe los comentarios en español.",
+      "- Si la causa NO está en el código (por ejemplo falta una variable que solo existe en el servidor), no cambies nada y explica en una frase por qué.",
+      `- ${INSTRUCCION_DEL_RESUMEN}`,
+    ].join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * UN intento de reparación del arranque: una sesión del motor de construir en el worktree de la subida, con el log y la causa. Si
+ * dejó cambios, el Coordinador los guarda en un commit (sin push). `contexto.repararArranque` (solo las pruebas) la reemplaza.
+ * -> { cambio, motivo }. Las fallas del entorno (límite de uso, sesión vencida, tarjeta cancelada) siguen de largo.
+ */
+async function repararLaPruebaDeArranque(contexto, tarjeta, repo, carpeta, { falla, reloj }) {
+  const { config } = contexto;
+  const prompt = promptDeReparacionDeArranque(tarjeta, repo, falla);
+  try {
+    if (typeof contexto.repararArranque === "function") await contexto.repararArranque({ carpeta, prompt, ...falla });
+    else {
+      const motor = motorDelPaso(contexto, "construir");
+      await correrMotor(contexto, motor, "construir", prompt, { cwd: carpeta, timeoutMs: Math.min(config.tiempos.construirMinutos * MINUTO, reloj.resta()), que: "reparar la prueba de arranque", tarjeta: { ...tarjeta, reparacion: true }, pasoConsumo: "reparar" });
+    }
+  } catch (error) {
+    if (esFallaDelEntorno(error)) throw error;
+    return { cambio: false, motivo: `la sesión de reparación falló: ${String(error?.message ?? error).split("\n")[0]}` };
+  }
+  const estado = (await git(carpeta, ["status", "--porcelain"])).salida.trim();
+  if (!estado) return { cambio: false, motivo: "la sesión no cambió ningún archivo" };
+  await git(carpeta, ["add", "-A"]);
+  await git(carpeta, ["commit", "-m", `reparar el arranque: ${enUnaLinea(falla.causa.sencilla, 100)}`], { identidad: config.git });
+  return { cambio: true, motivo: "se guardó la reparación en un commit" };
 }
 
 /* ─────────────────────────── el choque con main al subir (31-oct-2026, resolver-choque.mjs) ── */
@@ -3710,8 +3828,8 @@ export async function revertQueLoDeshace(carpeta, base, commit) {
  * Deshacer lo subido; si no se sabe con seguridad desde dónde (ramaYaEnMain sin `antes`), no se revierte nada a ciegas: el
  * error lo dice para revisarlo a mano.
  */
-async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null }) {
-  if (antes) return deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia, antesDeDeshacer, ciFallo });
+async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null, subidoEn = null }) {
+  if (antes) return deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia, antesDeDeshacer, ciFallo, subidoEn });
   contexto.registro.error(`URGENTE: ${commit.slice(0, 10)} ya estaba en ${repo.ramaBase}, falló y no se puede deshacer solo: ${motivo}`);
   return new ErrorDeEtapa(
     `URGENTE: no se pudo deshacer solo, revisar a mano. Lo de la tarea ya estaba en ${repo.ramaBase} (commit ${commit.slice(0, 10)}) junto con otros cambios o con merges, y ${vigilancia ? "la vigilancia vio una falla" : "el despliegue falló"}.\nDetalle técnico: ${motivo}`,
@@ -3719,7 +3837,7 @@ async function deshacerOAvisar(contexto, repo, carpeta, { antes, commit, motivo,
   );
 }
 
-async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null }) {
+async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, vigilancia = false, antesDeDeshacer = null, ciFallo = null, subidoEn = null }) {
   const { config, registro } = contexto;
   registro.error(`${vigilancia ? "la vigilancia de" : "el despliegue de"} ${commit.slice(0, 10)} ${vigilancia ? "vio una falla" : "falló"}; se deshace: ${motivo}`);
   try {
@@ -3743,7 +3861,7 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
       ? { clase: "codigo", ci: true, sencilla: `Falló el CI de GitHub${pasoCi}: el cambio tiene un error en el programa y no se llegó a desplegar.`, lineas: [], ultimas: [] }
       : antesDeDeshacer?.falsa
       ? { clase: "falsa", sencilla: FRASES_DE_LA_CAUSA.falsa, lineas: (antesDeDeshacer.lineas ?? []).slice(-8).map((linea) => recortar(linea, 300)), ultimas: [] }
-      : await causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia });
+      : await causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia, subidoEn });
     if (causa.clase === "falsa") registro.info(`causa de la subida que se deshizo: falsa — ${causa.sencilla}`);
     // 29-nov-2026: lo que se adjunta a la tarjeta (conElLogDeLaSubida, 30 líneas) = 10 de actualizar.sh y 20 del arranque del
     // contenedor; si esa lectura falló, las que ya leyó causaDeLaSubida. Sin la revisión, queda lo de siempre.
@@ -3777,10 +3895,10 @@ async function deshacerSubida(contexto, repo, carpeta, { antes, commit, motivo, 
  * Se llama SOLO después de que revertirEnRamaBase salió bien. Nunca lanza: si algo falla, la clase queda "desconocida".
  * -> { clase, sencilla, lineas }
  */
-async function causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia }) {
+async function causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigilancia, subidoEn = null }) {
   let logs = "";
   try {
-    logs = await logsDeLaSubidaFallida(contexto, repo, carpeta, commit);
+    logs = await logsDeLaSubidaFallida(contexto, repo, carpeta, commit, subidoEn);
   } catch (error) {
     logs = "";
     try {
@@ -3803,22 +3921,26 @@ async function causaDeLaSubida(contexto, repo, carpeta, { commit, motivo, vigila
  * leer, el log de la corrida fallida de GitHub del commit (como esperarCi: subida.ciBuscar y ciDeRama.log, `gh run view
  * --log-failed`). "" si no hay ninguno. Solo lectura.
  */
-async function logsDeLaSubidaFallida(contexto, repo, carpeta, commit) {
+async function logsDeLaSubidaFallida(contexto, repo, carpeta, commit, subidoEn = null) {
   const { config, registro } = contexto;
-  const remoto = repo.logsArranque ?? config.ssh?.logs ?? null;
+  // 10-dic-2026: desde la hora de la subida (--since), no la ventana fija de 3 o 10 min.
+  const remoto = Number.isFinite(subidoEn) ? comandoDesde(repo.logsArranque ?? config.ssh?.logs ?? null, subidoEn) : (repo.logsArranque ?? config.ssh?.logs ?? null);
+  // Si el servidor no da ninguna línea, queda escrito qué comando se corrió y qué devolvió (nunca un error vacío).
+  let sinLineas = "";
   if (remoto && config.ssh?.destino) {
     const leido = await leerDelServidor(config, remoto, contexto.senal);
     if (leido.ok && leido.salida.trim()) return leido.salida;
+    sinLineas = textoSinLineasDeLog({ comando: remoto, codigo: leido.codigo, errores: leido.ok ? leido.errores : leido.salida });
     registro?.aviso?.("no se pudieron leer los logs del servidor después de deshacer: se busca el log de GitHub");
   }
   const { workflowDespliegue } = repo.subida ?? {};
   const buscar = buscarCorridaDelDespliegue(repo.subida?.ciBuscar, workflowDespliegue);
   const traerLog = repo.ciDeRama?.log;
-  if (!buscar || !traerLog) return "";
+  if (!buscar || !traerLog) return sinLineas;
   const buscado = await correr(conValores(buscar, { commit, workflow: workflowDespliegue ?? "" }), { cwd: carpeta, timeoutMs: 60_000, senal: contexto.senal });
   // Solo un número es una corrida (con la lista vacía `--jq .[0].databaseId` escribe "null").
   const corrida = buscado.codigo === 0 ? (buscado.salida.trim().split(/\s+/).find((palabra) => /^\d+$/.test(palabra)) ?? "") : "";
-  if (!corrida) return "";
+  if (!corrida) return sinLineas;
   const traido = await correr(conValores(traerLog, { commit, run: corrida }), { cwd: carpeta, timeoutMs: 120_000, senal: contexto.senal });
-  return traido.codigo === 0 && traido.salida.trim() ? logDelPasoQueFallo(traido.salida).texto : "";
+  return traido.codigo === 0 && traido.salida.trim() ? logDelPasoQueFallo(traido.salida).texto : sinLineas;
 }

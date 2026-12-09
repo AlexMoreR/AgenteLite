@@ -608,6 +608,42 @@ trabajando igual y lo anota una sola vez en el log. El CRM guarda solo el últim
 recibirlo, el panel dice **"Coordinador apagado o sin conexión"**. Un Coordinador sin actualizar (sin `lib/latido.mjs`)
 hace que el panel diga "apagado": para verlo hay que hacer `git pull` en aizen1 y reiniciarlo.
 
+### La prueba de arranque antes de subir (10-dic-2026, `lib/prueba-de-arranque.mjs`)
+
+Antes de empujar a `main`, el Coordinador arma en el servidor la imagen de producción del commit (`docker build -` con prioridad
+baja, una prueba a la vez), la prende en un contenedor de prueba y espera a que `/api/version` responda 200 con ese commit. Si no
+arranca, **no se sube nada**. Va después del ensayo de la migración y antes del push. Corre solo con repos que tienen el bloque
+`pruebaDeArranque` en `config.local.json` (ver `config.example.json`):
+
+- `construir`, `variables`, `correr`, `esperar` (`url`, `segundos`), `logs` y `limpiar`: los comandos del servidor (por ssh).
+- Todo corre en una red interna de docker (sin salida al exterior) con un Postgres vacío desechable. Las variables del contenedor de
+  producción entran por stdin (`--env-file /dev/stdin`): nunca van en la línea de comandos ni en los logs (`censurar`).
+- `limpiar` corre SIEMPRE (contenedores, base, red e imagen), también si la tarjeta se cancela.
+- **Apagarla**: `"pruebaDeArranque": { "activo": false, … }` (o quitar el bloque): sube como antes, sin tocar el servidor.
+- **Si falta memoria o disco** al armar la imagen (`Cannot allocate memory`, `no space left on device`, código 137) no es culpa del
+  cambio: la prueba se **salta**, la subida sigue y las pruebas de la tarjeta dicen «⚠ prueba de arranque saltada».
+- Una falla de la red o del ssh se reintenta una vez antes de contarla.
+
+#### Si la prueba falla: el log, UNA reparación y el aviso `arranque` (parte 2)
+
+1. **El log nunca queda vacío.** Si no quedó ninguna línea, el error dice `Comando: … / Devolvió: código de salida N, stderr: …`
+   (`textoSinLineasDeLog`, `diagnostico.mjs`). Nunca «No quedó causa». Una causa con `Missing env`, `environment variable` o
+   `NOMBRE_DE_VARIABLE is not defined` se dice «Falta una variable de configuración del servidor: NOMBRE».
+2. **Un intento de reparación.** Una sesión del motor de construir, en el mismo worktree de la subida, recibe el log y la causa. Si la
+   causa es una migración, se le pide una migración NUEVA, aditiva y escrita a mano (no editar las que ya existen). Si deja cambios,
+   el Coordinador los guarda en un commit (sin push), repite el ensayo de la migración y repite la prueba de arranque. Si no cambia
+   nada, no se repite la prueba (daría lo mismo).
+3. **Si falla otra vez:** la tarjeta queda en ERROR con el log y se manda UN aviso `arranque` al dueño (WhatsApp por la línea Admin,
+   `crm.aviso(texto, "arranque", tarjetaId)`): 3 líneas o menos, en sencillo (qué tarjeta, qué pasó, la causa). El CRM respeta el
+   silencio de 9 p. m. a 7 a. m. y deja un candado por tarjeta (`coord:arranque:<id>`) para no repetirlo.
+4. Esto **no suma al `TOPE_INTENTOS_DE_SUBIDA`** ni rehace la tarjeta «Arreglo de subida»: la subida nunca llegó a main.
+
+#### Los logs de una subida que falló, con `--since`
+
+Al leer los logs de una subida real que falló (la lectura del arranque antes de deshacer y la de la causa después de deshacer) el
+comando de `repo.logsArranque` / `ssh.logs` se corre con `docker logs --since <hora ISO de la subida>` en vez de la ventana fija
+de 3 o 10 min. Si el comando configurado ya trae `--since`, se reemplaza; si no es un `docker logs`, queda igual.
+
 ### Reparar solo (desde el 24-oct-2026)
 
 Antes, si algo fallaba, la tarjeta se reintentaba igual o quedaba en ERROR sin decir por qué. Ahora, cuando una

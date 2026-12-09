@@ -1,0 +1,3 @@
+## Advertencias de operación
+- `prueba_de_arranque_reparacion`: si la prueba de arranque antes de subir falla, el Coordinador intenta UNA reparación (una sesión de Claude, y una migración nueva aditiva si la causa es una migración) y repite la prueba; si falla otra vez, la tarjeta queda en ERROR y el dueño recibe UN WhatsApp tipo «arranque» (silencio de 9 p. m. a 7 a. m. y un candado por tarjeta). No suma al tope de intentos de subida.
+- `logs_de_la_subida_fallida`: los logs de una subida que falló se leen con `docker logs --since <hora de la subida>`; si salen vacíos, la tarjeta dice el comando que se corrió y qué devolvió.

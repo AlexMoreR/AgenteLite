@@ -9,7 +9,8 @@
 //      PRUEBA_DE_ARRANQUE=1; el nombre, la memoria, la red y la ausencia de puertos al exterior los pone `correr`;
 //   4. se espera hasta esperar.segundos a que esperar.url responda 200 con el commit;
 //   5. se guardan las últimas 60 líneas del log y SIEMPRE se corre `limpiar` (contenedores, base, red e imagen).
-// Nunca lanza: devuelve { ok, segundos, lineasLog, salto?, motivo? }.
+// Nunca lanza: devuelve { ok, segundos, lineasLog, salto?, motivo?, ultimoComando? } (ultimoComando: el último comando del servidor,
+// su código y su stderr; sirve para explicar un log vacío).
 import { spawn } from "node:child_process";
 import { correr } from "./procesos.mjs";
 
@@ -113,7 +114,9 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
   /** Las líneas del log sin ningún valor de producción: lo que sale de acá llega a la tarjeta y al registro. */
   const guardarLog = (texto) => lineasLog.push(...ultimasLineas(censurar(texto, secretos)));
   let limpieza = null;
-  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...extra, ...(extra?.motivo ? { motivo: censurar(extra.motivo, secretos) } : {}) });
+  /** El último comando que se corrió en el servidor y qué devolvió: si el log queda sin líneas, la tarjeta lo dice (10-dic-2026, parte 2). */
+  let ultimoComando = null;
+  const nada = (extra) => ({ ok: false, segundos: segundos(), lineasLog, ...extra, ...(extra?.motivo ? { motivo: censurar(extra.motivo, secretos) } : {}), ...(ultimoComando ? { ultimoComando: { ...ultimoComando, errores: censurar(ultimoComando.errores, secretos) } } : {}) });
   try {
     if (!bloque?.activo) return { ok: true, segundos: 0, lineasLog, salto: true, motivo: "la prueba de arranque está apagada" };
     if (!conexion?.destino) return nada({ motivo: "falta ssh.destino en la configuración del Coordinador: no se puede probar el arranque" });
@@ -133,6 +136,7 @@ async function pruebaEnTurno({ repo, commit, carpeta, ejecutar, ssh, ahora, dorm
         const falloDeRed = resultado.codigo !== 0 && (resultado.codigo === 255 || RED_O_SSH.test(texto2)) && !resultado.cancelado;
         if (!falloDeRed) break;
       }
+      ultimoComando = { comando: conValores(texto, valores), codigo: resultado.codigo ?? null, errores: String(resultado.errores || (resultado.codigo === 0 ? "" : resultado.salida) || "") };
       return resultado;
     };
     const salida = (r) => `${r?.salida ?? ""}\n${r?.errores ?? ""}`.trim();
