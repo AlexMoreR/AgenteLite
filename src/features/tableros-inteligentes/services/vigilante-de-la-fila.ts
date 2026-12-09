@@ -9,7 +9,10 @@ import { prisma } from "@/lib/prisma";
 import {
   ESTADO_DEL_VIGILANTE_VACIO,
   LINEAS_DEL_AVISO_DEL_VIGILANTE,
+  LINEAS_DEL_AVISO_DE_PAUSA_SEMANAL,
   decidirVigilante,
+  pausaDeUsoVigente,
+  textoDelAvisoDePausaSemanal,
   textoDelAvisoDelVigilante,
   type EstadoDelVigilante,
 } from "./aviso-de-fila";
@@ -30,6 +33,7 @@ export async function leerEstadoDelVigilante(workspaceId: string): Promise<Estad
       enCurso: Array.isArray(leido.enCurso) ? leido.enCurso.filter((id): id is string => typeof id === "string") : [],
       recuperadoEn: fecha(leido.recuperadoEn),
       avisadoEn: fecha(leido.avisadoEn),
+      ...(fecha(leido.pausaSemanalAvisada) ? { pausaSemanalAvisada: fecha(leido.pausaSemanalAvisada) as string } : {}),
     };
   } catch {
     return { ...ESTADO_DEL_VIGILANTE_VACIO };
@@ -42,12 +46,12 @@ async function guardarEstadoDelVigilante(workspaceId: string, estado: EstadoDelV
   await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
 
-type VistaDelVigilante = Pick<VistaDelCoordinador, "enLinea" | "tareas" | "fila" | "trabajando" | "meta" | "uso" | "sesionClaude" | "motivoBajoMeta">;
+type VistaDelVigilante = Pick<VistaDelCoordinador, "enLinea" | "tareas" | "fila" | "trabajando" | "meta" | "uso" | "sesionClaude" | "motivoBajoMeta"> & Partial<Pick<VistaDelCoordinador, "usoDeClaude">>;
 
 /** El motivo exacto: el de la primera tarjeta tomable (el mismo texto del panel y de ver_coordinador, parte 2) o, si no trae, el de la fila libre. */
-export function motivoDelVigilante(vista: VistaDelVigilante): string {
+export function motivoDelVigilante(vista: VistaDelVigilante, ahora: Date = new Date()): string {
   const propio = vista.fila.siguientes.find((item) => item.motivo?.trim())?.motivo?.trim();
-  return propio || motivoDeLaFilaLibre(vista);
+  return propio || motivoDeLaFilaLibre(vista, ahora);
 }
 
 /** Anota en el historial de avisos. Nunca lanza: si falla, el estado del vigilante igual se guarda (si no, el aviso se repetiría cada minuto). */
@@ -70,6 +74,8 @@ export async function vigilarLaFila(workspaceId: string, ahora: Date, vistaArmad
     tomables,
     puestoLibre: vista.trabajando < vista.meta,
     limiteDeUso: vista.uso?.limiteAlcanzado === true,
+    // Con el Coordinador apagado el dato de la pausa es viejo: no silencia nada y el aviso de «apagado» sale como siempre.
+    pausaReiniciaEn: vista.enLinea ? pausaDeUsoVigente(vista.usoDeClaude, ahora) : null,
     enCurso: vista.tareas.map((tarea) => tarea.tarjetaId),
     ahora,
     enSilencio: enSilencioDeAvisos(ahora),
@@ -96,13 +102,22 @@ export async function vigilarLaFila(workspaceId: string, ahora: Date, vistaArmad
     });
   }
   if (decision.avisar && (await avisosPrendidos(workspaceId))) {
-    const texto = textoDelAvisoDelVigilante({ tomables, minutos: decision.minutos, motivo: motivoDelVigilante(vista) }, linkDelCoordinador());
+    const texto = textoDelAvisoDelVigilante({ tomables, minutos: decision.minutos, motivo: motivoDelVigilante(vista, ahora) }, linkDelCoordinador());
     const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DEL_AVISO_DEL_VIGILANTE);
     aviso = envio.salio;
     // El tope de 2 h solo corre si el mensaje salió: si falla, se reintenta en la próxima vuelta.
     if (envio.salio) nuevo = { ...nuevo, avisadoEn: ahora.toISOString() };
     else console.warn("[vigilante-de-la-fila] no salió el aviso", envio.motivo);
     await anotarSinRiesgo(workspaceId, { cuando: ahora.toISOString(), tipo: "vigilante_fila", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
+  }
+  if (decision.avisarPausaSemanal && decision.pausaReiniciaEn && (await avisosPrendidos(workspaceId))) {
+    const texto = textoDelAvisoDePausaSemanal(decision.pausaReiniciaEn);
+    const envio = await enviarAlDueno(workspaceId, texto, LINEAS_DEL_AVISO_DE_PAUSA_SEMANAL);
+    aviso = aviso || envio.salio;
+    // Solo se marca como avisada si salió; si falla, se reintenta en la próxima vuelta.
+    if (envio.salio) nuevo = { ...nuevo, pausaSemanalAvisada: decision.pausaReiniciaEn };
+    else console.warn("[vigilante-de-la-fila] no salió el aviso de la pausa semanal", envio.motivo);
+    await anotarSinRiesgo(workspaceId, { cuando: ahora.toISOString(), tipo: "vigilante_pausa_semanal", texto, salio: envio.salio, motivo: envio.salio ? null : `no salió: ${envio.motivo}` });
   }
   if (JSON.stringify(nuevo) !== JSON.stringify(estado)) await guardarEstadoDelVigilante(workspaceId, nuevo);
   return { recupero, aviso };

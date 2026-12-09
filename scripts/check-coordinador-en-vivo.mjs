@@ -498,6 +498,15 @@ await prueba("la fila (9-dic-2026): cada tarjeta dice por qué no arranca; las t
   await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: true } }, hace(0.1));
   vista = await servicio.vistaDelCoordinador("ws1", AHORA);
   assert.match(motivos().m1, /^Límite de uso de Claude/);
+  // Pausa por uso de Claude vigente: el motivo la dice; con la reanudación ya vencida vuelve el de relleno.
+  const reanudaEn = new Date(AHORA.getTime() + 2 * 3_600_000).toISOString();
+  await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: false }, pausaUso: { activa: true, umbral: 90, pausado: true, reiniciaEn: reanudaEn, sesion: { porcentaje: 93, reinicio: "3pm" } } }, hace(0.1));
+  vista = await servicio.vistaDelCoordinador("ws1", AHORA);
+  assert.match(motivos().m1, /^Pausado por uso de Claude/);
+  assert.equal(vista.usoDeClaude.reiniciaEn, reanudaEn);
+  vista = await servicio.vistaDelCoordinador("ws1", new Date(AHORA.getTime() + 3 * 3_600_000));
+  assert.ok(!/^Pausado por uso de Claude/.test(vista.fila.siguientes[0].motivo), "vencida la reanudación, ya no dice pausa");
+  assert.equal(reglas_fila.motivoDeLaTarjetaDeLaFila({ enLinea: true, pausaDeUsoTexto: "Pausado por uso de Claude hasta las 3:00 p. m." }), "Pausado por uso de Claude hasta las 3:00 p. m.");
   // Sin puesto libre: ya trabajan tantas como la meta.
   await servicio.guardarLatido(contexto, { nombre: "aizen1", uso: { limiteAlcanzado: false } }, hace(0.1));
   const sinPuesto = reglas_fila.motivoDeLaTarjetaDeLaFila({ enLinea: true, trabajando: 5, meta: 5 });

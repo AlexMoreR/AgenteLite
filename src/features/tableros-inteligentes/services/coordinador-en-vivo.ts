@@ -82,7 +82,7 @@ import {
 } from "./meta-de-trabajo";
 import { ErrorDelTrabajador, type ContextoTrabajador } from "./trabajador";
 import { linkDeLaTarjeta } from "./tableros";
-import { motivoDeEsperaRespuesta, motivoDeLaTarjetaDeLaFila } from "./aviso-de-fila";
+import { motivoDeEsperaRespuesta, motivoDeLaTarjetaDeLaFila, pausaDeUsoVigente } from "./aviso-de-fila";
 import { quienTraba, type FlechaDeDependencia } from "./aviso-de-bloqueo";
 import { codigoDeTarjeta, ESTADOS_TARJETA } from "./reglas";
 import { dondeTableroVivo } from "./tableros-archivados";
@@ -443,7 +443,7 @@ export type VistaDelCoordinador = {
    * El uso del plan de Claude (26-oct-2026): porcentaje de la sesión y de la semana, el estado ("Pausado por uso de Claude"),
    * y el interruptor y el umbral de la pausa (lo que el CRM tiene guardado).
    */
-  usoDeClaude: { texto: string; estado: EstadoDelUsoDeClaude; activa: boolean; umbral: number; sesion: PausaUsoDelLatido["sesion"]; semana: PausaUsoDelLatido["semana"] };
+  usoDeClaude: { texto: string; estado: EstadoDelUsoDeClaude; reiniciaEn: string | null; activa: boolean; umbral: number; sesion: PausaUsoDelLatido["sesion"]; semana: PausaUsoDelLatido["semana"] };
   /**
    * La sesión de Claude en aizen1 (24-nov-2026), según el último latido. `texto` ("En pausa: sesión de Claude vencida desde…")
    * sale solo si está vencida, y entonces manda sobre el texto del uso de Claude.
@@ -891,6 +891,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     leerEstadoDeMeta(workspaceId).catch(() => ({ ...ESTADO_DE_META_VACIO })),
   ]);
   const trabajando = contarTrabajando(tareas);
+  const usoDeClaude = { ...textoDelUsoDeClaude(latido?.pausaUso ?? null, ajuste), reiniciaEn: latido?.pausaUso?.reiniciaEn ?? null };
   const motivo =
     trabajando >= meta
       ? null
@@ -935,6 +936,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
           enLinea: !apagado,
           sesionClaudeTexto: textoDeSesionClaude(latido?.sesionClaude ?? null),
           limiteDeUso: { alcanzado: uso.limiteAlcanzado === true, texto: textoDelUso(uso, ahora) },
+          pausaDeUsoTexto: pausaDeUsoVigente(usoDeClaude, ahora) ? usoDeClaude.texto : null,
           trabajando,
           meta,
         }),
@@ -946,7 +948,7 @@ export async function vistaDelCoordinador(workspaceId: string, ahora = new Date(
     esperandoAOtra: fila.esperandoAOtra,
     hoy,
     uso: { ...uso, texto: textoDelUso(uso, ahora) },
-    usoDeClaude: { ...textoDelUsoDeClaude(latido?.pausaUso ?? null, ajuste), activa: ajuste.activa, umbral: ajuste.umbral, sesion: latido?.pausaUso?.sesion ?? null, semana: latido?.pausaUso?.semana ?? null },
+    usoDeClaude: { ...usoDeClaude, activa: ajuste.activa, umbral: ajuste.umbral, sesion: latido?.pausaUso?.sesion ?? null, semana: latido?.pausaUso?.semana ?? null },
     sesionClaude: {
       vencida: latido?.sesionClaude?.vencida === true,
       desde: latido?.sesionClaude?.desde ?? null,

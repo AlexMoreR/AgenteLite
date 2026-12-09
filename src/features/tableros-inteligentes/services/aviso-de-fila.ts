@@ -34,7 +34,7 @@ export const MINUTOS_PARA_AVISAR_SIN_SENAL = 3;
 
 /**
  * El motivo de UNA tarjeta de la fila (9-dic-2026): siempre devuelve un texto, nunca vacío. Orden: espera tu respuesta,
- * espera a otra tarjeta, sesión sin señal, error, Coordinador apagado, límite de uso de Claude, sin puesto libre y, si nada
+ * espera a otra tarjeta, sesión sin señal, error, Coordinador apagado, sesión de Claude vencida, pausa por uso de Claude, límite de uso, sin puesto libre y, si nada
  * de eso, «Lista, se toma en la próxima vuelta». `sinSenalMin`: minutos desde el último latido de la sesión que la tiene
  * tomada (null si nadie la tiene). `trabajando` y `meta`: los puestos del Coordinador.
  */
@@ -46,6 +46,8 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
   enLinea: boolean;
   sesionClaudeTexto?: string | null;
   limiteDeUso?: { alcanzado: boolean; texto?: string | null } | null;
+  /** El texto de la pausa por uso de Claude («Pausado por uso de Claude hasta…») si está pausado y vigente; si no, null. */
+  pausaDeUsoTexto?: string | null;
   trabajando?: number | null;
   meta?: number | null;
 }): string {
@@ -60,6 +62,7 @@ export function motivoDeLaTarjetaDeLaFila(entrada: {
   if (error) return `Error: ${error}`;
   if (!entrada.enLinea) return "Coordinador apagado";
   if (entrada.sesionClaudeTexto) return entrada.sesionClaudeTexto;
+  if (entrada.pausaDeUsoTexto) return entrada.pausaDeUsoTexto;
   if (entrada.limiteDeUso?.alcanzado) return `Límite de uso de Claude${entrada.limiteDeUso.texto ? ` (${entrada.limiteDeUso.texto})` : ""}`;
   const { trabajando, meta } = entrada;
   if (typeof trabajando === "number" && typeof meta === "number" && trabajando >= meta) return `Sin puesto libre (${trabajando} de ${meta})`;
@@ -255,7 +258,14 @@ export const HORAS_ENTRE_AVISOS_DEL_VIGILANTE = 2;
  * `recuperadoEn`: cuándo dejó la señal en este episodio. `avisadoEn`: el último WhatsApp (se conserva entre episodios: el tope de
  * 2 h vale siempre).
  */
-export type EstadoDelVigilante = { sinArrancarDesde: string | null; enCurso: string[]; recuperadoEn: string | null; avisadoEn: string | null };
+export type EstadoDelVigilante = {
+  sinArrancarDesde: string | null;
+  enCurso: string[];
+  recuperadoEn: string | null;
+  avisadoEn: string | null;
+  /** La hora de reanudación (ISO) de la pausa semanal que ya se avisó; solo existe mientras esa pausa sigue. Evita repetir el mensaje. */
+  pausaSemanalAvisada?: string;
+};
 export const ESTADO_DEL_VIGILANTE_VACIO: EstadoDelVigilante = { sinArrancarDesde: null, enCurso: [], recuperadoEn: null, avisadoEn: null };
 
 export type DecisionDelVigilante = {
@@ -266,7 +276,21 @@ export type DecisionDelVigilante = {
   avisar: boolean;
   /** Minutos que lleva sin arrancar (0 si la situación no se da). */
   minutos: number;
+  /** Mandar el mensaje único de la pausa semanal (el que llama guarda `pausaSemanalAvisada` solo si salió). */
+  avisarPausaSemanal: boolean;
+  /** La hora de reanudación (ISO) de la pausa por uso vigente; null si no hay. */
+  pausaReiniciaEn: string | null;
 };
+
+/** Una pausa por uso de Claude de más de 12 h es la de la semana: lleva su propio mensaje. Menos que eso es una pausa normal y no se avisa. */
+export const HORAS_DE_PAUSA_SEMANAL = 12;
+
+/** La hora de reanudación (ISO) si el Coordinador está pausado por uso de Claude con el interruptor activo y la hora aún no llega; si no, null. */
+export function pausaDeUsoVigente(uso: { estado: string; reiniciaEn?: string | null } | null | undefined, ahora: Date): string | null {
+  if (!uso || uso.estado !== "pausado") return null;
+  const reinicia = Date.parse(uso.reiniciaEn ?? "");
+  return Number.isFinite(reinicia) && reinicia > ahora.getTime() ? new Date(reinicia).toISOString() : null;
+}
 
 /**
  * La regla del vigilante, pura. Se activa solo con tareas tomables (sin contar las que esperan respuesta), un puesto libre y sin
@@ -278,17 +302,26 @@ export function decidirVigilante(entrada: {
   tomables: number;
   puestoLibre: boolean;
   limiteDeUso: boolean;
+  /** Hora de reanudación (ISO) de la pausa por uso de Claude vigente (ver `pausaDeUsoVigente`); null o sin ella: no hay pausa. */
+  pausaReiniciaEn?: string | null;
   enCurso: readonly string[];
   ahora: Date;
   enSilencio: boolean;
 }): DecisionDelVigilante {
   const { ahora, enSilencio } = entrada;
-  const activo = entrada.tomables > 0 && entrada.puestoLibre && !entrada.limiteDeUso;
+  const reinicio = Date.parse(entrada.pausaReiniciaEn ?? "");
+  const pausada = Number.isFinite(reinicio) && reinicio > ahora.getTime();
+  const pausaReiniciaEn = pausada ? new Date(reinicio).toISOString() : null;
+  const semanal = pausada && (reinicio - ahora.getTime()) / MS_HORA > HORAS_DE_PAUSA_SEMANAL;
+  const yaAvisada = pausada && !!entrada.estado.pausaSemanalAvisada;
+  const avisarPausaSemanal = semanal && !yaAvisada && !enSilencio;
+  // Una pausa normal es silencio total: no cuenta minutos, no recupera y no avisa.
+  const activo = entrada.tomables > 0 && entrada.puestoLibre && !entrada.limiteDeUso && !pausada;
   const previos = new Set(entrada.estado.enCurso);
   const arranco = entrada.enCurso.some((id) => !previos.has(id));
   const enCurso = [...entrada.enCurso];
-  const base = { enCurso, avisadoEn: entrada.estado.avisadoEn };
-  if (!activo) return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0 };
+  const base = { enCurso, avisadoEn: entrada.estado.avisadoEn, ...(yaAvisada ? { pausaSemanalAvisada: entrada.estado.pausaSemanalAvisada } : {}) };
+  if (!activo) return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0, avisarPausaSemanal, pausaReiniciaEn };
   const desdeGuardado = Date.parse(entrada.estado.sinArrancarDesde ?? "");
   const reinicia = arranco || !Number.isFinite(desdeGuardado);
   const desde = reinicia ? ahora.getTime() : desdeGuardado;
@@ -303,14 +336,48 @@ export function decidirVigilante(entrada: {
     recuperar,
     avisar,
     minutos,
+    avisarPausaSemanal: false,
+    pausaReiniciaEn: null,
   };
+}
+
+const DIA_DE_LA_SEMANA_BOGOTA = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", weekday: "long" });
+const HORA_BOGOTA_AVISO = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit", hour12: true });
+
+/** El mensaje único de la pausa semanal: «Sigo el lunes a las 3:00 p. m.» (día y hora de Bogotá, de la hora de reanudación). */
+export function textoDelAvisoDePausaSemanal(reiniciaEn: string): string {
+  const fecha = new Date(reiniciaEn);
+  const dia = DIA_DE_LA_SEMANA_BOGOTA.format(fecha);
+  const hora = HORA_BOGOTA_AVISO.format(fecha).replace(/[\u00a0\u202f]/g, " ");
+  return ["👩‍💻 *COORDINADOR*", `Me pausé porque llegué al límite de uso de Claude de la semana. Sigo el ${dia} a las ${hora}${hora.endsWith(".") ? "" : "."}`].join("\n");
+}
+
+/** Las líneas del mensaje de la pausa semanal (para que `aTresLineas` no lo corte). */
+export const LINEAS_DEL_AVISO_DE_PAUSA_SEMANAL = 2;
+
+/** El motivo de relleno de la fila (el del panel): no explica nada; en el WhatsApp se cambia por la causa real. */
+export const MOTIVO_DE_RELLENO = "Lista, se toma en la próxima vuelta";
+
+/**
+ * La causa en palabras sencillas para el WhatsApp del vigilante. El panel y ver_coordinador siguen con su texto; aquí solo se
+ * reescribe lo que suena a jerga. Lo que no se reconoce pasa tal cual.
+ */
+export function causaEnPalabrasSencillas(motivo: string): string {
+  const texto = unaLinea(motivo);
+  if (texto === MOTIVO_DE_RELLENO) return "ninguna sesión del Coordinador ha tomado la tarea; revisa que aizen1 esté encendido";
+  if (/^coordinador apagado$/i.test(texto) || /^el coordinador está apagado/i.test(texto)) return "el Coordinador está apagado o sin conexión; revisa que aizen1 esté encendido";
+  if (/^sesión sin señal/i.test(texto)) return "la sesión que tenía la tarea dejó de dar señal; el sistema la suelta sola";
+  if (/^error:/i.test(texto)) return `la tarea anterior terminó con un error (${texto.replace(/^error:\s*/i, "")})`;
+  if (/^límite de uso de claude/i.test(texto) || /^claude llegó a su límite de uso/i.test(texto)) return "Claude llegó a su límite de uso y espera a que se reinicie";
+  if (/^sin puesto libre/i.test(texto)) return "todos los puestos del Coordinador están ocupados con otras tareas";
+  return texto;
 }
 
 /** El WhatsApp del vigilante: encabezado, cuánto lleva y el motivo exacto (el de la parte 2: el de la tarjeta primera de la fila) y el panel. */
 export function textoDelAvisoDelVigilante(entrada: { tomables: number; minutos: number; motivo: string }, linkDelPanel: string): string {
   const minutos = Math.floor(entrada.minutos);
   const tareas = entrada.tomables === 1 ? "1 tarea lista para tomar" : `${entrada.tomables} tareas listas para tomar`;
-  return ["👩‍💻 *COORDINADOR*", `⏳ Hay ${tareas} y nada arranca hace ${minutos} min: ${unaLinea(entrada.motivo)}`, linkDelPanel].join("\n");
+  return ["👩‍💻 *COORDINADOR*", `⏳ Hay ${tareas} y nada arranca hace ${minutos} min: ${causaEnPalabrasSencillas(entrada.motivo)}`, linkDelPanel].join("\n");
 }
 
 /** Las líneas del aviso del vigilante (para que `aTresLineas` no lo corte). */

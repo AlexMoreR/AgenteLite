@@ -45,6 +45,7 @@ import {
   textoDelAvisoDeLaFila,
   type EstadoDeRecordatorios,
   type PreguntaEsperando,
+  pausaDeUsoVigente,
 } from "./aviso-de-fila";
 import { porQueElPlanNuevoEsperaTuSi, porQueLaTareaEsperaTuSi } from "./reglas-riesgo";
 import { REPOS_DEL_TRABAJADOR, MUERTES_PARA_AVISAR, TOPE_DE_REPARACIONES, debeAvisarSesionesMuertas, sesionesMuertasSeguidas, textoDelAvisoDeSesionMuerta, debeCerrarse, dudaAbierta, dudasParaSaludar, dudasQueSiguen, esperaPreguntaPrevia, preguntaPreviaQueEspera, resultadoConDudaActualizada, tocaInsistir, type DudaQueSigue, TOPE_INTENTOS_DE_SUBIDA, textoDeAprobarEnPantalla, zonasQueEsperanLaPantalla, zonasQueNoArrancanSolas } from "./reglas-trabajador";
@@ -1178,9 +1179,10 @@ const sinElConteoDeLaMeta = (motivo: string) => motivo.replace(/\s*—\s*\d+ de 
  * Por qué no se toma una tarjeta que está primera en la fila sin nada que la bloquee: el Coordinador apagado, la sesión de Claude
  * vencida, el límite de uso, el motivo de la meta (cupos, pausa, aizen1 ocupado…) o, si nada de eso, que no hay puesto libre.
  */
-export function motivoDeLaFilaLibre(vista: Pick<VistaDelCoordinador, "enLinea" | "sesionClaude" | "uso" | "motivoBajoMeta">): string {
+export function motivoDeLaFilaLibre(vista: Pick<VistaDelCoordinador, "enLinea" | "sesionClaude" | "uso" | "motivoBajoMeta"> & Partial<Pick<VistaDelCoordinador, "usoDeClaude">>, ahora: Date = new Date()): string {
   if (!vista.enLinea) return "el Coordinador está apagado o sin conexión";
   if (vista.sesionClaude?.texto) return vista.sesionClaude.texto;
+  if (vista.usoDeClaude && pausaDeUsoVigente(vista.usoDeClaude, ahora)) return vista.usoDeClaude.texto;
   if (vista.uso?.limiteAlcanzado) return `Claude llegó a su límite de uso (${vista.uso.texto})`;
   if (vista.motivoBajoMeta) return sinElConteoDeLaMeta(vista.motivoBajoMeta);
   return "sin puesto libre: el Coordinador está ocupado con otras tareas";
