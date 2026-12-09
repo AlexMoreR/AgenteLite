@@ -71,26 +71,26 @@ test("ERROR y FALLIDO dan 'problema'; los demás estados y sin pedidaPor, nada",
   assert.equal(debeAvisar(tarjeta({ pedidaPor: null }), DIA), null);
 });
 
-test("el texto de 'listo' trae T-n, lo que se arregló, los pasos, el link y el cierre", () => {
-  const texto = textoDelAvisoAlQuePidio("listo", tarjeta(), "Ana");
-  assert.match(texto, /T-901/);
-  assert.match(texto, /Se arregló el botón de guardar en la cotización/);
-  assert.match(texto, /1\. Abre una cotización y pulsa Guardar/);
-  assert.match(texto, /2\. Mira que quede en la lista/);
-  assert.match(texto, /https?:\/\/\S*tarjeta=t1/);
-  assert.ok(texto.trimEnd().endsWith("Responde funciona o no funciona."));
+test("el texto de 'listo' es exactamente el formato de 4 líneas, sin saludo, link ni dos puntos", () => {
+  const texto = textoDelAvisoAlQuePidio("listo", tarjeta({ numero: 1174 }), "Ana");
+  assert.equal(texto, "👩‍💻 *TECNICO*\nT-1174\nAbre una cotización y pulsa Guardar Mira que quede en la lista\n✅ Exitoso");
+  for (const prohibido of ["Hola", "http", "Para probarlo", "Responde", ":"]) assert.ok(!texto.includes(prohibido), prohibido);
 });
 
-test("lo que se arregló sale recortado y sin pasos usa uno general", () => {
+test("la línea 3 sale en una sola línea y recortada; sin 'ahora' y 'revisar' usa 'hizo', y sin resumen el título", () => {
   const largo = "x".repeat(400);
-  const texto = textoDelAvisoAlQuePidio("listo", tarjeta({ resultado: subida({ resumenTres: { hizo: largo } }) }), null);
-  assert.ok(!texto.includes("x".repeat(200)));
-  assert.match(texto, /1\. Abre el link/);
-  assert.ok(!/2\./.test(texto));
+  const texto = textoDelAvisoAlQuePidio("listo", tarjeta({ resultado: subida({ resumenTres: { ahora: largo } }) }), null);
+  assert.equal(texto.split("\n").length, 4);
+  assert.ok(!texto.includes("x".repeat(250)));
+  assert.equal(textoDelAvisoAlQuePidio("listo", tarjeta({ resultado: subida({ resumenTres: { hizo: "Se arregló el botón" } }) }), null).split("\n")[2], "Se arregló el botón");
+  assert.equal(textoDelAvisoAlQuePidio("listo", tarjeta({ resultado: { subida: { version: "v1" } } }), null).split("\n")[2], "Arreglar el botón de guardar");
 });
 
-test("el texto de 'problema' dice que ya lo están revisando", () => {
-  assert.match(textoDelAvisoAlQuePidio("problema", tarjeta({ estado: "ERROR" }), "Ana"), /Tu pedido T-901 tuvo un problema, ya lo estamos revisando/);
+test("el texto de 'problema' es el mismo formato y termina en Falló", () => {
+  assert.equal(
+    textoDelAvisoAlQuePidio("problema", tarjeta({ estado: "ERROR" }), "Ana"),
+    "👩‍💻 *TECNICO*\nT-901\nAbre una cotización y pulsa Guardar Mira que quede en la lista\n❌ Falló, ya lo estamos revisando",
+  );
 });
 
 test("un número de cliente, un usuario que no es del Equipo o sin número no recibe nada", () => {
@@ -235,7 +235,7 @@ test("ERROR y FALLIDO mandan 'problema'", async () => {
   mundo.tarjetas = [tarjeta({ id: "t2", numero: 902, estado: "ERROR", resultado: null }), tarjeta({ id: "t3", numero: 903, estado: "FALLIDO", resultado: null })];
   const resultado = await revisarAvisoAlQuePidioDelNegocio("ws1", DIA, falsas);
   assert.equal(resultado.enviados, 2);
-  assert.ok(mundo.enviados.every((envio) => /tuvo un problema/.test(envio.texto)));
+  assert.ok(mundo.enviados.every((envio) => /Falló, ya lo estamos revisando/.test(envio.texto)));
   assert.deepEqual(mundo.filas.map((fila) => fila.motivo), ["problema", "problema"]);
 });
 
