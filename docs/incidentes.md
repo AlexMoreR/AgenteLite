@@ -2486,3 +2486,420 @@ Líneas del error:
 ```
 no está en aizencrm: scripts/check-tablero-candado-sin-latido.mjs
 ```
+
+### 2026-12-09 03:11 · e9ow11rm Revisores de Experiencia y Diseño obligatorios en toda tarjeta con pantallas, revisando en celular
+<!-- incidente:e9ow11rm:2026-12-09 03:11 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: .tsx, .css, src/app/x/page.tsx, src/lib/x.ts, diseno.md
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: .tsx
+no está en aizencrm: .css
+no está en aizencrm: src/app/x/page.tsx
+no está en aizencrm: src/lib/x.ts
+no está en aizencrm: diseno.md
+```
+
+### 2026-12-09 03:18 · y1efe93h Revisores de Experiencia y Diseño obligatorios en toda tarjeta con pantallas, revisando en celular — parte 1: Revisores de Experiencia y Diseño exigentes en ce…
+<!-- incidente:y1efe93h:2026-12-09 03:18 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: AGENTS.md/CLAUDE.md, .tsx/.jsx/.css, docs/capturas, src/app/cliente/x/page.tsx, src/x.ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: AGENTS.md/CLAUDE.md
+no está en aizencrm: .tsx/.jsx/.css
+no está en aizencrm: docs/capturas
+no está en aizencrm: src/app/cliente/x/page.tsx
+no está en aizencrm: src/x.ts
+```
+
+### 2026-12-09 03:31 · 5hpan111 Recordatorios internos del equipo con aviso por WhatsApp — parte 1: Tabla de recordatorios y reglas de quién puede tocar qué
+<!-- incidente:5hpan111:2026-12-09 03:31 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: scripts/check-recordatorios.mjs, scripts/check-recordatorios-migracion.mjs
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: scripts/check-recordatorios.mjs
+no está en aizencrm: scripts/check-recordatorios-migracion.mjs
+```
+
+### 2026-12-09 03:59 · w0qq8j5u Revisores de Experiencia y Diseño obligatorios en toda tarjeta con pantallas, revisando en celular — parte 2: Módulo capturas.mjs: leer líneas CAPTURA, ver qué…
+<!-- incidente:w0qq8j5u:2026-12-09 03:59 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: trabajador-tablero/lib/capturas.mjs, docs/capturas, trabajador-tablero/pruebas/probar-capturas.mjs, .tsx, .ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: trabajador-tablero/lib/capturas.mjs
+no está en aizencrm: docs/capturas
+no está en aizencrm: trabajador-tablero/pruebas/probar-capturas.mjs
+no está en aizencrm: .tsx
+no está en aizencrm: .ts
+```
+
+### 2026-12-09 04:13 · w0qq8j5u Revisores de Experiencia y Diseño obligatorios en toda tarjeta con pantallas, revisando en celular — parte 2: Módulo capturas.mjs: leer líneas CAPTURA, ver qué…
+<!-- incidente:w0qq8j5u:2026-12-09 04:13 -->
+
+- Repo: aizencrm
+- Qué falló: fallaron las pruebas
+- Causa: fallan_pruebas: Fallaron las pruebas que ya existían: Últimas líneas del fallo previo: AssertionError: leyó con logsArranque: (probar-trabajador.mjs:N), actual false, expected true
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: llegó al tope de 2 intentos reales: no se prueba otra vez, pasa al dueño
+- Qué se intentó: intento 1 de 3 (fallan_pruebas; fallan_pruebas: ya son 2 intentos reales (tope 2): queda en ERROR, solo Reintentar del dueño)
+- Cómo se resolvió: pasó al dueño con un resumen de la falla (ERROR)
+- Regla: Correr build y pruebas completas antes de subir y corregir el error del programa, no el síntoma.
+
+Líneas del error:
+
+```
+La sesión de la nube dejó el resultado FALLO (build=OK tests=FALLO). No se subió nada.
+Últimas líneas del error que dejó en la rama tablero/w0qq8j5u-revisores-de-experiencia-y-diseno-obliga:
+CRITERIO 1: OK — node probar-capturas.mjs: 15 pruebas ok, código 0
+CRITERIO 2: OK — prueba revisarCapturas con page.tsx sin CAPTURA: aplica true y falta celular (375 px) y computador
+CRITERIO 3: OK — prueba con 2 líneas y existeEnLaRama verdadero: falta vacía
+CRITERIO 4: OK — prueba: ruta en el commit pero no en la rama muestra 'la captura ... no está en la rama'
+CRITERIO 5: OK — prueba con 'Diseño: no aplica' y 'diseno: NO APLICA': falta incluye 'experiencia/diseño dijo no aplica'
+CRITERIO 6: OK — prueba con src/lib/x.ts devuelve exactamente { aplica: false, falta: [] }
+```
+
+### 2026-12-09 07:16 · ki743c3z Ajustar T-1199: la revisión de diseño NUNCA bloquea una tarjeta — parte 2: Coordinador: experiencia y diseño dejan de frenar la revisión
+<!-- incidente:ki743c3z:2026-12-09 07:16 -->
+
+- Repo: aizencrm
+- Qué falló: otra
+- Causa: otra: La nube terminó con build y revisiones aprobados, pero N pruebas viejas fallan también en main por el sandbox (no son del cambio), y el coordinador marcó el intento como FALLO
+- Qué cambia: se corrige leyendo el log completo del intento anterior (su ruta y las últimas 30 líneas), no solo la primera línea
+- Por qué es distinto: se prueba la estrategia arreglo, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (otra; otra: se repara el mismo trabajo, solo el error exacto (1 de 3))
+- Cómo se resolvió: la tarjeta vuelve a la fila para repararla (estrategia arreglo)
+- Regla: Leer los registros completos del servidor y anotar la causa cuando se sepa.
+
+Líneas del error:
+
+```
+La sesión de la nube dejó el resultado FALLO (build=OK tests=FALLO). No se subió nada.
+Últimas líneas del error que dejó en la rama tablero/ki743c3z-ajustar-t-1199-la-revision-de-diseno-nun:
+pruebas: probar-trabajador.mjs: 236 ok; 30 pruebas fallan igual en main en este sandbox (subida deshecha, git, lecciones; no tocadas por el cambio). Las nuevas de T-1199 pasan. tsc=OK; grep MENSAJE_SIN_RESPUESTA_CON_PANTALLAS/faltan capturas: 0.
+seguridad: APROBADO — pidió tratar revisor desconocido como bloqueante (corregido)
+experiencia: no aplica
+diseno: no aplica
+codigo: APROBADO — pidió lo mismo y coherencia del resumen (corregido)
+Sesión de la nube: https://claude.ai/code/session_01XuE6FcjwnPANhN8srzfvqn
+```
+
+### 2026-12-09 07:22 · tj7jsr3t Ajustar T-1192: formato exacto del aviso de arreglo listo
+<!-- incidente:tj7jsr3t:2026-12-09 07:22 -->
+
+- Repo: aizencrm
+- Qué falló: otra
+- Causa: otra: Los N criterios pasaron, pero la etapa falló porque test:trabajador-tablero ya fallaba en el entorno antes de los cambios (probar-trabajador.mjs:N, logsArranque), fuera del alcance de la tarea
+- Qué cambia: se corrige leyendo el log completo del intento anterior (su ruta y las últimas 30 líneas), no solo la primera línea
+- Por qué es distinto: se prueba la estrategia arreglo, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (otra; otra: se repara el mismo trabajo, solo el error exacto (1 de 3))
+- Cómo se resolvió: la tarjeta vuelve a la fila para repararla (estrategia arreglo)
+- Regla: Leer los registros completos del servidor y anotar la causa cuando se sepa.
+
+Líneas del error:
+
+```
+La sesión de la nube dejó el resultado FALLO (build=OK tests=FALLO). No se subió nada.
+Últimas líneas del error que dejó en la rama tablero/tj7jsr3t-ajustar-t-1192-formato-exacto-del-aviso:
+CRITERIO 1: OK — test assert.equal del texto completo T-1174, pasa (19/19).
+CRITERIO 2: OK — aserciones sin Hola/http/Para probarlo/Responde/dos puntos, pasan.
+CRITERIO 3: OK — prueba de problema con assert.equal, pasa.
+CRITERIO 4: OK — prueba de frase larga recortada en una línea, hizo y título de respaldo.
+CRITERIO 5: OK — grep muestra lineaAdmin/enviarPorLaLineaAdmin; destinoDelAviso y calcularAcciones sin cambios en el diff.
+CRITERIO 6: PARCIAL — npm ci, tsc, build, test:tablero-aviso-al-que-pidio (19 OK) y test:tableros (207 OK) pasan. test:trabajador-tablero falla en probar-trabajador.mjs:4208 (leyó con logsArranque), igual SIN mis cambios (verificado con git stash): falla previa del entorno, en trabajador-tablero/ (…
+```
+
+### 2026-12-09 10:21 · ki743c3z Ajustar T-1199: la revisión de diseño NUNCA bloquea una tarjeta — parte 2: Coordinador: experiencia y diseño dejan de frenar la revisión
+<!-- incidente:ki743c3z:2026-12-09 10:21 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: llegó al tope de 2 intentos reales: no se prueba otra vez, pasa al dueño
+- Qué se intentó: intento 2 de 3 (nube_sin_resultado, con la estrategia arreglo; nube_sin_resultado: ya son 2 intentos reales (tope 2): queda en ERROR, solo Reintentar del dueño)
+- Cómo se resolvió: pasó al dueño con un resumen de la falla (ERROR)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/ki743c3z-ajustar-t-1199-la-revision-de-diseno-nun-nube3 en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FbxdVHeHjoHskBg2Dc
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
+
+### 2026-12-09 11:04 · cygzajf1 Avisarle por WhatsApp a quien pidió un arreglo cuando quede listo — parte 3: Leer la respuesta 'funciona' o 'no funciona' y reabrir sola (desvío en el webhook,…
+<!-- incidente:cygzajf1:2026-12-09 11:04 -->
+
+- Repo: aizencrm (commit c270b9e69b)
+- Qué falló: la vigilancia de 30 min la deshizo
+- Causa: Fue una falla pasajera: la red, el servidor o GitHub no respondieron a tiempo. El cambio en sí puede estar bien. Revertida: 4 línea(s) de falla nueva(s) en los logs: [minuto 3] [prisma] {"causa":"base","codigo":null,"error":"Invalid `prisma.$queryRaw()` invocation:"} | [minuto 3] error: '\n' + | [minuto 11] [en…
+- Qué se intentó: intento 1 de 3 (subida a producción)
+- Cómo se resolvió: reintento por falla pasajera
+- Regla: Leer el error completo, no solo la primera línea.
+
+Líneas del error:
+
+```
+4 línea(s) de falla nueva(s) en los logs: [minuto 3] [prisma] {"causa":"base","codigo":null,"error":"Invalid `prisma.$queryRaw()` invocation:"} | [minuto 3] error: '\n' + | [minuto 11] [envio-timing] {"resultado":"error","pasos":{"sesion":0,"negocio":3,"conversacion":20,"flujoRapido":204,"citaYDest…
+error: 'Bad Gateway',
+stack: 'WahaError: Bad Gateway\n' +
+```
+
+### 2026-12-09 11:18 · cygzajf1 Avisarle por WhatsApp a quien pidió un arreglo cuando quede listo — parte 3: Leer la respuesta 'funciona' o 'no funciona' y reabrir sola (desvío en el webhook,…
+<!-- incidente:cygzajf1:2026-12-09 11:18 -->
+
+- Repo: aizencrm
+- Qué falló: fallaron las pruebas
+- Causa: fallan_pruebas: Fallaron las pruebas que ya existen. No se subió nada
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: llegó al tope de 2 intentos reales: no se prueba otra vez, pasa al dueño
+- Qué se intentó: intento 1 de 3 (fallan_pruebas; fallan_pruebas: ya son 2 intentos reales (tope 2): queda en ERROR, solo Reintentar del dueño)
+- Cómo se resolvió: pasó al dueño con un resumen de la falla (ERROR)
+- Regla: Correr build y pruebas completas antes de subir y corregir el error del programa, no el síntoma.
+
+Líneas del error:
+
+```
+Fallaron las pruebas que ya existen. No se subió nada.
+Detalle técnico (npm run test:trabajador-tablero):
+Líneas que fallaron:
+…o la causa vacíos
+ok - 31-oct: crm.aviso manda tarjetaId en el cuerpo solo cuando viene
+…
+ok - 29-nov (T-1126): 'inicio:' a los pocos segundos = señal; 'resultado:' al vencer = se toma; commit nuevo recién al cortar = se sigue; nada = nunca_lanzo
+ok - 27-nov (T-956): un commit vacío 'DEPENDE_DE:' o 'YA_ESTA_HECHO:' corta esperarResultado enseguida, sin error; un 'resultado:' más nuevo gana
+```
+
+### 2026-12-09 11:49 · b1g9y30z URGENTE: arreglar la prueba rota de main (probar-trabajador.mjs, logsArranque) que hace fallar todas las tarjetas del CRM
+<!-- incidente:b1g9y30z:2026-12-09 11:49 -->
+
+- Repo: aizencrm
+- Qué falló: otra
+- Causa: otra: El CRM (servidor de tarjetas) devolvió un N (error de puerta de enlace) al intentar avisar de la duda del plan, y eso hizo fallar la etapa aunque el plan ya estaba bien
+- Qué cambia: se corrige leyendo el log completo del intento anterior (su ruta y las últimas 30 líneas), no solo la primera línea
+- Por qué es distinto: se prueba la estrategia arreglo, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (otra; otra: se repara el mismo trabajo, solo el error exacto (1 de 3))
+- Cómo se resolvió: la tarjeta vuelve a la fila para repararla (estrategia arreglo)
+- Regla: Leer los registros completos del servidor y anotar la causa cuando se sepa.
+
+Líneas del error:
+
+```
+El CRM contestó 502.
+```
+
+### 2026-12-09 11:50 · tn3ttwwg Ajustar T-1200: dudas por WhatsApp como conversación con un agente, en dos pasos
+<!-- incidente:tn3ttwwg:2026-12-09 11:50 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: scripts/check-tablero-
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: scripts/check-tablero-
+```
+
+### 2026-12-09 11:57 · qj05xdfr Ajustar T-1200: dudas por WhatsApp como conversación con un agente, en dos pasos — parte 1: Duda en dos pasos: datos, reglas de tiempo y textos (sin cambiar to…
+<!-- incidente:qj05xdfr:2026-12-09 11:57 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/features/tableros-inteligentes/services/duda-en-dos-pasos.test.ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/features/tableros-inteligentes/services/duda-en-dos-pasos.test.ts
+```
+
+### 2026-12-09 12:09 · 9rh3v1wp Kanban: menú de tres puntos para configurar (excluir equipo, columnas, varios tableros) — parte 1: Configuración del Kanban guardada y equipo fuera del Kanban,…
+<!-- incidente:9rh3v1wp:2026-12-09 12:09 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/lib/kanban-config.ts, src/app/api/cliente/crm/kanban-config/route.ts, scripts/check-kanban-config.mjs
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/lib/kanban-config.ts
+no está en aizencrm: src/app/api/cliente/crm/kanban-config/route.ts
+no está en aizencrm: scripts/check-kanban-config.mjs
+```
+
+### 2026-12-09 12:38 · suhtoqor Kanban: menú de tres puntos para configurar (excluir equipo, columnas, varios tableros) — parte 2: Botón de tres puntos (solo administradores) con la pestaña «…
+<!-- incidente:suhtoqor:2026-12-09 12:38 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/features/crm/components/KanbanConfigMenu.tsx
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/features/crm/components/KanbanConfigMenu.tsx
+```
+
+### 2026-12-09 13:18 · avo2tvx6 Kanban: menú de tres puntos para configurar (excluir equipo, columnas, varios tableros) — parte 3: Columnas del Kanban: renombrar, reordenar y ocultar con avis…
+<!-- incidente:avo2tvx6:2026-12-09 13:18 -->
+
+- Repo: aizencrm
+- Qué falló: el plan nombra archivos que no están en este repo (repo equivocado)
+- Causa: El plan nombra archivos que no están en aizencrm ni en el otro repo: src/features/crm/types.ts
+- Qué se intentó: intento 1 de 1 (antes_de_construir; se vuelve a planear)
+- Cómo se resolvió: se cambió la tarjeta de repo (o se vuelve a planear) sin construir ni gastar intento
+- Regla: Si el plan nombra archivos de otro repo, se cambia la tarjeta de repo y se vuelve a planear; nunca se construye en el repo equivocado.
+
+Líneas del error:
+
+```
+no está en aizencrm: src/features/crm/types.ts
+```
+
+### 2026-12-09 15:04 · oxh773s8 Ajustar T-1234 a tu respuesta
+<!-- incidente:oxh773s8:2026-12-09 15:04 -->
+
+- Repo: aizencrm
+- Qué falló: Claude terminó sin cambiar ningún archivo
+- Causa: no_cambio_nada: Claude terminó sin cambiar ningún archivo
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: no queda una reparación que probar: pasa al dueño
+- Qué se intentó: intento 1 de 3 (no_cambio_nada; Falló aun siguiendo tu respuesta: Claude terminó sin cambiar ningún archivo)
+- Cómo se resolvió: pasó al dueño con un resumen de la falla (ERROR)
+- Regla: Si Claude no cambia nada, mirar si ya está en main o volver a planear con lo que falta, sin repetir lo mismo.
+
+Líneas del error:
+
+```
+Claude no cambió ningún archivo.
+```
+
+### 2026-12-09 16:06 · mvjoy1qb Coordinador autónomo: que nada se suba sin arrancar y que no dependa de Alexander — parte 2: Nunca más «no quedó causa»: log con --since, reparación automática…
+<!-- incidente:mvjoy1qb:2026-12-09 16:06 -->
+
+- Repo: aizencrm
+- Qué falló: Claude terminó sin cambiar ningún archivo
+- Causa: no_cambio_nada: Claude terminó sin cambiar ningún archivo
+- Qué cambia: se corrige leyendo el log completo del intento anterior (su ruta y las últimas 30 líneas), no solo la primera línea
+- Por qué es distinto: se prueba la estrategia arreglo, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (no_cambio_nada; no cambió nada y no está en main: se reintenta con la estrategia arreglo (1 de 3))
+- Cómo se resolvió: la tarjeta vuelve a la fila para repararla (estrategia arreglo)
+- Regla: Si Claude no cambia nada, mirar si ya está en main o volver a planear con lo que falta, sin repetir lo mismo.
+
+Líneas del error:
+
+```
+Claude no cambió ningún archivo.
+```
+
+### 2026-12-09 16:07 · mdg97zpn Ajustar T-1240 a tu respuesta
+<!-- incidente:mdg97zpn:2026-12-09 16:07 -->
+
+- Repo: aizencrm (commit dfef19c127)
+- Qué falló: falló el CI
+- Causa: Falló el CI de GitHub (paso: Build and push image): el cambio tiene un error en el programa y no se llegó a desplegar. Se subió, falló el CI (paso: Build and push image) y se deshizo; producción vuelve a la versión anterior.
+- Qué se intentó: intento 1 de 3 (subida a producción)
+- Cómo se resolvió: tarjeta 'Arreglo de subida'
+- Regla: Correr build y pruebas completas antes de subir y corregir el error del programa, no el síntoma.
+
+### 2026-12-09 16:31 · 4kupgl03 Mi empresa → Negocio → Claude: campo para pegar la clave de la API de Claude (Haiku 5.5) — parte 3: Resúmenes, coach y etapas usan Claude Haiku 5.5 si hay clav…
+<!-- incidente:4kupgl03:2026-12-09 16:31 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/4kupgl03-mi-empresa-negocio-claude-campo-para-peg en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FaXdJdc84FUuJQDwiK
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
+
+### 2026-12-09 17:10 · qcdaz4vy PRUEBA del agente de dudas 2: texto de envío en la ficha (no tocar código)
+<!-- incidente:qcdaz4vy:2026-12-09 17:10 -->
+
+- Repo: aizencrm
+- Qué falló: la sesión de la nube no dio señal ni dejó su resultado
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: la nube no dio señal: se abre una sesión nueva de la nube (nunca la de un intento anterior)
+- Por qué es distinto: se prueba la estrategia sesion_nueva, que no se había usado con esta causa
+- Qué se intentó: intento 1 de 3 (nube_sin_resultado; la nube no dio señal: se reintenta con la estrategia sesion_nueva (1 de 3))
+- Cómo se resolvió: reintento en una sesión nueva de la nube (nunca la de un intento anterior)
+- Regla: Si la nube no da señal, se reintenta en una sesión nueva; nunca en la misma sesión de un intento anterior.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/qcdaz4vy-prueba-del-agente-de-dudas-2-texto-de-en en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6Fd1VuxCAipsUrPaz6n
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
+
+### 2026-12-09 17:31 · qcdaz4vy PRUEBA del agente de dudas 2: texto de envío en la ficha (no tocar código)
+<!-- incidente:qcdaz4vy:2026-12-09 17:31 -->
+
+- Repo: aizencrm
+- Qué falló: se cortó: misma causa que el intento anterior
+- Causa: nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN
+- Qué cambia: no se repara otra vez: pasa al dueño con el motivo (ERROR)
+- Por qué es distinto: no hay nada distinto que probar: la causa es la misma que la del intento anterior (nube_sin_resultado: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizenN); se corta …
+- Qué se intentó: intento 2 de 3 (nube_sin_resultado, con la estrategia sesion_nueva; nube_sin_resultado: misma causa que el intento anterior, nada distinto que probar; no se repite el mismo plan)
+- Cómo se resolvió: pasó al dueño (ERROR) sin otra reparación igual
+- Regla: Si la falla repite la causa del intento anterior, no se repara igual: se espera a la dependencia o se corta con el motivo.
+
+Líneas del error:
+
+```
+La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama tablero/qcdaz4vy-prueba-del-agente-de-dudas-2-texto-de-en-nube2 en 20 min: se cortó la espera. Mírala: https://claude.ai/code/session_01XuE6FdrcAFuQj8Pg5Jcy8E
+Revisión del Coordinador: Paso nunca_lanzo: no dejó ni un commit ni registro; no hay más que leer desde aizen1.
+```
