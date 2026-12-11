@@ -13,6 +13,7 @@ import { revisarListoParaPagar } from "@/features/listo-para-pagar/servicios/lis
 import { revisarDemorasDeAsesoras } from "@/features/chats/services/demora-de-asesora";
 import { rescatarChatsHuerfanos } from "@/lib/rescate-de-chats-huerfanos";
 import { rescatarNuevoSinAsesoraUnaVez } from "@/lib/rescate-nuevo-sin-asesora";
+import { moverNuevoAFrio } from "@/features/crm/services/mover-nuevo-a-frio";
 import { arreglarChatsWebViejos } from "@/lib/origen-web";
 import { repartirChatsDeMadrugada } from "@/lib/reparto-de-madrugada";
 import { transcribirAudiosPendientes } from "@/lib/transcripcion-de-audios";
@@ -192,6 +193,13 @@ async function handleCron(request: Request) {
     primera vuelta solo lee su marca en AppSetting. Ver src/lib/rescate-nuevo-sin-asesora.ts.
   */
   await conCandado("rescate-nuevo-sin-asesora", rescatarNuevoSinAsesoraUnaVez);
+
+  /*
+    Kanban sin etapa "Nuevo" (9-dic-2026): lo que siga en NUEVO pasa a Frío, con su fila en el historial.
+    Sin mensajes. Es una consulta barata y repetible; también recoge lo que nazca en NUEVO si el
+    despliegue corre un momento con código nuevo y base vieja. Ver mover-nuevo-a-frio.ts.
+  */
+  await conCandado("mover-nuevo-a-frio", () => moverNuevoAFrio());
 
   /*
     Arreglo de UNA sola vez (parte 4 de los chats web): los chats de la página web de los últimos 60 días

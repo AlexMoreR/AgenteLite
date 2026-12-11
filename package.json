@@ -234,6 +234,7 @@
     "test:orden-bandeja": "node scripts/check-orden-bandeja.mjs && npx tsx --test src/lib/cursor-de-bandeja.test.ts src/features/chats/domain/orden-de-bandeja.test.ts",
     "test:historial-etapa-migracion": "node scripts/check-historial-etapa-migracion.mjs",
     "test:historial-etapa": "node scripts/check-historial-etapa.mjs",
+    "test:sin-etapa-nuevo": "node scripts/check-sin-etapa-nuevo.mjs",
     "test:ventas-sin-admin": "node scripts/check-ventas-sin-admin.mjs",
     "test:agente-de-seguimiento": "npx tsx --test src/features/agente-de-seguimiento/dominio/reglas.test.ts",
     "test:agentes-de-area": "node scripts/check-agentes-de-area.mjs",

@@ -245,7 +245,7 @@ model Contact {
   // bandeja. Null = no bloqueado. Quien y en que lineas queda en metadata.bloqueo.
   bloqueadoEn        DateTime?
   metadata           Json?
-  crmStage           CrmStage            @default(NUEVO)
+  crmStage           CrmStage            @default(CALIFICADO)
   // Fecha REAL de la venta (dia del pago). Solo tiene sentido con crmStage = GANADO. Se setea al
   // marcar Ganado (desde Llamadas = la fecha del intento que lo cerro, o desde el kanban = la
   // fecha elegida). Es la fuente de verdad para "ganado hoy" en el reporte y para la tarjeta del

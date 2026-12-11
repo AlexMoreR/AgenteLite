@@ -324,3 +324,15 @@ export function sortCrmRecords(records: CrmRecord[]) {
     return new Date(right.date).getTime() - new Date(left.date).getTime();
   });
 }
+
+/*
+  Kanban sin etapa "Nuevo" (9-dic-2026): todo lead nuevo entra directo a Frío, que por dentro es CALIFICADO.
+  El valor NUEVO sigue existiendo en la base y en el tipo CrmStage; ya no es una etapa a la que se llegue.
+*/
+export const ETAPA_DE_ENTRADA: CrmStage = "CALIFICADO";
+
+/** Devuelve la etapa a mostrar: NUEVO, vacío o un valor desconocido cuentan como Frío. */
+export function normalizarEtapa(stage: CrmStage | string | null | undefined): CrmStage {
+  if (!stage || stage === "NUEVO") return ETAPA_DE_ENTRADA;
+  return (CRM_STAGE_ORDER as string[]).includes(stage) ? (stage as CrmStage) : ETAPA_DE_ENTRADA;
+}
