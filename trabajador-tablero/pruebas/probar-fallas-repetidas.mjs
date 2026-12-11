@@ -1018,6 +1018,21 @@ try {
     assert.match(llamadas[0][3].causa, /^Paso nunca_lanzo/);
   });
 
+  await prueba("una sesión de la nube que dio señal y se pasó del tiempo máximo (sesionViva) sigue el camino de reparación de siempre: cuenta y repara con sesión nueva", async () => {
+    const llamadas = [];
+    const crmFalso = {
+      reparar: async (id, datos) => (llamadas.push(["reparar", id, datos]), { ok: true, reparaciones: 1 }),
+      error: async (...a) => (llamadas.push(["error", ...a]), { ok: true }),
+      soltar: async (...a) => (llamadas.push(["soltar", ...a]), { ok: true }),
+    };
+    const cfg = conElTope({ carpetaTrabajo: fs.mkdtempSync(path.join(T, "trabajo-tiempo-")) });
+    const args = { crm: crmFalso, config: cfg, registro: registroFalso(), contexto: { config: cfg, registro: registroFalso() }, bitacora: [] };
+    const pasada = Object.assign(new ErrorDeEtapa(`La sesión de la nube no dejó el commit "resultado:" en la rama r en 120 min. Mírala: ${LINK_FIJA}`, { categoria: "nube_sin_resultado" }), { sesionViva: true });
+    const salida = await manejarFalla(args, { id: "tt", titulo: "Pasada de tiempo", repo: "aizencrm", plan: "Plan", topeReparaciones: 3, reparaciones: 0, intentos: 1, ultimosIntentos: [] }, "construir", pasada);
+    assert.equal(salida.accion, "reparar");
+    assert.ok(llamadas.some(([que]) => que === "reparar") && !llamadas.some(([que]) => que === "soltar"));
+  });
+
   await prueba("una sesión de la nube que sí respondió (main= que no está en main) NO es sesión muerta: sigue el camino de reparación", async () => {
     const llamadas = [];
     const crmFalso = {

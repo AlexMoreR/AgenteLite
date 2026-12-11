@@ -970,7 +970,9 @@ export async function esperarResultado(contexto, { repo, rama, vistos, reloj, li
       if (porSinSenal && !huboSenal) {
         throw await errorSinResultado(contexto, `La sesión de la nube no dio señal (ni el commit "inicio:" ni ningún otro) en la rama ${rama} en ${sinSenalMinutos} min: se cortó la espera.${mirala}`, contraste);
       }
-      throw await errorSinResultado(contexto, `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`, contraste);
+      // Con señal (la sesión estaba viva) y pasado el tiempo máximo: sigue el camino de siempre (reparación con sesión nueva, con su tope), no es una
+      // sesión muerta (10-dic-2026): `sesionViva` evita que bucle.mjs la suelte como sesion_muerta sin contar intento.
+      throw Object.assign(await errorSinResultado(contexto, `La sesión de la nube no dejó el commit "resultado:" en la rama ${rama} en ${esperaMinutos} min (¿se quedó pensando o hizo una pregunta?).${mirala}`, contraste), { sesionViva: huboSenal });
     }
     const proximo = huboSenal ? limite : Math.min(limite, limiteSinSenal);
     await dormir(Math.min(config.nube.vigilarCadaSegundos * 1000, Math.max(50, proximo - Date.now())), senal);
