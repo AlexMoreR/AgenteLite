@@ -281,3 +281,35 @@ test("(e) palabrasTecnicasEn encuentra «MCP» y «ruta vieja» y nada en «el p
   assert.deepEqual(palabras.palabrasTecnicasEn("Base de Datos y MIGRACIÓN, rutas, Código"), ["base de datos", "migracion", "ruta", "codigo"]);
   assert.deepEqual(palabras.palabrasTecnicasEn("una rutina de camping"), []);
 });
+
+test("jerga y luego una «respuesta» a una duda: no se guarda, se manda la explicación ya escrita", async () => {
+  let n = 0;
+  const llamar = async () => JSON.stringify(++n === 1 ? { tipo: "explicar", texto: "Es una ruta." } : { tipo: "respuesta", respuesta: "no se", texto: "Listo, anotado." });
+  const p = await modulo.siguientePasoDeLaConversacion(entrada([persona("no se que es eso")]), llamar);
+  assert.equal(p.tipo, "explicar");
+  assert.equal(p.respuesta, undefined);
+  sinJerga(p.texto);
+});
+
+test("la segunda llamada falla o viene vacía: sale el texto ya escrito; preguntar y respuesta limpios en la segunda se respetan", async () => {
+  for (const segunda of [async () => { throw new Error("429"); }, async () => null]) {
+    let n = 0;
+    const llamar = async () => (++n === 1 ? JSON.stringify({ tipo: "preguntar", texto: "¿Va el endpoint?" }) : segunda());
+    assert.deepEqual(await modulo.siguientePasoDeLaConversacion(entrada([persona("depende")]), llamar), { tipo: "preguntar", texto: "¿Sigo con el precio A? Contéstame sí o no." });
+  }
+  const dos = (a: unknown, b: unknown) => { let n = 0; return async () => JSON.stringify(++n === 1 ? a : b); };
+  assert.deepEqual(
+    await modulo.siguientePasoDeLaConversacion(entrada([persona("depende")]), dos({ tipo: "preguntar", texto: "¿Va el json?" }, { tipo: "preguntar", texto: "¿Para qué clienta?" })),
+    { tipo: "preguntar", texto: "¿Para qué clienta?" },
+  );
+  assert.deepEqual(
+    await modulo.siguientePasoDeLaConversacion(entrada([persona("el B")]), dos({ tipo: "respuesta", respuesta: "el B", texto: "Listo, en la rama." }, { tipo: "respuesta", respuesta: "el B", texto: "Listo, queda el B." })),
+    { tipo: "respuesta", respuesta: "el B", texto: "Listo, queda el B." },
+  );
+});
+
+test("resumirPregunta: jerga y luego limpio devuelve el segundo texto", async () => {
+  let n = 0;
+  const llamar = async () => JSON.stringify({ pregunta: ++n === 1 ? "¿Cambio el campo?" : "¿Cambio el precio?" });
+  assert.equal(await modulo.resumirPregunta("x", llamar), "¿Cambio el precio?");
+});

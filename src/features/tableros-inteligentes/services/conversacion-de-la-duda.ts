@@ -227,8 +227,8 @@ async function sinJerga(entrada: EntradaDeLaConversacion, paso: PasoDeLaConversa
   if (!halladas.length) return paso;
   try {
     const otro = pasoValido(comoObjeto(await llamar(SISTEMA_CONVERSACION, `${usuario}\n\n${pedidoSinJerga(halladas)}`)));
-    const esDudaGuardada = otro?.tipo === "respuesta" && pareceUnaDuda(ultimoDeLaPersona(entrada.conversacion));
-    if (otro && !esDudaGuardada && !palabrasTecnicasEn(otro.texto).length) return otro;
+    // El segundo intento tiene que ser del mismo tipo: así una duda nunca se guarda como respuesta.
+    if (otro && otro.tipo === paso.tipo && !palabrasTecnicasEn(otro.texto).length) return otro;
   } catch (error) {
     avisarLaFalla(error, error instanceof Error ? error.message : String(error), modeloDe(error));
   }
