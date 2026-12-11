@@ -28,7 +28,7 @@ const TOPE_DE_LETRAS_DE_DONDE = 200;
  * agente decide solo salvo precios, envíos, garantía o promesas): una de la clienta que toca eso sí se pregunta.
  */
 export const CATEGORIAS_QUE_PREGUNTAN = ["plata", "politica"];
-const TOCA_PLATA_O_PROMESAS = /\b(precio|precios|cobr\w*|cuesta|valor(es)?|descuento\w*|env[ií]o\w*|despach\w*|flete\w*|garant[ií]a\w*|devoluci[oó]n\w*|reembols\w*|promet\w*|promesa\w*|compromis\w*)\b/i;
+export const TOCA_PLATA_O_PROMESAS = /\b(precio|precios|cobr\w*|cuesta|valor(es)?|descuento\w*|env[ií]o\w*|despach\w*|flete\w*|garant[ií]a\w*|devoluci[oó]n\w*|reembols\w*|promet\w*|promesa\w*|compromis\w*)\b/i;
 
 /**
  * LO TÉCNICO NUNCA SE PREGUNTA (9-dic-2026, T-1243): al dueño solo se le pregunta lo que cambia algo que él o una clienta ven, o lo que toca plata
@@ -39,6 +39,8 @@ export const TERMINOS_TECNICOS = [
   "ruta", "endpoint", "api", "campo", "columna", "migracion", "codigo", "firmar", "firma", "confirmacion interna",
   "nombre de la funcion", "nombre de funcion", "nombre del archivo", "nombre de archivo", "funcion", "archivo", "refactor", "test", "prueba",
   "base de datos", "esquema", "token", "webhook", "variable de entorno", "deploy", "rama", "commit", "script",
+  // 11-dic-2026: la duda de la «ruta vieja T-1200» (subir con el MCP) llegó por las preguntas abiertas del plan.
+  "mcp", "version", "servidor", "json", "prisma", "rebase", "build", "main", "formato interno", "subir con",
 ];
 const ES_TECNICA = new RegExp(String.raw`\b(${TERMINOS_TECNICOS.map((termino) => termino.replace(/ /g, String.raw`\s+`)).join("|")})(s|es)?\b`);
 const sinTildes = (texto) => String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

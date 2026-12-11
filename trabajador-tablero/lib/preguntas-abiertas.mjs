@@ -10,6 +10,8 @@
 // ESPEJO: src/features/tableros-inteligentes/services/reglas-riesgo.ts (preguntasAbiertasDelPlan). Si cambia una regla
 // acá, cambiarla allá igual.
 
+import { TOCA_PLATA_O_PROMESAS, esPreguntaTecnica } from "./decisiones-del-dueno.mjs";
+
 /** El texto en minúsculas, sin tildes (para comparar frases). */
 const normal = (texto) =>
   String(texto ?? "")
@@ -161,20 +163,23 @@ export function seguirConLaRecomendada(plan, titulo = "") {
   // Las notas que el Coordinador ya dejó arriba del plan ("Seguí con …") no son preguntas nuevas: al construir el plan las trae.
   const sinNotas = String(plan ?? "")
     .split(/\r?\n/)
-    .filter((linea) => !/^\s*(?:Segu[ií] con |Decid[ií] solo:)/.test(linea))
+    .filter((linea) => !/^\s*(?:Segu[ií] con |Decid[ií] solo(?: \(era t[eé]cnica\))?:)/.test(linea))
     .join("\n");
   const preguntas = preguntasAbiertasDelPlan(sinNotas);
   if (!preguntas.length) return null;
   const elegidas = preguntas.map(opcionDeLaPregunta);
   // Las decisiones que quien construye tiene que aplicar (promptDeConstruir): cada opción elegida, con el repo si es de cambio de repo.
   const decisiones = elegidas.filter((una) => una.opcion).map((una) => ({ ...una, repo: repoDeLaOpcion(una.opcion) }));
-  const nota = elegidas.map(lineaDeLaOpcion).join("\n");
-  const [primera] = elegidas;
+  // 11-dic-2026: una pregunta técnica (y que no toca plata ni promesas) no se le manda a Alexander: se sigue con la recomendada y queda en la nota.
+  const esTecnica = (una) => esPreguntaTecnica(una.pregunta) && !TOCA_PLATA_O_PROMESAS.test(una.pregunta);
+  const nota = elegidas.map((una) => (esTecnica(una) ? `Decidí solo (era técnica): ${una.pregunta} → ${una.opcion ?? "lo que dice el plan"}` : lineaDeLaOpcion(una))).join("\n");
+  const primera = elegidas.find((una) => !esTecnica(una)) ?? elegidas[0];
   const corta = (texto, n) => (texto.length > n ? `${texto.slice(0, n - 1)}…` : texto);
   const queSegui = primera.opcion ? `seguí con ${primera.origen === "recomendada" ? "la opción recomendada" : "la primera opción"}: ${corta(primera.opcion, 120)}` : "seguí con lo que dice el plan";
   const mas = elegidas.length > 1 ? ` (y ${elegidas.length - 1} pregunta(s) más, en la tarjeta)` : "";
   // La duda que se le avisa al dueño (9-dic-2026): la PRIMERA pregunta abierta con su «Recomendada: …» (o la primera opción; sin opciones, el plan).
-  const duda = { pregunta: primera.pregunta, categoria: "caso_raro", sigueCon: primera.opcion ?? "lo que dice el plan" };
+  // La duda es la primera pregunta que NO es técnica; si todas lo son, no hay duda.
+  const duda = elegidas.some((una) => !esTecnica(una)) ? { pregunta: primera.pregunta, categoria: "caso_raro", sigueCon: primera.opcion ?? "lo que dice el plan" } : null;
   const aviso = `Solo para que sepas: el plan de "${corta(String(titulo ?? "").replace(/\s+/g, " ").trim(), 100)}" tenía una pregunta abierta y ${queSegui}${mas}. No tienes que responder.`;
   return { elegidas, nota, aviso, decisiones, duda };
 }
