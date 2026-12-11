@@ -1,5 +1,6 @@
 import { ErrorDeIA, llamarIA } from "@/lib/ia-claude";
 import { cortarA15Palabras } from "./aviso-de-fila";
+import { PALABRAS_TECNICAS, palabrasTecnicasEn } from "./palabras-tecnicas";
 import type { MensajeDeLaDuda } from "./reglas-trabajador";
 
 /*
@@ -92,18 +93,37 @@ function comoObjeto(texto: string | null): Record<string, unknown> | null {
 
 const textoLimpio = (valor: unknown, maximo: number) => (typeof valor === "string" ? valor.trim().slice(0, maximo) : "");
 
+/** Reglas de lenguaje que van en TODAS las instrucciones que recibe la IA (al resumir y al conversar). */
+export const REGLAS_SIN_JERGA = [
+  `Reglas de lenguaje: PROHIBIDO usar palabras técnicas (por ejemplo: ${PALABRAS_TECNICAS.join(", ")}).`,
+  "Explica con lo que la persona ve en el CRM o en Gestión, con un ejemplo de Magilus (una asesora, una clienta, un precio, un envío).",
+  'Di siempre de qué parte del negocio es la duda, por ejemplo: "es del sistema que te manda estas dudas, no del bot de ventas".',
+  'Si la persona pregunta "¿de qué es esto?", la primera línea dice de qué parte del sistema es.',
+].join(" ");
+
 const SISTEMA_RESUMEN = [
   "Eres el Coordinador de un negocio y le vas a hacer una pregunta a una persona por WhatsApp.",
   "Reescribe la pregunta en español sencillo, en 15 palabras o menos, en una sola línea, sin saludo ni emojis.",
+  REGLAS_SIN_JERGA,
   'Responde solo un JSON: {"pregunta": "..."}.',
 ].join(" ");
+
+/** Lo que se le pide a la IA cuando su texto trajo palabras técnicas. */
+const pedidoSinJerga = (halladas: readonly string[]) =>
+  `IMPORTANTE: tu texto anterior usó palabras técnicas (${halladas.join(", ")}). Escríbelo de nuevo sin esas palabras ni otras técnicas.`;
 
 /** La pregunta en 15 palabras o menos. Sin clave o si la IA falla, se corta el texto original. */
 export async function resumirPregunta(pregunta: string, llamar: LlamadaIA = llamarALaIA): Promise<string> {
   try {
-    const salida = comoObjeto(await llamar(SISTEMA_RESUMEN, `Pregunta original:\n${pregunta.slice(0, 2000)}`));
-    const corta = textoLimpio(salida?.pregunta, MAXIMO_TEXTO);
-    if (corta) return cortarA15Palabras(corta);
+    const usuario = `Pregunta original:\n${pregunta.slice(0, 2000)}`;
+    const corta = textoLimpio(comoObjeto(await llamar(SISTEMA_RESUMEN, usuario))?.pregunta, MAXIMO_TEXTO);
+    if (corta) {
+      const halladas = palabrasTecnicasEn(corta);
+      if (!halladas.length) return cortarA15Palabras(corta);
+      // Una sola vez más, diciéndole qué palabras quitar; si vuelve con jerga, se corta la pregunta original.
+      const otra = textoLimpio(comoObjeto(await llamar(SISTEMA_RESUMEN, `${usuario}\n\n${pedidoSinJerga(halladas)}`))?.pregunta, MAXIMO_TEXTO);
+      if (otra && !palabrasTecnicasEn(otra).length) return cortarA15Palabras(otra);
+    }
   } catch (error) {
     avisarLaFalla(error, error instanceof Error ? error.message : String(error), modeloDe(error));
   }
@@ -129,6 +149,7 @@ const SISTEMA_CONVERSACION = [
   'y en "texto" una confirmación de una línea que empiece con "Listo" y repita lo que quedó guardado.',
   "Si la persona no entiende o pregunta algo, explica siempre (tipo explicar), nunca guardes su pregunta como respuesta.",
   "Escribe en español sencillo, frases cortas, sin saludos largos.",
+  REGLAS_SIN_JERGA,
   'Responde solo un JSON: {"tipo": "explicar" | "preguntar" | "respuesta", "texto": "...", "respuesta": "..."} ("respuesta" solo cuando el tipo es "respuesta").',
 ].join(" ");
 
@@ -161,9 +182,9 @@ export function pareceUnaDuda(texto: string): boolean {
   return FRASES_DE_DUDA.test(sinTildes(texto));
 }
 
-/** Reexplicación armada SIN IA: la pregunta original corta, un ejemplo con lo que sigue y cómo responder. */
+/** Reexplicación armada SIN IA y sin palabras técnicas: la pregunta corta, de qué parte del sistema es, un ejemplo de Magilus y cómo responder. */
 export function explicacionSinIA(pregunta: string, sigueCon: string): string {
-  return `Te explico: ${cortarA15Palabras(pregunta)} Por ejemplo: si me dices que sí, sigo con ${sigueCon}. ¿Te parece bien? Contéstame sí o no.`;
+  return `Te explico: ${cortarA15Palabras(pregunta)} Es del sistema que te manda estas dudas, no del bot de ventas. Es como cuando una asesora te consulta antes de darle un precio a una clienta. Por ejemplo: si me dices que sí, sigo con ${sigueCon}. ¿Te parece bien? Contéstame sí o no.`;
 }
 
 /** El mensaje cuando la duda llega al tope de mensajes: se cierra y se sigue con la opción (no se guarda lo que escribió). */
@@ -189,11 +210,31 @@ async function explicarOtraVez(entrada: EntradaDeLaConversacion, usuario: string
 
 IMPORTANTE: la persona NO respondió, tiene una duda. Devuelve el paso "explicar" con una explicación corta y un ejemplo.`);
     const paso = pasoValido(comoObjeto(salida));
-    if (paso && paso.tipo === "explicar") return paso;
+    if (paso && paso.tipo === "explicar") return await sinJerga(entrada, paso, `${usuario}\n\nIMPORTANTE: la persona NO respondió, tiene una duda. Devuelve el paso "explicar".`, llamar);
   } catch (error) {
     avisarLaFalla(error, error instanceof Error ? error.message : String(error), modeloDe(error));
   }
   return { tipo: "explicar", texto: explicacionSinIA(entrada.pregunta, entrada.sigueCon) };
+}
+
+/**
+ * Control después de que la IA escribe: si el texto trae palabras técnicas, se le pide UNA vez más sin ellas (nombrándolas).
+ * Si vuelve con jerga (o no sirve), se manda un texto ya escrito: la explicación sin IA, la pregunta de sí o no, o la confirmación sencilla
+ * (lo que decidió la persona se guarda igual).
+ */
+async function sinJerga(entrada: EntradaDeLaConversacion, paso: PasoDeLaConversacion, usuario: string, llamar: LlamadaIA): Promise<PasoDeLaConversacion> {
+  const halladas = palabrasTecnicasEn(paso.texto);
+  if (!halladas.length) return paso;
+  try {
+    const otro = pasoValido(comoObjeto(await llamar(SISTEMA_CONVERSACION, `${usuario}\n\n${pedidoSinJerga(halladas)}`)));
+    const esDudaGuardada = otro?.tipo === "respuesta" && pareceUnaDuda(ultimoDeLaPersona(entrada.conversacion));
+    if (otro && !esDudaGuardada && !palabrasTecnicasEn(otro.texto).length) return otro;
+  } catch (error) {
+    avisarLaFalla(error, error instanceof Error ? error.message : String(error), modeloDe(error));
+  }
+  if (paso.tipo === "explicar") return { tipo: "explicar", texto: explicacionSinIA(entrada.pregunta, entrada.sigueCon) };
+  if (paso.tipo === "preguntar") return { tipo: "preguntar", texto: `¿Sigo con ${entrada.sigueCon}? Contéstame sí o no.` };
+  return { tipo: "respuesta", respuesta: paso.respuesta ?? "", texto: "Listo, quedó anotado." };
 }
 
 /**
@@ -216,7 +257,7 @@ export async function siguientePasoDeLaConversacion(entrada: EntradaDeLaConversa
       if (paso.tipo === "respuesta" && pareceUnaDuda(ultimoDeLaPersona(entrada.conversacion))) {
         return await explicarOtraVez(entrada, usuario, llamar);
       }
-      return paso;
+      return await sinJerga(entrada, paso, usuario, llamar);
     }
     avisarLaFalla(salida, salida === null ? "(sin respuesta: no hay clave)" : salida);
   } catch (error) {

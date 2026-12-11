@@ -224,3 +224,60 @@ test("IA contesta «respuesta» a una duda: se fuerza «explicar» (la IA explic
   const conIA = await modulo.siguientePasoDeLaConversacion(entrada([persona("como asi firmar no entiendos ?")]), luegoExplica);
   assert.deepEqual([conIA.tipo, conIA.texto], ["explicar", "Es elegir el precio A o el B."]);
 });
+
+// ---- Dudas sin palabras técnicas (parte 2) ----
+const palabras: any = cargar("src/features/tableros-inteligentes/services/palabras-tecnicas.ts");
+const sinJerga = (texto: string) => assert.deepEqual(palabras.palabrasTecnicasEn(texto), [], texto);
+
+test("(a) si la IA contesta con jerga las dos veces, lo que se manda no trae ninguna palabra técnica", async () => {
+  const conJerga = async () => JSON.stringify({ tipo: "explicar", texto: "Es una ruta del MCP." });
+  const explicar = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entiendo")]), conJerga);
+  assert.equal(explicar.tipo, "explicar");
+  assert.ok(explicar.texto.includes("no del bot de ventas"));
+  sinJerga(explicar.texto);
+  const preguntar = await modulo.siguientePasoDeLaConversacion(entrada([persona("depende")]), async () => JSON.stringify({ tipo: "preguntar", texto: "¿Cambio el endpoint?" }));
+  assert.deepEqual(preguntar, { tipo: "preguntar", texto: "¿Sigo con el precio A? Contéstame sí o no." });
+  const guardar = await modulo.siguientePasoDeLaConversacion(entrada([persona("el B")]), async () => JSON.stringify({ tipo: "respuesta", respuesta: "el B", texto: "Listo, se guardó en la ruta." }));
+  assert.deepEqual(guardar, { tipo: "respuesta", respuesta: "el B", texto: "Listo, quedó anotado." });
+  const resumen = await modulo.resumirPregunta("¿Usamos el precio A o el B?", async () => JSON.stringify({ pregunta: "¿Cambio la ruta del MCP?" }));
+  assert.equal(resumen, "¿Usamos el precio A o el B?");
+});
+
+test("(b) jerga la primera vez y limpio la segunda: se manda el segundo texto y se le dice qué quitar", async () => {
+  const pedidos: string[] = [];
+  const respuestas = [{ tipo: "explicar", texto: "Es del MCP y de una ruta." }, { tipo: "explicar", texto: "Es elegir el precio A o el B." }];
+  const paso = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entiendo")]), async (_s: string, usuario: string) => {
+    pedidos.push(usuario);
+    return JSON.stringify(respuestas[pedidos.length - 1]);
+  });
+  assert.deepEqual(paso, { tipo: "explicar", texto: "Es elegir el precio A o el B." });
+  assert.equal(pedidos.length, 2);
+  assert.ok(pedidos[1].includes("mcp") && pedidos[1].includes("ruta"));
+});
+
+test("(c) la explicación sin IA dice «no del bot de ventas» y no trae palabras técnicas", () => {
+  const texto = modulo.explicacionSinIA("¿Usamos el precio A o el B?", "el precio A");
+  assert.ok(texto.includes("no del bot de ventas"));
+  assert.ok(texto.startsWith("Te explico:") && texto.endsWith("¿Te parece bien? Contéstame sí o no."));
+  sinJerga(texto);
+});
+
+test("(d) las instrucciones de la IA traen la regla de decir primero de qué parte del sistema es", async () => {
+  const vistos: string[] = [];
+  await modulo.resumirPregunta("x", async (sistema: string) => { vistos.push(sistema); return null; });
+  await modulo.siguientePasoDeLaConversacion(entrada([persona("¿de qué es esto?")]), async (sistema: string) => { vistos.push(sistema); return null; });
+  assert.equal(vistos.length, 2);
+  for (const sistema of vistos) {
+    assert.ok(sistema.includes("la primera línea dice de qué parte del sistema es"));
+    assert.ok(sistema.includes("PROHIBIDO usar palabras técnicas") && sistema.includes("MCP".toLowerCase()) && sistema.includes("endpoint"));
+    assert.ok(sistema.includes("no del bot de ventas") && sistema.includes("Magilus"));
+  }
+});
+
+test("(e) palabrasTecnicasEn encuentra «MCP» y «ruta vieja» y nada en «el precio del envío a Cali»", () => {
+  assert.deepEqual(palabras.palabrasTecnicasEn("Cambié el MCP"), ["mcp"]);
+  assert.deepEqual(palabras.palabrasTecnicasEn("la ruta vieja"), ["ruta"]);
+  assert.deepEqual(palabras.palabrasTecnicasEn("el precio del envío a Cali"), []);
+  assert.deepEqual(palabras.palabrasTecnicasEn("Base de Datos y MIGRACIÓN, rutas, Código"), ["base de datos", "migracion", "ruta", "codigo"]);
+  assert.deepEqual(palabras.palabrasTecnicasEn("una rutina de camping"), []);
+});
