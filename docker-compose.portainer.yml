@@ -13,6 +13,7 @@ services:
       NEXT_PUBLIC_SITE_URL: "https://app.aizenbot.com"
       DATABASE_URL: "${DATABASE_URL}"
       AUTH_SECRET: "${AUTH_SECRET}"
+      FACTORY_STATUS_SECRET: "${FACTORY_STATUS_SECRET}"
       OPENAI_API_KEY: "${OPENAI_API_KEY}"
       SMTP_HOST: "${SMTP_HOST}"
       SMTP_PORT: "${SMTP_PORT}"

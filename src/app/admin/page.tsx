@@ -28,6 +28,14 @@ export default async function AdminPage() {
               Ir a configuracion
             </Link>
           ) : null}
+          {moduleAccess.fabrica ? (
+            <Link
+              href="/admin/fabrica"
+              className="inline-flex rounded-lg border border-[var(--line)] bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              Estado de la fabrica
+            </Link>
+          ) : null}
           {moduleAccess.products ? (
             <Link
               href="/admin/productos"
