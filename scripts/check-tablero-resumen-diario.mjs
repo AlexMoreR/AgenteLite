@@ -19,7 +19,7 @@ const falso = {
         .filter((f) => f.creadoEn >= where.creadoEn.gte && f.creadoEn < where.creadoEn.lt)
         .filter((f) => where.OR.some((o) => Object.entries(o).every(([k, v]) => f[k] === v)))
         .sort((a, b) => a.creadoEn - b.creadoEn)
-        .map((f) => ({ ...f, tarjeta: { titulo: f.titulo } })),
+        .map((f) => ({ ...f, tarjeta: { titulo: f.titulo, plan: f.plan ?? null, resultado: f.resultadoTarjeta ?? null } })),
   },
   // Los intentos de las tarjetas (31-oct-2026): para contar las que chocaron con main ese día.
   intentoTarjeta: {
@@ -172,7 +172,7 @@ await prueba("las que ya estaban hechas (27-oct-2026) salen aparte, con su commi
   ]);
   assert.equal(r.subidas.length, 1, "solo la construida");
   assert.deepEqual(r.yaHechas.map((x) => [x.tarjetaId, x.titulo, x.commit]), [["ya", "Registro de retroactivos", "f4759b0"]]);
-  assert.deepEqual(resumen.cifrasDelDia(r, 0), { listas: 1, conProblema: 0, esperando: 0, chocaronConMain: 0 });
+  assert.deepEqual(resumen.cifrasDelDia(r, 0, 0, { decisionesYFallas: resumen.decisionesYFallasDelDia(r) }), { listas: 1, conProblema: 0, esperando: 0, chocaronConMain: 0 });
 });
 
 await prueba("el resumen de ayer: 4 listas, 1 con problema y 2 esperando -> 2 líneas y un solo link", () => {
@@ -248,7 +248,7 @@ await prueba("cuantasChocaronConMain: tarjetas distintas con choca_con_main o ch
 });
 
 await prueba("enviarResumenDiarioAlDueno: una vez al día, a la hora, sin silencio, con el link del día al final", async () => {
-  const TARDE = new Date("2026-10-30T23:30:00Z"); // 6:30 p. m. de Bogotá
+  const TARDE = new Date("2026-10-31T00:05:00Z"); // 7:05 p. m. de Bogotá (30-oct)
   const MANANA = new Date("2026-10-30T15:00:00Z"); // 10:00 a. m.
   const NOCHE = new Date("2026-10-31T03:00:00Z"); // 10:00 p. m.
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
@@ -273,7 +273,7 @@ await prueba("enviarResumenDiarioAlDueno: una vez al día, a la hora, sin silenc
 });
 
 await prueba("enviarResumenDiarioAlDueno: sin movimiento no manda nada; si no salió, reintenta; apagado no sale", async () => {
-  const TARDE = new Date("2026-10-30T23:30:00Z");
+  const TARDE = new Date("2026-10-31T00:05:00Z");
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(TARDE), { enviados: 0 });
   assert.equal(estado.mensajes.length, 0, "día vacío: nada, ni el link");
@@ -396,7 +396,7 @@ await prueba("la base de antes del 31-oct: promedio de las listas del 24 al 30, 
 });
 
 await prueba("enviarResumenDiarioAlDueno el 31-oct: sale con las 6 líneas, la del despliegue y la del link (8), en un solo WhatsApp", async () => {
-  const TARDE = new Date("2026-10-31T23:30:00Z"); // 6:30 p. m. de Bogotá
+  const TARDE = new Date("2026-11-01T00:05:00Z"); // 7:05 p. m. de Bogotá (31-oct)
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   estado.ajustes.set("tablero:resumen-diario:base-antes-31oct:ws1", "7");
   estado.cuposDelDia = { dia: "2026-10-31", corriendoMax: 5, enFilaMax: 3, cupos: 6 };
@@ -418,7 +418,7 @@ await prueba("enviarResumenDiarioAlDueno el 31-oct: sale con las 6 líneas, la d
 });
 
 await prueba("textoDelWhatsAppDelResumen: el texto más UNA línea con el link del día; vacío si no hay texto", () => {
-  assert.equal(resumen.MAXIMO_LINEAS_DEL_RESUMEN, 10);
+  assert.equal(resumen.MAXIMO_LINEAS_DEL_RESUMEN, 12);
   assert.equal(resumen.textoDelWhatsAppDelResumen("", "2026-11-06"), "", "sin movimiento: ni el link");
   const texto = resumen.textoDelResumen({ listas: 2, conProblema: 0, esperando: 0, chocaronConMain: 0 });
   const whatsapp = resumen.textoDelWhatsAppDelResumen(texto, "2026-11-06");
@@ -503,12 +503,14 @@ await prueba("desplieguesDelDia: las versiones de hoy que no son del Coordinador
   });
 });
 
-await prueba("textoDelResumen con los despliegues: hasta 3 líneas más, cada una solo con datos; con todo son 9 y 10 con el link", () => {
-  const base = { listas: 3, conProblema: 2, esperando: 1, chocaronConMain: 0, corriendoMax: 5, enFilaMax: 3, cupos: 6, basePorDia: 7, hoy: 3 };
+await prueba("textoDelResumen con los despliegues: hasta 3 líneas más, cada una solo con datos; con todo (y las 2 de decisiones y falla) son 11 y 12 con el link", () => {
+  const base = { listas: 3, conProblema: 2, esperando: 1, chocaronConMain: 0, corriendoMax: 5, enFilaMax: 3, cupos: 6, basePorDia: 7, hoy: 3, decididasSolo: 2, primeraDecision: "¿Arriba? → arriba", primeraFalla: "Reporte: no arrancó" };
   const despliegues = { delCoordinador: 5, enHorarioDeVentas: 3, deOtros: 1, devueltas: ["no arrancó", "el bot dejó de contestar", "otra"], noSePudieronDevolver: 1 };
   const texto = resumen.textoDelResumen({ ...base, despliegues });
   const lineas = texto.split("\n");
-  assert.equal(lineas.length, 9);
+  assert.equal(lineas.length, 11);
+  assert.equal(lineas[9], "🧭 Decidí solo: 2 (la primera: ¿Arriba? → arriba)");
+  assert.equal(lineas[10], "🔎 Falló y por qué: Reporte: no arrancó");
   assert.equal(lineas[6], "🚀 Despliegues: 5 del Coordinador (3 en horario de ventas), 1 a mano o de otros");
   assert.equal(lineas[7], "↩️ Devueltas: 3 (no arrancó; el bot dejó de contestar; …)");
   assert.equal(lineas[8], "🆘 No se pudieron devolver: 1, revisar a mano");
@@ -547,7 +549,7 @@ await prueba("anotarVersionQueCorre: anota cada versión nueva una vez; sin vers
 });
 
 await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del link; si no se leen las versiones, sale igual sin «a mano»", async () => {
-  const TARDE = aLas(18, 30);
+  const TARDE = aLas(19, 5);
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   estado.historial.push(
     subidaDe("a", commit("a"), aLas(10)),
@@ -560,6 +562,7 @@ await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del
   assert.deepEqual(lineas.slice(4), [
     "🚀 Despliegues: 2 del Coordinador (1 en horario de ventas), 1 a mano o de otros",
     "↩️ Devueltas: 1 (el bot dejó de contestar)",
+    "🔎 Falló y por qué: Reporte de ventas: Revertida: el bot dejó de contestar", // una subida deshecha cuenta como falla (11-dic-2026)
     `📋 Ver lo trabajado hoy: https://app.aizenbot.com/cliente/tablero-ia?vista=terminados&dia=${DIA}`,
   ]);
   // La base no deja leer las versiones: el resumen sale igual, sin la parte de "a mano o de otros".
@@ -570,6 +573,59 @@ await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del
   assert.equal(estado.mensajes[0].text.split("\n")[4], "🚀 Despliegues: 2 del Coordinador (1 en horario de ventas)");
   const pantalla = await resumen.resumenDeHoyParaLaPantalla("ws1", TARDE);
   assert.equal(pantalla.cifras.despliegues.deOtros, null);
+  estado.mensajes.length = 0;
+});
+
+/* ------------------------------------------------------------------ 11-dic-2026: a las 7 p. m., «Decidí solo» y «Falló y por qué» */
+
+await prueba("esHoraDelResumen: a las 18:30 de Bogotá no; a las 19:05 sí", () => {
+  assert.equal(resumen.esHoraDelResumen(new Date("2026-12-11T23:30:00Z")), false, "18:30 de Bogotá");
+  assert.equal(resumen.esHoraDelResumen(new Date("2026-12-12T00:05:00Z")), true, "19:05 de Bogotá");
+});
+
+await prueba("el texto trae «Decidí solo» con decisiones del día y no sin ellas", () => {
+  const dia = "2026-12-11";
+  const del = (extra) => fila({ creadoEn: new Date("2026-12-11T20:00:00Z"), ...extra });
+  const conDecision = resumen.armarResumen(dia, [
+    del({ despues: { estado: "HECHO", subida: { commit: "abcdef1234567890" } }, decisiones: resumen.decisionesDeLosTextos("Decidí solo: ¿El botón va arriba o abajo? → arriba (regla del dueño 9-dic, Decisiones de Magilus)\nOtra línea", "Decidí solo: ¿El botón va arriba o abajo? → arriba (regla del dueño 9-dic, Decisiones de Magilus)") }),
+  ]);
+  assert.equal(conDecision.decisiones.length, 1, "la misma decisión en el plan y en el resultado cuenta una vez");
+  const texto = resumen.textoDelResumen(resumen.cifrasDelDia(conDecision, 0, 0, { decisionesYFallas: resumen.decisionesYFallasDelDia(conDecision) }));
+  assert.match(texto, /Decidí solo: 1 \(la primera: ¿El botón va arriba o abajo\? → arriba\)/);
+  assert.doesNotMatch(texto, /regla del dueño/);
+  assert.doesNotMatch(texto, /Falló y por qué/, "sin fallas no sale");
+  const sinR = resumen.armarResumen(dia, [del({ despues: { estado: "HECHO", subida: { commit: "abcdef1234567890" } } })]);
+  const sin = resumen.textoDelResumen(resumen.cifrasDelDia(sinR, 0, 0, { decisionesYFallas: resumen.decisionesYFallasDelDia(sinR) }));
+  assert.ok(sin.length > 0);
+  assert.doesNotMatch(sin, /Decidí solo/);
+});
+
+await prueba("con fallas, el texto trae «Falló y por qué» con la causa de la primera", () => {
+  const dia = "2026-12-11";
+  const r = resumen.armarResumen(dia, [
+    fila({ creadoEn: new Date("2026-12-11T15:00:00Z"), titulo: "Ajustar reporte", despues: { estado: "ERROR", motivo: "La prueba de arranque falló: el CRM no respondió en 90 s" } }),
+    fila({ tarjetaId: "t2", creadoEn: new Date("2026-12-11T16:00:00Z"), despues: { estado: "ERROR", motivo: "otra causa" } }),
+  ]);
+  const texto = resumen.textoDelResumen(resumen.cifrasDelDia(r, 0, 0, { decisionesYFallas: resumen.decisionesYFallasDelDia(r) }));
+  assert.match(texto, /Falló y por qué: Ajustar reporte: La prueba de arranque falló: el CRM no respondió en 90 s$/m);
+  assert.doesNotMatch(texto, /otra causa/);
+  assert.doesNotMatch(texto, /Decidí solo/, "sin decisiones no sale");
+});
+
+await prueba("el WhatsApp de las 7 p. m. lleva las dos líneas nuevas y el link sigue al final", async () => {
+  const TARDE = new Date("2026-12-12T00:05:00Z"); // 7:05 p. m. de Bogotá (11-dic)
+  estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
+  estado.historial.push(
+    fila({ creadoEn: new Date("2026-12-11T20:00:00Z"), despues: { estado: "HECHO", subida: { commit: "abcdef1234567890" } }, plan: "Plan\nDecidí solo: ¿Va arriba? → arriba (regla del dueño 9-dic, Decisiones de Magilus)" }),
+    fila({ tarjetaId: "t2", creadoEn: new Date("2026-12-11T21:00:00Z"), despues: { estado: "ERROR", motivo: "subida deshecha: el CRM no arrancó" } }),
+  );
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(new Date("2026-12-11T23:30:00Z")), { enviados: 0 }, "a las 6:30 p. m. todavía no");
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(TARDE), { enviados: 1 });
+  const lineas = estado.mensajes[0].text.split("\n");
+  assert.ok(lineas.some((l) => l.includes("Decidí solo: 1")));
+  assert.ok(lineas.some((l) => l.includes("Falló y por qué:") && l.includes("el CRM no arrancó")));
+  assert.match(lineas.at(-1), /Ver lo trabajado hoy/);
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(TARDE), { enviados: 0 }, "una vez al día");
   estado.mensajes.length = 0;
 });
 
