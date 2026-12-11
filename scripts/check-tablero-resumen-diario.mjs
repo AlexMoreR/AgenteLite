@@ -612,6 +612,15 @@ await prueba("con fallas, el texto trae «Falló y por qué» con la causa de la
   assert.doesNotMatch(texto, /Decidí solo/, "sin decisiones no sale");
 });
 
+await prueba("sinSecretos: el motivo de la falla no deja pasar claves ni contraseñas en la URL", () => {
+  assert.equal(resumen.sinSecretos("falló con token=abc123 y Bearer abcdefghijkl1234"), "falló con token=*** y Bearer ***");
+  assert.equal(resumen.sinSecretos("postgresql://trabajador:secreta@host/db no responde"), "postgresql://***@host/db no responde");
+  assert.equal(resumen.sinSecretos("la clave sk-abcdefghijklmnop1234 fue rechazada"), "la clave sk-*** fue rechazada");
+  assert.equal(resumen.sinSecretos("las pruebas fallaron"), "las pruebas fallaron");
+  const r = resumen.armarResumen("2026-12-11", [fila({ creadoEn: new Date("2026-12-11T15:00:00Z"), despues: { estado: "ERROR", motivo: "no conectó con password=hola123" } })]);
+  assert.doesNotMatch(resumen.decisionesYFallasDelDia(r).primeraFalla, /hola123/);
+});
+
 await prueba("el WhatsApp de las 7 p. m. lleva las dos líneas nuevas y el link sigue al final", async () => {
   const TARDE = new Date("2026-12-12T00:05:00Z"); // 7:05 p. m. de Bogotá (11-dic)
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");

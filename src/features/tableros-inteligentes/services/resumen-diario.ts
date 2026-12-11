@@ -123,9 +123,19 @@ const comoObjeto = (valor: unknown): Record<string, unknown> =>
   valor && typeof valor === "object" && !Array.isArray(valor) ? (valor as Record<string, unknown>) : {};
 const texto = (valor: unknown) => (typeof valor === "string" && valor.trim() ? valor.trim() : null);
 
+/** Tapa lo que parece una clave en un texto que sale por WhatsApp (sk-…, Bearer …, token=…, usuario:clave@, cadenas largas). */
+export function sinSecretos(valor: string): string {
+  return valor
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 ***")
+    .replace(/\b(token|password|passwd|clave|secret|api[_-]?key|authorization)(\s*[=:]\s*)\S+/gi, "$1$2***")
+    .replace(/:\/\/[^\s/:@]+:[^\s/@]+@/g, "://***@")
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "sk-***")
+    .replace(/\b[A-Fa-f0-9]{32,}\b|\b[A-Za-z0-9+/_-]{40,}={0,2}/g, "***");
+}
+
 /** Una sola línea y corta, para que el resumen no se vuelva un bloque largo. */
 const enUnaLinea = (valor: string, maximo = 160) => {
-  const limpio = valor.replace(/\s+/g, " ").trim();
+  const limpio = sinSecretos(valor).replace(/\s+/g, " ").trim();
   return limpio.length > maximo ? `${limpio.slice(0, maximo - 1).trimEnd()}…` : limpio;
 };
 
