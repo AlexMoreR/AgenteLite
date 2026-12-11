@@ -234,6 +234,7 @@
     "test:historial-etapa-migracion": "node scripts/check-historial-etapa-migracion.mjs",
     "test:historial-etapa": "node scripts/check-historial-etapa.mjs",
     "test:ventas-sin-admin": "node scripts/check-ventas-sin-admin.mjs",
+    "test:agente-de-seguimiento": "npx tsx --test src/features/agente-de-seguimiento/dominio/reglas.test.ts",
     "test:agentes-de-area": "node scripts/check-agentes-de-area.mjs",
     "test:agentes-de-area-migracion": "node scripts/check-agentes-de-area-migracion.mjs",
     "test:consumo-claude": "node scripts/check-consumo-claude.mjs",

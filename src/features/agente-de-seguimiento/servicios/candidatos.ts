@@ -1,0 +1,176 @@
+import { Prisma } from "@prisma/client";
+
+import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
+import { WHERE_CHAT_ABIERTO } from "@/lib/chat-resuelto-sql";
+import { prisma } from "@/lib/prisma";
+
+import {
+  armarResumen,
+  claveInterruptor,
+  chatCalienteSinCierre,
+  DIAS_MAXIMOS_DE_SILENCIO,
+  interpretarInterruptor,
+  puedeEscribir,
+  toqueQueToca,
+  type FotoDelChat,
+  type MotivoDeBloqueo,
+  type ResumenDelSeguimiento,
+  type Toque,
+} from "../dominio/reglas";
+
+/**
+ * AGENTE DE SEGUIMIENTO, parte 1: SOLO LEE. No manda ningún WhatsApp ni escribe toques.
+ * Decide, para cada chat abierto, qué toque le tocaría y, si no se le puede escribir, por qué.
+ */
+
+const MS_DIA = 86_400_000;
+
+/** El interruptor es apagado por defecto: sin fila, o si la base no responde, no se hace nada. */
+export async function agenteDeSeguimientoActivo(workspaceId: string): Promise<boolean> {
+  try {
+    const fila = await prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } });
+    return interpretarInterruptor(fila?.value);
+  } catch {
+    return false;
+  }
+}
+
+export async function guardarInterruptor(workspaceId: string, activo: boolean): Promise<void> {
+  const key = claveInterruptor(workspaceId);
+  const value = JSON.stringify({ activo });
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+}
+
+export type CandidatoDeSeguimiento = {
+  conversationId: string;
+  contactId: string;
+  /** El lead del embudo (su id es el del chat); null si el chat no tiene lead. */
+  leadId: string | null;
+  asesoraUserId: string | null;
+  asesoraNombre: string | null;
+  etapa: string;
+  producto: string | null;
+  temperatura: string | null;
+  /** La hora del último mensaje del cliente: de ahí cuenta el silencio. */
+  inicioDelSilencio: Date;
+  /** El toque que toca hoy; null si ninguno. */
+  toque: Toque | null;
+  /** Por qué no se le puede escribir; null si se puede (o si no toca ningún toque). */
+  motivo: MotivoDeBloqueo | null;
+  calienteSinCierre: boolean;
+};
+
+type MensajesDelChat = { conversationId: string; ultimoCliente: Date | null; ultimaAsesora: Date | null };
+
+export async function buscarCandidatos(workspaceId: string, ahora: Date = new Date()): Promise<CandidatoDeSeguimiento[]> {
+  const desde = new Date(ahora.getTime() - (DIAS_MAXIMOS_DE_SILENCIO + 2) * MS_DIA);
+  const chats = await prisma.conversation.findMany({
+    where: { workspaceId, ...WHERE_CHAT_ABIERTO, lastMessageAt: { gte: desde } },
+    select: {
+      id: true,
+      contactId: true,
+      assignedToUserId: true,
+      automationPaused: true,
+      contact: { select: { crmStage: true } },
+      assignedTo: { select: { name: true } },
+    },
+  });
+  if (chats.length === 0) return [];
+  const ids = chats.map((chat) => chat.id);
+  const contactos = [...new Set(chats.map((chat) => chat.contactId))];
+
+  // Último mensaje del cliente y último de una persona del equipo (manual del CRM, o desde el celular
+  // pasado el primer minuto: lo del primer minuto es el automático de la línea).
+  const mensajes = await prisma.$queryRaw<MensajesDelChat[]>(Prisma.sql`
+    SELECT c."id" AS "conversationId",
+           MAX(m."createdAt") FILTER (WHERE m."direction" = 'INBOUND') AS "ultimoCliente",
+           MAX(m."createdAt") FILTER (
+             WHERE m."direction" = 'OUTBOUND'
+               AND (m."rawPayload"->>'source' = 'manual'
+                    OR (m."rawPayload"->>'source' = 'instance' AND m."createdAt" >= c."startedAt" + interval '1 minute'))
+           ) AS "ultimaAsesora"
+      FROM public."Conversation" c
+      JOIN public."Message" m ON m."conversationId" = c."id"
+     WHERE c."id" IN (${Prisma.join(ids)})
+       AND m."type" <> 'SYSTEM' AND m."deletedAt" IS NULL AND m."isStatusBroadcast" = false
+     GROUP BY c."id"
+  `);
+  const [leads, ventas, toques] = await Promise.all([
+    prisma.embudoLead.findMany({
+      where: { conversationId: { in: ids } },
+      select: {
+        conversationId: true,
+        productoInteres: true,
+        productoActual: true,
+        temperatura: true,
+        accion: true,
+        entradaEn: true,
+      },
+    }),
+    prisma.ventaDePauta.findMany({ where: { workspaceId, contactId: { in: contactos } }, select: { contactId: true } }),
+    prisma.seguimientoDelAgente.findMany({
+      where: { workspaceId, conversationId: { in: ids } },
+      select: { conversationId: true, toque: true, estado: true, inicioDelSilencio: true, creadoEn: true },
+    }),
+  ]);
+
+  const porMensajes = new Map(mensajes.map((fila) => [fila.conversationId, fila]));
+  const porLead = new Map(leads.map((lead) => [lead.conversationId, lead]));
+  const conVenta = new Set(ventas.map((venta) => venta.contactId));
+
+  const candidatos: CandidatoDeSeguimiento[] = [];
+  for (const chat of chats) {
+    const dichos = porMensajes.get(chat.id);
+    if (!dichos?.ultimoCliente) continue;
+    const ultimoCliente = new Date(dichos.ultimoCliente);
+    const lead = porLead.get(chat.id) ?? null;
+    const suyos = toques.filter((t) => t.conversationId === chat.id);
+    const enviados = suyos.filter((t) => t.estado === "ENVIADO");
+    const ultimoEnviado = enviados.reduce<Date | null>(
+      (mayor, t) => (!mayor || t.creadoEn.getTime() > mayor.getTime() ? t.creadoEn : mayor),
+      null,
+    );
+    // Los toques de ESTE silencio (cualquier estado): cada uno sale una sola vez.
+    const deEsteSilencio = suyos.filter((t) => t.inicioDelSilencio.getTime() === ultimoCliente.getTime()).map((t) => t.toque);
+    const producto = lead?.productoInteres ?? lead?.productoActual ?? null;
+    const foto: FotoDelChat = {
+      ultimoMensajeDelClienteEn: ultimoCliente,
+      ultimoMensajeDeAsesoraEn: dichos.ultimaAsesora ? new Date(dichos.ultimaAsesora) : null,
+      ultimoToqueEnviadoEn: ultimoEnviado,
+      etapa: chat.contact.crmStage,
+      ventaPagada: conVenta.has(chat.contactId),
+      accion: lead?.accion ?? null,
+      producto,
+      temperatura: lead?.temperatura ?? null,
+      leadDesde: lead?.entradaEn ?? null,
+      iaPausada: chat.automationPaused,
+      asesoraAsignada: chat.assignedToUserId !== null,
+    };
+    const toque = toqueQueToca(ultimoCliente, ahora, deEsteSilencio);
+    const permiso = toque ? puedeEscribir(foto, ahora) : null;
+    candidatos.push({
+      conversationId: chat.id,
+      contactId: chat.contactId,
+      leadId: lead ? chat.id : null,
+      asesoraUserId: chat.assignedToUserId,
+      asesoraNombre: chat.assignedTo?.name ?? null,
+      etapa: chat.contact.crmStage,
+      producto,
+      temperatura: foto.temperatura,
+      inicioDelSilencio: ultimoCliente,
+      toque,
+      motivo: permiso && !permiso.puede ? permiso.motivo : null,
+      calienteSinCierre: chatCalienteSinCierre(foto, ahora),
+    });
+  }
+  return candidatos;
+}
+
+/** El resumen de un día (AAAA-MM-DD, hora de Colombia); sin fecha, el de hoy. */
+export async function leerResumenDelDia(workspaceId: string, fecha: string = hoyEnBogota()): Promise<ResumenDelSeguimiento> {
+  const filas = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, fecha },
+    select: { toque: true, estado: true, asesoraNombre: true, respondioEn: true, compro: true },
+  });
+  return armarResumen(filas);
+}

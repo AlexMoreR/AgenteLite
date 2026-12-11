@@ -3011,3 +3011,32 @@ model ClaveIaNegocio {
 
   @@unique([workspaceId, proveedor])
 }
+
+/// Cada toque (día 1, 3 o 7) que el Agente de Seguimiento propone o manda a un chat. Un toque sale UNA sola vez por silencio:
+/// `inicioDelSilencio` es la hora del último mensaje del cliente, y la base no deja repetir (chat, toque, silencio). Sin llaves foráneas.
+model SeguimientoDelAgente {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  leadId            String?
+  /// 1, 3 o 7: los días de silencio del cliente.
+  toque             Int
+  /// AAAA-MM-DD en hora de Colombia.
+  fecha             String
+  inicioDelSilencio DateTime
+  asesoraUserId     String?
+  asesoraNombre     String?
+  etapa             String?
+  producto          String?
+  texto             String?
+  /// PROPUESTO, ENVIADO, BLOQUEADO o FALLIDO.
+  estado            String    @default("PROPUESTO")
+  motivo            String?
+  respondioEn       DateTime?
+  compro            Boolean   @default(false)
+  avisoCalienteEn   DateTime?
+  creadoEn          DateTime  @default(now())
+
+  @@unique([conversationId, toque, inicioDelSilencio])
+  @@index([workspaceId, fecha])
+}
