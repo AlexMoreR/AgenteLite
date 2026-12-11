@@ -157,6 +157,54 @@ try {
     assert.ok(!r.plan[0].prompt.includes("Ya se le avisaron por WhatsApp"), "con 3 rondas no se avisa");
   });
 
+  /* ── Regla de las 12 h (10-dic-2026) ── */
+  const AHORA = Date.parse("2026-12-10T20:00:00Z");
+  const hace = (horas) => new Date(AHORA - horas * 3_600_000).toISOString();
+
+  await prueba("12 h: un caso raro sin respuesta en más de 12 h se planea como asumida (con su opción) y no se vuelve a preguntar", async () => {
+    const { preguntas, crm } = crmFalso();
+    const previas = [{ pregunta: "¿Qué pasa si la clienta no contesta?", categoria: "caso_raro", ronda: 1, cuando: hace(13), sigueCon: "esperar un día" }];
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Mejorar un texto", { resultado: { preguntasPrevias: previas } }), crm, { ahora: () => AHORA });
+    assert.match(r.salida.plan, /PLAN para/, "se planea, no se frena");
+    assert.equal(preguntas.length, 0, "no se vuelve a preguntar");
+    assert.equal(r.plan.length, 1);
+    const prompt = r.plan[0].prompt;
+    assert.ok(prompt.includes("Lo que asumí"));
+    assert.ok(prompt.includes("más de 12 horas sin respuesta"));
+    assert.ok(prompt.includes("¿Qué pasa si la clienta no contesta? — opción recomendada: esperar un día"));
+  });
+
+  await prueba("12 h: con menos de 12 h todavía no se asume; una pregunta de plata, aunque lleve días, sigue esperando (no se asume)", async () => {
+    const { preguntas, crm } = crmFalso();
+    const previas = [
+      { pregunta: "¿Qué pasa si la clienta no contesta?", categoria: "caso_raro", ronda: 1, cuando: hace(11) },
+      { pregunta: "¿Cuánto es el abono mínimo?", categoria: "plata", ronda: 2, cuando: hace(72) },
+    ];
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Mejorar un texto", { resultado: { preguntasPrevias: previas } }), crm, { ahora: () => AHORA });
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(preguntas.length, 0);
+    assert.ok(!r.plan[0].prompt.includes("más de 12 horas"), "ninguna se asumió por tiempo");
+    assert.ok(!r.plan[0].prompt.includes("¿Cuánto es el abono mínimo?"), "la de plata no se escribe como asumida");
+  });
+
+  await prueba("12 h: la de plata se sigue avisando con su opción aunque haya un caso raro asumido por tiempo", async () => {
+    const { preguntas, crm } = crmFalso();
+    const previas = [{ pregunta: "¿Qué pasa si la clienta no contesta?", categoria: "caso_raro", ronda: 1, cuando: hace(20) }];
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Subir el abono [falta-plata]", { resultado: { preguntasPrevias: previas } }), crm, { ahora: () => AHORA });
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.deepEqual(preguntas.map(([, datos]) => datos.categoria), ["plata"], "plata sigue yendo al dueño");
+    assert.ok(r.plan[0].prompt.includes("más de 12 horas sin respuesta") && r.plan[0].prompt.includes("¿Cuánto es el abono mínimo? — sigue con: 30 % del valor"));
+  });
+
+  await prueba("12 h: lo ya respondido no se asume ni se vuelve a preguntar", async () => {
+    const { preguntas, crm } = crmFalso();
+    const previas = [{ pregunta: "¿Qué pasa si la clienta no contesta?", categoria: "caso_raro", ronda: 1, cuando: hace(20), respondidaEn: hace(15), respuesta: "esperar dos días" }];
+    const r = await correr(REPO_SIN_MANUALES, tarjetaCon("Mejorar un texto", { resultado: { preguntasPrevias: previas } }), crm, { ahora: () => AHORA });
+    assert.match(r.salida.plan, /PLAN para/);
+    assert.equal(preguntas.length, 0);
+    assert.ok(!r.plan[0].prompt.includes("más de 12 horas"));
+  });
+
   await prueba("con una ronda vieja ya contestada: igual se avisa la duda nueva y se sigue", async () => {
     const { preguntas, crm } = crmFalso();
     const viejas = [{ pregunta: "otra pregunta", categoria: "politica", ronda: 1, cuando: "2026-11-29T10:00:00Z", respondidaEn: "2026-11-29T11:00:00Z" }];

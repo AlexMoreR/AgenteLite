@@ -61,6 +61,7 @@ import {
   esDecisionYaAnotada,
   esReintentoDeLaTarjeta,
   promptDeRevisionPrevia,
+  preguntasQueSeAsumenPorTiempo,
   seLePreguntaAlDueno,
   supuestosDelPlan,
   TOPE_DE_RONDAS,
@@ -894,8 +895,11 @@ function instruccionDeOtroRepo(repo) {
  * 8-dic-2026 las de caso raro y clienta, que no se preguntan: `sinPreguntar`); vacío sin ellas.
  */
 export function bloqueDeLoQueAsumi(asumido) {
-  const lista = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
-  if (!lista.length) return "";
+  const todas = (Array.isArray(asumido) ? asumido : []).filter((decision) => decision?.pregunta);
+  if (!todas.length) return "";
+  // 10-dic-2026 (regla de las 12 h): preguntas de caso raro o de la clienta que el dueño no contestó en más de 12 h.
+  const vencidas = todas.filter((decision) => decision.pasaron12h);
+  const lista = todas.filter((decision) => !decision.pasaron12h);
   // 9-dic-2026: lo que ya se le avisó al dueño por WhatsApp con su opción (`sigueCon`): se planea con esa opción y queda en «Lo que asumí».
   const avisadas = lista.filter((decision) => decision.sigueCon);
   const otras = lista.filter((decision) => !decision.sigueCon);
@@ -937,6 +941,14 @@ export function bloqueDeLoQueAsumi(asumido) {
             ? `- (${decision.categoria}) ${decision.pregunta} — el intento anterior asumió ${decision.anterior} y falló: no lo vuelvas a asumir`
             : `- (${decision.categoria}) ${decision.pregunta}`,
         ),
+      ].join("\n"),
+    );
+  }
+  if (vencidas.length) {
+    bloques.push(
+      [
+        `Estas decisiones del dueño no están escritas y se le preguntaron hace más de ${12} horas sin respuesta (son de caso raro o de lo que ve la clienta, sin precios, envíos, garantía ni promesas). La tarjeta no espera más: no se las vuelvas a preguntar. Planea con la opción recomendada y escribe en el plan una sección "Lo que asumí:" con cada una y la opción que tomaste, para que el dueño la pueda corregir:`,
+        ...vencidas.map((decision) => `- (${decision.categoria}) ${decision.pregunta} — opción recomendada: ${decision.opcion}`),
       ].join("\n"),
     );
   }
@@ -1480,9 +1492,13 @@ async function terminarLaParteDeLaNube(contexto, tarjeta, { repo, rama, base, la
     if (contexto.orquestador === true && resultado.main) {
       if (laSesionSubeAMain(tarjeta, repo)) {
         if (!(await commitEstaEnMain(repo, resultado.main))) {
-          throw new ErrorDeEtapa(
-            `La sesión de ${nombreDelProyecto(repo)} dejó main=${resultado.main} en su commit "resultado:", pero ese commit no está en main (${repo.remoto}/${repo.ramaBase}). No se subió nada.\nSesión de la nube: ${lanzado.link}`,
-            { categoria: "nube_sin_resultado" },
+          // `sesionViva`: la sesión sí respondió (no murió): sigue el camino de reparación de siempre, no la relanza como sesión muerta.
+          throw Object.assign(
+            new ErrorDeEtapa(
+              `La sesión de ${nombreDelProyecto(repo)} dejó main=${resultado.main} en su commit "resultado:", pero ese commit no está en main (${repo.remoto}/${repo.ramaBase}). No se subió nada.\nSesión de la nube: ${lanzado.link}`,
+              { categoria: "nube_sin_resultado" },
+            ),
+            { sesionViva: true },
           );
         }
         registro.info(`la sesión de ${nombreDelProyecto(repo)} subió la tarjeta a main (${resultado.main.slice(0, 10)}): comprobado con git`);
@@ -1855,6 +1871,15 @@ async function manualesParaLaRevisionPrevia(repo, tarjeta) {
  * (409) o falla la red, queda una línea en el registro y se planea como siempre.
  */
 export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
+  // Regla de las 12 h (10-dic-2026, decisiones-del-dueno.mjs): caso raro y clienta (sin plata ni promesas; también SEO) sin respuesta en más de 12 h
+  // se planean con la opción recomendada y quedan en «Lo que asumí»; plata y política siguen esperando. Nunca se vuelve a preguntar lo ya respondido.
+  const porTiempo = preguntasQueSeAsumenPorTiempo(tarjeta, contexto.ahora?.() ?? Date.now());
+  for (const asumida of porTiempo) contexto.registro?.info?.(`"${tarjeta.titulo}": la pregunta (${asumida.categoria}) lleva ${asumida.horas} h sin respuesta; se planea con la opción recomendada y queda en «Lo que asumí»`);
+  const previa = await revisarDecisionesSinElTiempo(contexto, tarjeta, porTiempo);
+  return porTiempo.length ? { ...previa, asumido: [...porTiempo, ...(previa.asumido ?? [])] } : previa;
+}
+
+async function revisarDecisionesSinElTiempo(contexto, tarjeta, porTiempo) {
   const { config, registro, crm } = contexto;
   try {
     if (typeof crm?.preguntar !== "function") return { asumido: [] };
@@ -1923,7 +1948,7 @@ export async function revisarDecisionesAntesDePlanear(contexto, tarjeta) {
     }
     if (texto === null) return { asumido: [] };
 
-    const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas });
+    const decision = decidirAntesDePlanear({ revision: texto, rondasHechas, respuestaDelDueno: respuestas, asumidasPorTiempo: porTiempo });
     if (decision.accion !== "avisar_y_seguir") {
       if (decision.asumido.length) {
         const porque = decision.asumido.every((una) => una.sinPreguntar) ? "son decisiones que no se le preguntan al dueño" : `ya hizo ${rondasHechas} ronda(s) de preguntas`;

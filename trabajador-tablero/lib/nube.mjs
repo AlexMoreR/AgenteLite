@@ -677,7 +677,8 @@ const LINKS_DE_SESION = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]+/g;
 const idDeLaSesion = (link) => String(link ?? "").match(ID_DE_SESION)?.[0] ?? null;
 
 /** ¿La tarjeta ya tiene un intento en que la nube no dio señal (nube_sin_resultado)? Entonces el siguiente abre una sesión nueva. */
-export const tuvoNubeSinSenal = (tarjeta) => (tarjeta?.ultimosIntentos ?? []).some((intento) => intento?.categoria === "nube_sin_resultado");
+// 10-dic-2026: la fila `sesion_muerta` (la sesión murió y no cuenta como intento) también obliga a abrir una sesión nueva.
+export const tuvoNubeSinSenal = (tarjeta) => (tarjeta?.ultimosIntentos ?? []).some((intento) => intento?.categoria === "nube_sin_resultado" || intento?.categoria === "sesion_muerta");
 
 /**
  * Los links de las sesiones de la nube que ya usaron los intentos anteriores de la tarjeta: los que traen sus causas (la de la

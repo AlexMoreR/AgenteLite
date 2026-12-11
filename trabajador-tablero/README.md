@@ -1009,11 +1009,30 @@ agotado se suelta sin usar Claude, el respaldo de Claude) y la alerta de uso de 
 - `lib/diagnostico.mjs`: clasifica una falla, decide (reparar, partir, esperar, escalar) y escribe el resumen de 3 líneas.
 - `lib/medir.mjs`, `lib/candado-de-build.mjs`, `lib/recoger-errores.mjs`: medir el tamaño y las dependencias antes de planear, que los builds no choquen y recoger los errores viejos (ver arriba).
 - `lib/atasco.mjs`: detecta una sesión quieta (sin archivos ni procesador por 15 min).
-- `lib/sin-latido.mjs` (18-nov-2026): cada 15 min (sin Claude) mira las tarjetas que este Coordinador tomó; la que lleva más de 30 min
-  sin señal (último latido, en `<carpetaTrabajo>/sin-latido.json`) y no es de una sesión viva se suelta sola una vez a la fila (desde
-  main); la 2.ª vez, ERROR y UN WhatsApp al dueño (`crm.aviso` "necesita"); si dejó una pregunta ("pregunta:" en su rama), ERROR con la
-  pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola lo que quedó a medias, sin contar como
-  intento. Se cambia con `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 30 }` en `config.local.json` (opcional).
+- `lib/sin-latido.mjs` (18-nov-2026; 10-dic-2026: **10 min** sin señal, antes 30): cada 15 min (sin Claude) mira las tarjetas que este
+  Coordinador tomó; la que lleva más de **10 min** sin señal (último latido, en `<carpetaTrabajo>/sin-latido.json`) y no es de una sesión
+  viva se suelta sola a la fila como **`sesion_muerta`** y se lanza en una **sesión nueva** desde main. Una sesión muerta **no cuenta como
+  intento ni como espera seguida y nunca termina en ERROR** por esa causa (ya no hay "segunda vez" ni WhatsApp de este lado; si la misma
+  tarjeta muere muchas veces seguidas, el CRM avisa al dueño). Una sesión suya que sigue viva y latiendo nunca se toca; si el CRM rechaza
+  su latido (409: ya la soltó, o la tiene otra sesión; cada latido lleva `tomadaEn`), la sesión se corta sin llamar a `/error`. Si dejó una
+  pregunta ("pregunta:" en su rama), ERROR con la pregunta, sin reintento. Con el CRM caído (502) no suelta nada. Al arrancar retoma sola
+  lo que quedó a medias (también `sesion_muerta`). Se cambia con `"sinLatido": { "revisarCadaMinutos": 15, "minutosSinSenal": 10 }` en
+  `config.local.json` (opcional).
+- **La nube sin señal, ahora una sesión muerta** (10-dic-2026, `lib/bucle.mjs` `repararSinAnotar`): cuando una construcción en la nube
+  falla con `nube_sin_resultado` (cualquier paso de la revisión: `nunca_lanzo`, `sin_senal`, `solo_inicio`…), la tarjeta se suelta con la
+  categoría `sesion_muerta` y el intento siguiente abre una **sesión nueva** (`tuvoNubeSinSenal` también cuenta esa fila; nunca se reusa
+  el link de una sesión anterior). **No cuenta como intento, no gasta reparación y no termina en ERROR** por esta causa; queda en el
+  historial como `sesion_muerta` «no cuenta» y en la bitácora de incidentes. Una etapa que se pasa de su tiempo máximo (20 / 90 / 180 min)
+  con la sesión viva (`tiempo_agotado`) y la que dejó `main=` sin estar en main siguen como antes; los tiempos y el tope de 3 reparaciones
+  no cambian.
+- **Señal de recuperación** (10-dic-2026, `lib/latido.mjs`): si la respuesta del latido del Coordinador trae `recuperate: true` (el
+  vigilante de la fila del CRM vio la fila parada), el Coordinador revisa YA las sesiones sin señal (`planificador.recuperarDeLaSenal()`),
+  suelta las muertas, olvida las esperas calculadas y despierta el bucle para recalcular la fila y volver a pedir tarea. Queda en el
+  registro: «Señal de recuperación del CRM: revisé las sesiones sin señal, solté N…» (`lineaDeRecuperacion`, `lib/diagnostico.mjs`).
+  Un fallo ahí nunca hace fallar el latido.
+- **Regla de las 12 h** (10-dic-2026, `lib/decisiones-del-dueno.mjs`): una pregunta previa de `caso_raro`, de `clienta` que no toca precios,
+  envíos, garantía ni promesas, o de SEO (tratada como `caso_raro`) que lleva **más de 12 h sin respuesta** se planea con la opción
+  recomendada y queda escrita en «Lo que asumí»; **plata y política siguen esperando**. Lo ya respondido no se vuelve a preguntar.
 - `lib/resolver-choque.mjs`: la sesión corta de Claude que junta solo los archivos en conflicto del rebase y sus comprobaciones.
 - `lib/git.mjs`, `lib/procesos.mjs`, `lib/zonas.mjs`, `lib/crm.mjs`, `lib/config.mjs`, `lib/registro.mjs`.
 - La API del lado del CRM: `src/app/api/trabajador/tablero/*` y `src/features/tableros-inteligentes/services/trabajador.ts`;

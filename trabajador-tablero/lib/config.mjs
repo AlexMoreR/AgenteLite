@@ -750,7 +750,7 @@ export function completarConfig(datos, base = process.cwd()) {
     // 18-nov-2026 (lib/sin-latido.mjs): cada cuánto se mira si las tarjetas tomadas siguen vivas y cuántos minutos sin señal es "sesión muerta".
     sinLatido: {
       revisarCadaMinutos: minutosPositivos(datos.sinLatido?.revisarCadaMinutos, 15),
-      minutosSinSenal: minutosPositivos(datos.sinLatido?.minutosSinSenal, 30),
+      minutosSinSenal: minutosPositivos(datos.sinLatido?.minutosSinSenal, 10),
     },
     git: {
       nombre: typeof datos.git?.nombre === "string" ? datos.git.nombre : "Coordinador Tablero IA",

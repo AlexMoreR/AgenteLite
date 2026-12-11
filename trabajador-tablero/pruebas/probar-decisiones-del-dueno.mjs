@@ -2,7 +2,7 @@
 //   node trabajador-tablero/pruebas/probar-decisiones-del-dueno.mjs   (también corre dentro de npm run test:trabajador-tablero)
 import assert from "node:assert/strict";
 import { completarConfig } from "../lib/config.mjs";
-import { CATEGORIAS_DE_DECISION, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, promptDeRevisionPrevia, seLePreguntaAlDueno, esPreguntaTecnica } from "../lib/decisiones-del-dueno.mjs";
+import { CATEGORIAS_DE_DECISION, HORAS_PARA_ASUMIR, OPCION_POR_DEFECTO, TOPE_DE_LETRAS_DE_LA_PREGUNTA, TOPE_DE_RONDAS, decidirAntesDePlanear, leerRevisionPrevia, preguntasQueSeAsumenPorTiempo, promptDeRevisionPrevia, seAsumeAlPasarElTiempo, seLePreguntaAlDueno, esPreguntaTecnica } from "../lib/decisiones-del-dueno.mjs";
 import { bloqueDeLoQueAsumi } from "../lib/etapas.mjs";
 import { MODELOS_POR_DEFECTO, MODELO_DE_LA_REVISION_PREVIA } from "../lib/modelos.mjs";
 
@@ -163,4 +163,76 @@ prueba("9-dic (T-1243): lo técnico nunca se le pregunta al dueño, ni marcado c
   assert.equal(r.accion, "avisar_y_seguir");
   assert.equal(r.categoria, "plata");
   assert.ok(promptDeRevisionPrevia({ tarjeta: { titulo: "x", detalle: "y" }, manuales: [] }).includes("NUNCA pongas como FALTA algo técnico"));
+});
+
+// ---- Regla de las 12 h (10-dic-2026) ----------------------------------------------------------------------------------------------------
+
+const AHORA = Date.parse("2026-12-10T20:00:00Z");
+const hace = (horas) => new Date(AHORA - horas * 3_600_000).toISOString();
+const ronda = (categoria, pregunta, horas, extra = {}) => ({ pregunta, categoria, ronda: 1, cuando: hace(horas), ...extra });
+const conRondas = (...rondas) => ({ resultado: { preguntasPrevias: rondas } });
+
+prueba("12 h: qué se asume al pasar el tiempo: caso raro, clienta sin plata y SEO; plata, política y lo que toca plata siguen esperando", () => {
+  assert.equal(HORAS_PARA_ASUMIR, 12);
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "caso_raro", pregunta: "¿Qué pasa si la clienta no contesta?" }), true);
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "clienta", pregunta: "¿Qué texto ve la clienta en el botón?" }), true);
+  // SEO se trata como caso_raro (regla del dueño), salvo que toque precios, envíos, garantía o promesas.
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "politica", pregunta: "¿Cambio el título SEO de la página de mesas?" }), false, "política espera aunque diga SEO");
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "caso_raro", pregunta: "¿Cambio el título SEO?" }), true);
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "clienta", pregunta: "¿Ponemos el precio en el SEO de la página?" }), false);
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "clienta", pregunta: "¿Qué ve la clienta del envío gratis?" }), false, "toca envíos: sigue esperando");
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "plata", pregunta: "¿Cuánto es el abono?" }), false);
+  assert.equal(seAsumeAlPasarElTiempo({ categoria: "politica", pregunta: "¿Se aceptan devoluciones?" }), false);
+});
+
+prueba("12 h: caso_raro o clienta con más de 12 h sin respuesta se planea como asumida con la opción recomendada; menos de 12 h, no", () => {
+  const caso = "¿Qué pasa si la clienta no contesta?";
+  const tarjeta = { id: "t", ...conRondas(ronda("caso_raro", caso, 13, { sigueCon: "esperar un día" })) };
+  const [asumida] = preguntasQueSeAsumenPorTiempo(tarjeta, AHORA);
+  assert.deepEqual([asumida.categoria, asumida.pregunta, asumida.pasaron12h, asumida.opcion, asumida.horas], ["caso_raro", caso, true, "esperar un día", 13]);
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 11.9)) }, AHORA), [], "11 h 54 min: todavía espera");
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 12)) }, AHORA), [], "justo 12 h no pasa: es más de 12 h");
+  assert.equal(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("clienta", "¿Qué ve la clienta al pagar?", 30)) }, AHORA).length, 1);
+  // Sin la opción guardada se usa la recomendada por defecto.
+  assert.equal(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 20)) }, AHORA)[0].opcion, OPCION_POR_DEFECTO);
+});
+
+prueba("12 h: plata y política siguen esperando aunque lleven días sin respuesta", () => {
+  const tarjeta = { id: "t", ...conRondas(ronda("plata", "¿Cuánto es el abono mínimo?", 72), { ...ronda("politica", "¿Se devuelve el abono?", 100), ronda: 2 }) };
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo(tarjeta, AHORA), []);
+});
+
+prueba("12 h: no vuelve a preguntar lo ya respondido (ni lo asume)", () => {
+  const caso = "¿Qué pasa si la clienta no contesta?";
+  // Respondida en su propia ronda.
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 20, { respondidaEn: hace(2), respuesta: "esperar" })) }, AHORA), []);
+  // Respondida con la respuesta del dueño de la tarjeta, aunque la ronda no esté marcada.
+  const conRespuesta = { id: "t", ...conRondas(ronda("caso_raro", caso, 20)), respuestaDelDueno: { pregunta: caso, texto: "esperar dos días", cuando: hace(1) } };
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo(conRespuesta, AHORA), []);
+  // La misma pregunta dos veces en el historial se asume una sola vez.
+  assert.equal(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 30), { ...ronda("caso_raro", caso, 20), ronda: 2 }) }, AHORA).length, 1);
+  // Sin fecha o sin historial: nada.
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas({ pregunta: caso, categoria: "caso_raro", ronda: 1 }) }, AHORA), []);
+  assert.deepEqual(preguntasQueSeAsumenPorTiempo({ id: "t" }, AHORA), []);
+});
+
+prueba("12 h: la revisión no vuelve a preguntar lo que ya se asumió por tiempo; plata sí se sigue preguntando", () => {
+  const caso = "¿Qué pasa si la clienta no contesta?";
+  const asumidas = preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", caso, 20)) }, AHORA);
+  const revision = `FALTA: caso_raro | 3 | ${caso} | esperar un día\nFALTA: plata | 2 | ¿Cuánto es el abono mínimo? | 30 %`;
+  const r = decidirAntesDePlanear({ revision: leerRevisionPrevia(revision), rondasHechas: 1, asumidasPorTiempo: asumidas });
+  assert.equal(r.accion, "avisar_y_seguir");
+  assert.equal(r.categoria, "plata", "la de plata sigue esperando respuesta");
+  assert.ok(![r.pregunta, ...r.asumido.map((una) => una.pregunta)].includes(caso), "lo asumido por tiempo no entra otra vez");
+  // Sin otra pregunta pendiente, solo se planea.
+  assert.equal(decidirAntesDePlanear({ revision: leerRevisionPrevia(`FALTA: caso_raro | 3 | ${caso} | esperar un día`), asumidasPorTiempo: asumidas }).accion, "planear");
+});
+
+prueba("12 h: «Lo que asumí» lleva la pregunta vencida con su opción y dice que pasaron más de 12 horas", () => {
+  const asumidas = preguntasQueSeAsumenPorTiempo({ id: "t", ...conRondas(ronda("caso_raro", "¿Qué pasa si la clienta no contesta?", 20, { sigueCon: "esperar un día" })) }, AHORA);
+  const texto = bloqueDeLoQueAsumi(asumidas);
+  assert.match(texto, /más de 12 horas sin respuesta/);
+  assert.match(texto, /\(caso_raro\) ¿Qué pasa si la clienta no contesta\? — opción recomendada: esperar un día/);
+  assert.match(texto, /Lo que asumí/);
+  assert.doesNotMatch(texto, /Ya se le avisaron por WhatsApp/);
 });

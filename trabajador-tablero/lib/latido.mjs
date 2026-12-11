@@ -6,6 +6,7 @@
 //   - Nunca hay dos latidos en vuelo: si el anterior no volvió, se salta el turno.
 //   - Si el CRM deja de recibirlo más de 2 minutos, el panel dice "Coordinador apagado o sin conexión".
 import { areaPermitidaDeConfig } from "./area-permitida.mjs";
+import { lineaDeRecuperacion } from "./diagnostico.mjs";
 import { leerCarga } from "./recursos.mjs";
 
 export const CADA_SEGUNDOS_DEL_LATIDO = 15;
@@ -85,6 +86,22 @@ export function crearLatido({ crm, config, registro, planificador, medidor, cada
   let enVuelo = false;
   let ultimoFallo = "";
 
+  let recuperando = false;
+  /** Atiende la señal de recuperación: una a la vez; lo que haga queda en el registro (y en la bitácora de la sesión). Nunca lanza. */
+  async function recuperar() {
+    if (recuperando || typeof planificador.recuperarDeLaSenal !== "function") return;
+    recuperando = true;
+    try {
+      registro.aviso("recuperación: el CRM vio la fila parada; reviso las sesiones sin señal y vuelvo a pedir tarea");
+      const hechas = await planificador.recuperarDeLaSenal();
+      registro.info(lineaDeRecuperacion(hechas));
+    } catch (error) {
+      registro.aviso(`recuperación: no pude atender la señal (${String(error?.message ?? error).split("\n")[0]}); el bucle sigue como siempre`);
+    } finally {
+      recuperando = false;
+    }
+  }
+
   async function latirYa() {
     if (enVuelo) return false;
     enVuelo = true;
@@ -98,6 +115,9 @@ export function crearLatido({ crm, config, registro, planificador, medidor, cada
       const respuesta = await crm.latidoDelCoordinador(cuerpo);
       // El CRM devuelve el interruptor y el umbral de la pausa por uso (los que se cambian en el panel).
       if (respuesta?.pausaUso) planificador.ajustarPausaUso?.(respuesta.pausaUso);
+      // 10-dic-2026: la señal de recuperación (vigilante de la fila del CRM): revisar sesiones sin señal, soltarlas, recalcular la fila y volver a pedir tarea.
+      // Va aparte del latido (sin esperarla): un fallo ahí nunca hace fallar el latido ni frena el bucle.
+      if (respuesta?.recuperate === true) void recuperar();
       if (ultimoFallo) registro.info("el latido al CRM volvió a funcionar");
       ultimoFallo = "";
       return true;
@@ -115,5 +135,5 @@ export function crearLatido({ crm, config, registro, planificador, medidor, cada
   reloj.unref?.();
   void latirYa();
 
-  return { latirYa, parar: () => clearInterval(reloj) };
+  return { latirYa, recuperar, parar: () => clearInterval(reloj) };
 }

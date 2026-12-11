@@ -51,6 +51,8 @@ export const COMO_SE_RESOLVIO = {
   esperar_dependencia: "se espera a la tarjeta de la que depende, sin reparar ni gastar intento",
   // 29-nov-2026: la decisión es del dueño.
   pregunta_al_dueno: "se le pregunta al dueño antes de planear",
+  // 10-dic-2026: la sesión murió: la tarjeta vuelve a la fila en una sesión nueva, sin contar intento ni pasar a ERROR.
+  sesion_muerta: "se lanza en una sesión nueva; no cuenta como intento ni pasa a ERROR",
 };
 
 /** De cuántos intentos se habla en la línea "Qué se intentó" (el tope de reparaciones del CRM). */

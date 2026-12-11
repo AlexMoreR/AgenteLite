@@ -52,6 +52,9 @@ export const CATEGORIAS = [
   "depende_de_sin_main",
   // 29-nov-2026 («preguntar antes de planear»): al agente le faltó una decisión del dueño y asumió algo. No cuenta como intento.
   "decision_faltante",
+  // 10-dic-2026: la sesión murió (sin latido, o la nube no dio señal / nunca lanzó). La tarjeta vuelve a la fila en una sesión nueva: NO cuenta
+  // como intento ni como espera seguida y nunca termina en ERROR por esta causa. Igual que en el CRM (reglas-trabajador.ts).
+  "sesion_muerta",
   "otra",
 ];
 
@@ -72,7 +75,7 @@ const CON_EL_LINK = [...SIN_REPARACION_AUTOMATICA, "nube_sin_resultado"];
  * Las que no son de la tarea (ya tienen su tope de esperas): no cuentan para "la misma causa 2 veces". El choque con main
  * (31-oct-2026) tampoco: es main que cambió mientras tanto, no la tarea; tiene su propio tope (TOPE_DE_CHOQUES_SEGUIDOS).
  */
-const AJENAS_A_LA_TAREA = ["limite_claude", "pc_sobrecargado", "carpeta_trabada", "coordinador_cortado", "choca_con_main"];
+const AJENAS_A_LA_TAREA = ["limite_claude", "pc_sobrecargado", "carpeta_trabada", "coordinador_cortado", "choca_con_main", "sesion_muerta"];
 
 /**
  * Con cuántas fallas previas de la MISMA categoría (en los intentos de la tarjeta) ya no se repara: se escala. 25-nov-2026
@@ -263,6 +266,7 @@ const CAUSA_BASE = {
   choque_de_logica: "Lo nuevo de main y el cambio de la tarea no encajan (choque de lógica)",
   repo_equivocado: "El plan nombra archivos de otro repo (repo equivocado)",
   decision_faltante: "Al agente le faltó una decisión del dueño y asumió algo",
+  sesion_muerta: "La sesión murió (dejó de dar señal): se vuelve a lanzar en una sesión nueva y no cuenta como intento",
   depende_de_sin_main: "Depende de una tarjeta HECHA a mano o FALLIDA cuyo código no está en main",
   otra: "No se reconoció la causa",
 };
@@ -735,7 +739,7 @@ export const TOPE_DE_INTENTOS_REALES = 2;
 export const MARCA_DE_CAUSA_EXTERNA = "[causa externa]";
 
 /** Categorías que NO son falla de la tarea: no cuentan como intento real. */
-const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante"]);
+const NO_CUENTAN_COMO_INTENTO = new Set(["limite_claude", "choca_con_main", "esperar_dependencia", "pc_sobrecargado", "carpeta_trabada", "sin_sesion", "decision_faltante", "sesion_muerta"]);
 
 /** ¿Este intento guardado cuenta como intento real? (sin mirar dónde empezó la cuenta; ver intentosRealesDe) */
 function cuentaComoIntentoReal(intento) {
@@ -1230,6 +1234,7 @@ export const NECESITA = {
   choque_de_logica: (c) => `Lo nuevo de main no encaja con lo pedido${enArchivo(c)}${porCausa(c)}: ¿cambio lo pedido, la parto o la cierro?`,
   zona: "Leer el motivo (No sube: …): si el envío a clientes no se pidió, aclarar el plan y aprobar de nuevo; si sí se pidió, subirlo a mano.",
   decision_faltante: "Leer qué asumió el agente y, si no es lo que quieres, responder en la tarjeta.",
+  sesion_muerta: "No hace falta hacer nada: la tarea vuelve a la fila y se lanza en una sesión nueva.",
   otra: (c) => `Falló${enArchivo(c)}${porCausa(c)}: ${DECIDE}`,
 };
 
@@ -1455,4 +1460,19 @@ export function comandoDeLogsDesde(comando, desde) {
   const iso = new Date(ms).toISOString();
   const sin = texto.replace(/\s--since(?:=|\s+)\S+/g, "");
   return sin.replace(/\bdocker\s+logs\b/, (aca) => `${aca} --since ${iso}`);
+}
+
+/**
+ * LA SEÑAL DE RECUPERACIÓN (10-dic-2026, parte 4 de «que la fila nunca se quede parada en silencio»): el CRM la manda en la respuesta del
+ * latido cuando vigilarLaFila vio la fila parada. El Coordinador revisa las sesiones sin señal, las suelta, recalcula la fila y vuelve a pedir
+ * tarea. Esta línea es la que queda en el registro y la bitácora del diagnóstico: qué se encontró y qué se hizo. Puro.
+ * `hechas`: lo que devuelve la guardia sin señal ({ sueltas, errores, preguntas }).
+ */
+export function lineaDeRecuperacion(hechas = {}) {
+  const sueltas = Array.isArray(hechas.sueltas) ? hechas.sueltas.length : 0;
+  const preguntas = Array.isArray(hechas.preguntas) ? hechas.preguntas.length : 0;
+  const revisadas = sueltas
+    ? `solté ${sueltas} sesión(es) sin señal (sesion_muerta, no cuentan como intento)`
+    : "no encontré sesiones sin señal que soltar";
+  return `Señal de recuperación del CRM: revisé las sesiones sin señal, ${revisadas}${preguntas ? `, ${preguntas} con una pregunta del agente` : ""}, recalculé la fila y volví a pedir tarea.`;
 }

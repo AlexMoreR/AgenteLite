@@ -58,6 +58,55 @@ export function seLePreguntaAlDueno(decision) {
   return false;
 }
 
+/** Horas sin respuesta del dueño (10-dic-2026) a partir de las cuales una pregunta previa de caso raro o de la clienta se da por asumida. */
+export const HORAS_PARA_ASUMIR = 12;
+const SEO = /\bseo\b/i;
+
+/**
+ * REGLA DE LAS 12 H (10-dic-2026): ¿esta pregunta previa, sin respuesta, es de las que se asumen cuando pasa el tiempo?
+ * Sí: caso_raro, clienta que no toca precios, envíos, garantía ni promesas, y SEO (regla del dueño: el agente decide solo salvo precios, envíos,
+ * garantía o promesas), que se trata como caso_raro. No: plata y política (y lo que toque plata o promesas): siguen esperando al dueño.
+ * Una pregunta técnica tampoco se pregunta nunca y también se asume.
+ */
+export function seAsumeAlPasarElTiempo({ categoria, pregunta } = {}) {
+  const texto = String(pregunta ?? "");
+  if (TOCA_PLATA_O_PROMESAS.test(texto)) return false;
+  if (categoria === "caso_raro") return true;
+  if (categoria === "clienta") return true;
+  // SEO tratado como caso_raro: solo cuando no la marcaron de plata ni de política.
+  if (SEO.test(texto) && categoria !== "plata" && categoria !== "politica") return true;
+  return false;
+}
+
+/**
+ * Las preguntas previas que llevan MÁS de 12 h sin respuesta y ya se asumen (ver seAsumeAlPasarElTiempo): se planean con la opción recomendada y
+ * quedan escritas en «Lo que asumí». -> [{ categoria, importancia, pregunta, pasaron12h: true, opcion, horas }]. `ahora`: ms o fecha (por defecto, ahora).
+ * Lee `resultado.preguntasPrevias` (cada una con `cuando` y, si ya contestó, `respondidaEn`). Lo ya respondido no cuenta: no se vuelve a preguntar.
+ */
+export function preguntasQueSeAsumenPorTiempo(tarjeta, ahora = Date.now()) {
+  const ms = ahora instanceof Date ? ahora.getTime() : Number(ahora);
+  const historial = Array.isArray(tarjeta?.resultado?.preguntasPrevias) ? tarjeta.resultado.preguntasPrevias : [];
+  const vistas = [];
+  for (const ronda of historial) {
+    if (!ronda || typeof ronda !== "object" || ronda.respondidaEn || !ronda.pregunta) continue;
+    const desde = Date.parse(String(ronda.cuando ?? ""));
+    if (!Number.isFinite(desde) || !Number.isFinite(ms) || ms - desde <= HORAS_PARA_ASUMIR * 3_600_000) continue;
+    if (!seAsumeAlPasarElTiempo({ categoria: ronda.categoria, pregunta: ronda.pregunta })) continue;
+    // Si el dueño ya contestó esa misma pregunta en otra ronda, no hay nada que asumir.
+    if (respuestasDeLaTarjeta(tarjeta).some((respuesta) => esLaMismaPregunta(respuesta.pregunta, ronda.pregunta))) continue;
+    if (vistas.some((otra) => esLaMismaPregunta(otra.pregunta, ronda.pregunta))) continue;
+    vistas.push({
+      categoria: ronda.categoria,
+      importancia: 3,
+      pregunta: String(ronda.pregunta).replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_PREGUNTA),
+      pasaron12h: true,
+      opcion: String(ronda.sigueCon ?? "").replace(/\s+/g, " ").trim().slice(0, TOPE_DE_LETRAS_DE_LA_OPCION) || OPCION_POR_DEFECTO,
+      horas: Math.floor((ms - desde) / 3_600_000),
+    });
+  }
+  return vistas;
+}
+
 const CLAVES = Object.keys(CATEGORIAS_DE_DECISION);
 const TOPE_DE_LETRAS_DE_UN_MANUAL = 12000;
 
@@ -151,7 +200,7 @@ function respuestasDe(valor) {
  * Solo se avisa lo que pide seLePreguntaAlDueno (plata, política y la clienta con precios, envíos, garantía o promesas); lo demás se
  * asume en silencio (`sinPreguntar: true`). Las demás dudas pendientes viajan en `asumido` para quedar escritas en «Lo que asumí».
  */
-export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDelDueno } = {}) {
+export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDelDueno, asumidasPorTiempo = [] } = {}) {
   const leida = typeof revision === "string" ? leerRevisionPrevia(revision) : revision;
   const faltan = Array.isArray(leida?.faltan) ? leida.faltan : [];
   const yaDecididas = new Set((Array.isArray(leida?.yaDecididas) ? leida.yaDecididas : []).map((decidida) => decidida.categoria));
@@ -161,7 +210,9 @@ export function decidirAntesDePlanear({ revision, rondasHechas = 0, respuestaDel
     .map((falta, orden) => ({ ...falta, orden }))
     .filter((falta) => CLAVES.includes(falta.categoria) && falta.pregunta)
     .filter((falta) => !yaDecididas.has(falta.categoria))
-    .filter((falta) => !respuestas.some((respuesta) => esLaMismaPregunta(falta.pregunta, respuesta.pregunta)));
+    .filter((falta) => !respuestas.some((respuesta) => esLaMismaPregunta(falta.pregunta, respuesta.pregunta)))
+    // 10-dic-2026: lo que ya pasó las 12 h sin respuesta se asume (etapas.mjs lo escribe en «Lo que asumí»): no se vuelve a preguntar.
+    .filter((falta) => !(Array.isArray(asumidasPorTiempo) ? asumidasPorTiempo : []).some((asumida) => esLaMismaPregunta(falta.pregunta, asumida.pregunta)));
 
   if (pendientes.length === 0) return { accion: "planear", asumido: [] };
 

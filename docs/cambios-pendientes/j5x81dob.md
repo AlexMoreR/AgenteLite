@@ -1,0 +1,4 @@
+## Advertencias de operación
+- `coordinador_sesion_muerta`: el Coordinador (aizen1) da por muerta una sesión suya sin latido a los 10 min (antes 30): la tarjeta vuelve a la fila como `sesion_muerta` y se lanza en una sesión nueva. No cuenta como intento ni como espera seguida y nunca termina en ERROR por eso, así que una tarjeta que muere sin parar se repite hasta que el CRM avise al dueño (3.ª muerte seguida). Lo mismo pasa con `nube_sin_resultado` y `nunca_lanzo`.
+- `coordinador_senal_recuperacion`: si la respuesta del latido del Coordinador trae `recuperate: true`, el Coordinador revisa las sesiones sin señal, las suelta y vuelve a pedir tarea al momento.
+- `regla_de_las_12_horas`: una pregunta previa de caso raro o de la clienta (sin precios, envíos, garantía ni promesas; también SEO) sin respuesta en más de 12 h se planea con la opción recomendada y queda en «Lo que asumí»; plata y política siguen esperando al dueño.
