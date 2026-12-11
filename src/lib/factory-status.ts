@@ -57,15 +57,88 @@ const repoSchema = z.strictObject({
   last: jobSchema.nullable(),
 });
 
-export const fotoFabricaSchema = z.strictObject({
+export const fotoFabricaV1Schema = z.strictObject({
   v: z.literal(1),
   seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   generatedAt: fecha,
   repos: z.array(repoSchema).max(MAX_REPOS),
 });
 
-export type FotoFabrica = z.infer<typeof fotoFabricaSchema>;
-export type RepoFabrica = FotoFabrica["repos"][number];
+/*
+  Formato v2 (tablero kanban): una lista plana de trabajos, cada uno con su columna, rondas de revisión,
+  riesgo y costo estimado. La columna la decide aizen1; el CRM solo la valida y la dibuja.
+*/
+export const COLUMNAS_FABRICA = [
+  "entrada",
+  "especificacion",
+  "construccion",
+  "revision",
+  "aprobacion",
+  "necesita_humano",
+  "terminado",
+] as const;
+export type ColumnaFabrica = (typeof COLUMNAS_FABRICA)[number];
+
+export const MAX_JOBS = 60;
+export const MAX_RONDAS = 5;
+
+const resultadoChequeo = z.enum(["pass", "fail", "pending"]);
+export type ResultadoChequeo = z.infer<typeof resultadoChequeo>;
+
+const rondaSchema = z.strictObject({
+  n: z.number().int().min(1).max(20),
+  checks: z.strictObject({
+    build: resultadoChequeo,
+    code: resultadoChequeo,
+    tests: resultadoChequeo,
+    security: resultadoChequeo,
+  }),
+});
+
+// Solo enlaces de GitHub con esta forma exacta: sin otros esquemas, parámetros ni `@`.
+const urlGithub = (tipo: "issues" | "pull") =>
+  z.string().regex(new RegExp(`^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/${tipo}/[0-9]+$`));
+
+const jobV2Schema = z
+  .strictObject({
+    id: texto(120),
+    repo: texto(100),
+    issue: z.number().int().nonnegative(),
+    issueUrl: urlGithub("issues"),
+    pr: z.strictObject({ number: z.number().int().nonnegative(), url: urlGithub("pull") }).nullable(),
+    shortName: texto(80),
+    title: texto(300),
+    column: z.enum(COLUMNAS_FABRICA),
+    outcome: z.enum(["merged", "rejected"]).nullable(),
+    stage: z.enum(ETAPAS).nullable(),
+    state: z.enum(["queued", "active", "done", "stopped"]),
+    rounds: z.array(rondaSchema).max(MAX_RONDAS),
+    risk: z.enum(["low", "medium", "high"]).nullable(),
+    costUsd: z.number().finite().nonnegative().nullable(),
+    startedAt: fecha.nullable(),
+    finishedAt: fecha.nullable(),
+  })
+  .refine((job) => job.outcome === null || job.column === "terminado", {
+    message: "outcome solo va con la columna terminado",
+    path: ["outcome"],
+  });
+
+export const fotoFabricaV2Schema = z.strictObject({
+  v: z.literal(2),
+  seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  generatedAt: fecha,
+  repos: z.array(z.strictObject({ repo: texto(100), checkedAt: fecha.nullable() })).max(MAX_REPOS),
+  jobs: z.array(jobV2Schema).max(MAX_JOBS),
+});
+
+// El receptor acepta v1 y v2: aizen1 sigue enviando v1 hasta que esta versión esté desplegada.
+export const fotoFabricaSchema = z.union([fotoFabricaV1Schema, fotoFabricaV2Schema]);
+
+export type FotoFabricaV1 = z.infer<typeof fotoFabricaV1Schema>;
+export type FotoFabricaV2 = z.infer<typeof fotoFabricaV2Schema>;
+export type JobTablero = FotoFabricaV2["jobs"][number];
+export type FotoFabrica = FotoFabricaV1 | FotoFabricaV2;
+export type RepoFabrica = FotoFabricaV1["repos"][number];
 export type JobFabrica = NonNullable<RepoFabrica["active"]>;
 
 /** Lo que se guarda en la fila: la foto y cuándo llegó. */
