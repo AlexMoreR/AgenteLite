@@ -23,6 +23,11 @@ const db = {
   leadsFalla: false,
   seguimientoFalla: false,
   seguimientos: [],
+  filasEmbudo: [],
+  chatsSeg: [],
+  mensajesSeg: [],
+  leadsSeg: [],
+  ventasSeg: [],
   proposito: "ADMIN",
   siguiente: 1,
   cambiosDeEtapa: [],
@@ -112,9 +117,11 @@ const prisma = {
   conversation: {
     findMany: async () => {
       if (db.seguimientoFalla) throw new Error("sin base");
-      return [];
+      return db.chatsSeg;
     },
   },
+  embudoLead: { findMany: async () => db.leadsSeg },
+  ventaDePauta: { findMany: async () => db.ventasSeg },
   seguimientoDelAgente: {
     findMany: async ({ where }) => {
       if (db.seguimientoFalla) throw new Error("sin base");
@@ -125,7 +132,10 @@ const prisma = {
   // Solo el historial de etapas devuelve filas (los chats calientes de María); el resto de lecturas sale vacío.
   $queryRaw: async (consulta) => {
     if (db.leadsFalla) throw new Error("sin base");
-    return (String(consulta?.[0]?.join?.("") ?? "").includes('"HistorialEtapa"') ? db.cambiosDeEtapa : []);
+    const sql = String(consulta?.[0]?.join?.("") ?? "");
+    if (sql.includes('FROM "EmbudoLead" el')) return db.filasEmbudo;
+    if (sql.includes('public."Message"')) return db.mensajesSeg;
+    return (sql.includes('"HistorialEtapa"') ? db.cambiosDeEtapa : []);
   },
 };
 
@@ -190,6 +200,11 @@ function reiniciar({ activo }) {
   db.leadsFalla = false;
   db.seguimientoFalla = false;
   db.seguimientos.length = 0;
+  db.filasEmbudo = [];
+  db.chatsSeg = [];
+  db.mensajesSeg = [];
+  db.leadsSeg = [];
+  db.ventasSeg = [];
   db.proposito = "ADMIN";
   db.settings.clear();
   db.settings.set(`agente-v3:avisos:${WS}`, JSON.stringify({ canalId: "admin1", destinos: [{ numero: ALEX, soloDe: null }, { numero: `+57 ${MARIA.slice(2, 5)} ${MARIA.slice(5)}`, soloDe: "maria", userId: "maria" }] }));
@@ -1075,6 +1090,129 @@ await prueba("agente_de_seguimiento: prender cambia el interruptor, lo avisa y v
   assert.equal(db.enviados.length, 0);
 });
 
+// La lectura del embudo guarda 2 minutos en memoria por rango de fechas: se corre el reloj de "hoy" N días
+// para que cada prueba lea lo suyo (las ventas de las filas siguen cayendo dentro de los 14 días).
+async function conRelojAdelantado(dias, fn) {
+  const Real = Date;
+  const corrimiento = dias * 86_400_000;
+  class Falso extends Real {
+    constructor(...args) {
+      if (args.length === 0) super(Real.now() + corrimiento);
+      else super(...args);
+    }
+    static now() {
+      return Real.now() + corrimiento;
+    }
+  }
+  globalThis.Date = Falso;
+  try {
+    return await fn();
+  } finally {
+    globalThis.Date = Real;
+  }
+}
+const filaDelEmbudo = (n, extra = {}) => ({
+  id: `e${n}`,
+  contactId: `k${n}`,
+  wonAt: null,
+  canalId: null,
+  canal: null,
+  entradaEn: new Date(Date.now() - 3 * 86_400_000),
+  anuncioTitulo: null,
+  productoEntrada: null,
+  productoActual: null,
+  productoInteres: "combo",
+  pasoActual: "OBJECIONES",
+  pasoMaximo: "OBJECIONES",
+  pasoAnterior: null,
+  pasoDesde: new Date(),
+  pasoHistorial: null,
+  ultimoClienteEn: new Date(),
+  ventaEn: null,
+  transferencia: null,
+  asignadaA: null,
+  primeraRespuestaAsesoraEn: null,
+  crmStage: "CALIFICADO",
+  automationPaused: false,
+  assignedToUserId: null,
+  ...extra,
+});
+const compro = { crmStage: "GANADO", ventaEn: new Date(), wonAt: new Date(), pasoActual: "CIERRE", pasoMaximo: "CIERRE" };
+
+await prueba("agente_de_seguimiento: la conversión de 14 días suma los chats del bot y los de las asesoras", async () => {
+  reiniciar({ activo: true });
+  db.filasEmbudo = [
+    ...Array.from({ length: 19 }, (_, i) => filaDelEmbudo(i)),
+    filaDelEmbudo(100, compro),
+    ...Array.from({ length: 14 }, (_, i) => filaDelEmbudo(200 + i, { automationPaused: true })),
+    filaDelEmbudo(300, { ...compro, automationPaused: true }),
+  ];
+  const r = await conRelojAdelantado(1, () => mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX));
+  const c = r.conversion_del_combo_14_dias;
+  assert.equal(c.preguntaron_como_comprar, 35);
+  assert.equal(c.compraron, 2);
+  assert.equal(c.conversion_pct, 5.7);
+  assert.equal(c.meta_pct, 8);
+  assert.equal(c.pocos_datos, false);
+  assert.ok(r.para_decir.some((f) => f.includes("compraron 2: 5,7 %") && f.includes("8 %")));
+  assert.ok(!r.para_decir.some((f) => f.includes("Pocos datos")));
+});
+
+await prueba("agente_de_seguimiento: con menos de 30 chats avisa «pocos datos»; sin chats no inventa un porcentaje", async () => {
+  reiniciar({ activo: true });
+  db.filasEmbudo = [...Array.from({ length: 4 }, (_, i) => filaDelEmbudo(i)), filaDelEmbudo(100, compro)];
+  const poco = await conRelojAdelantado(2, () => mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX));
+  assert.equal(poco.conversion_del_combo_14_dias.pocos_datos, true);
+  assert.equal(poco.conversion_del_combo_14_dias.conversion_pct, 20);
+  assert.ok(poco.para_decir.some((f) => f.startsWith("Pocos datos")));
+  db.filasEmbudo = [];
+  const nada = await conRelojAdelantado(3, () => mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX));
+  assert.equal(nada.conversion_del_combo_14_dias.conversion_pct, null);
+  assert.equal(nada.conversion_del_combo_14_dias.pocos_datos, true);
+});
+
+await prueba("agente_de_seguimiento: cuenta los candidatos por toque, los que se frenaron y por qué, y los calientes", async () => {
+  reiniciar({ activo: true });
+  const ahora = Date.now();
+  const hace = (dias) => new Date(ahora - dias * 86_400_000);
+  const chat = (id) => ({ id, contactId: `k-${id}`, assignedToUserId: null, automationPaused: true, contact: { crmStage: "CALIFICADO" }, assignedTo: null });
+  db.chatsSeg = ["c1", "c2", "c3", "c4", "c5"].map(chat);
+  db.mensajesSeg = [
+    { conversationId: "c1", ultimoCliente: hace(1.5), ultimaAsesora: null },
+    { conversationId: "c2", ultimoCliente: hace(3.5), ultimaAsesora: null },
+    { conversationId: "c3", ultimoCliente: hace(7.5), ultimaAsesora: null },
+    { conversationId: "c4", ultimoCliente: hace(1.5), ultimaAsesora: new Date(ahora - 2 * 3_600_000) },
+    { conversationId: "c5", ultimoCliente: hace(1.5), ultimaAsesora: null },
+  ];
+  db.leadsSeg = ["c1", "c2", "c3", "c4", "c5"].map((id) => ({
+    conversationId: id,
+    productoInteres: "combo-camilla",
+    productoActual: null,
+    temperatura: id === "c1" || id === "c5" ? "CALIENTE" : "FRIO",
+    accion: null,
+    entradaEn: hace(4),
+  }));
+  db.ventasSeg = [{ contactId: "k-c5" }];
+  const r = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX);
+  const k = r.candidatos_ahora;
+  assert.equal(k.chats_revisados, 5);
+  assert.equal(k.les_toca_hoy, 5);
+  assert.deepEqual([k.toque_1, k.toque_3, k.toque_7], [3, 1, 1]);
+  assert.equal(k.se_les_podria_escribir, 3);
+  assert.equal(k.frenados, 2);
+  assert.deepEqual(
+    k.por_que_se_frenaron.sort((a, b) => a.motivo.localeCompare(b.motivo)),
+    [
+      { motivo: "el cliente ya compró", cuantos: 1 },
+      { motivo: "la asesora le escribió hace menos de 24 horas", cuantos: 1 },
+    ],
+  );
+  assert.equal(k.calientes_sin_cierre, 1);
+  assert.ok(r.para_decir.some((f) => f.includes("le toca seguimiento a 5 clientes: 3 del día 1, 1 del día 3 y 1 del día 7")));
+  assert.ok(r.para_decir.some((f) => f.includes("A 3 se les podría escribir. 2 se frenaron.")));
+  assert.ok(r.para_decir.includes("1: el cliente ya compró."));
+});
+
 await prueba("agente_de_seguimiento: el resumen del día sale por toque y por asesora, en frases", async () => {
   reiniciar({ activo: true });
   db.seguimientos.push(
@@ -1091,7 +1229,7 @@ await prueba("agente_de_seguimiento: el resumen del día sale por toque y por as
   assert.equal(r.resumen_del_dia.por_asesora[0].asesora, "María Bautista");
   assert.ok(r.para_decir.some((f) => f.includes("salieron 2 seguimientos")));
   assert.equal(r.conversion_del_combo_14_dias.meta_pct, 8);
-  assert.equal(r.conversion_del_combo_14_dias.pocos_datos, true);
+  assert.equal(r.conversion_del_combo_14_dias.meta_pct, 8);
   assert.equal(r.candidatos_ahora.les_toca_hoy, 0);
   await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { fecha: "ayer" }, ALEX_CTX), /AAAA-MM-DD/);
 });

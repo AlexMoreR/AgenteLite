@@ -46,7 +46,7 @@ import { puedeVerElSupervisor } from "@/lib/mcp/supervisor";
     - mandar_whatsapp_al_equipo (escribe) → SOLO a números del equipo, por la línea Admin, con el
       interruptor prendido y una vez por persona y por día. Todo se valida en el servidor.
     - agente_de_ventas (lee)        → el estado, el resumen de hoy, los mensajes y los últimos días.
-    - agente_de_seguimiento (lee; con `prender` cambia su interruptor) → el Agente de Seguimiento (parte 2: no manda nada).
+    - agente_de_seguimiento (lee; con `prender` cambia su interruptor, por eso es de escritura) → el Agente de Seguimiento (parte 2: no manda nada).
 
   El Agente de Marketing (segunda área, mismo molde) agrega dos más:
     - numeros_de_marketing (lee)   → conversaciones por anuncio de origen: Tibio/Caliente, ventas, sin respuesta.
@@ -708,9 +708,8 @@ async function verAgenteDeSeguimiento(args: Argumentos, contexto: Contexto) {
     const detalle = resultado.reason instanceof Error ? resultado.reason.message : "error desconocido";
     noSePudoLeer.push(`${parte}: ${detalle.slice(0, 200)}`);
   };
-  // Si la base no responde, el interruptor se lee como apagado.
+  // agenteDeSeguimientoActivo ya atrapa el error: si la base no responde, el interruptor se lee como apagado.
   const prendido = interruptor.status === "fulfilled" ? interruptor.value : false;
-  if (interruptor.status === "rejected") falla("interruptor", interruptor);
   if (resumen.status === "rejected") falla("resumen_del_dia", resumen);
   if (conversion.status === "rejected") falla("conversion_14_dias", conversion);
   if (candidatos.status === "rejected") falla("candidatos", candidatos);
