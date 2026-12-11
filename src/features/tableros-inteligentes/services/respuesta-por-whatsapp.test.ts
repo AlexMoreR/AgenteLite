@@ -46,6 +46,9 @@ const mocks = {
   },
   "./conversacion-de-la-duda": {
     llamarALaIAde: () => async () => null,
+    pareceUnaDuda: (t: string) => /[?¿]|no entiendo/i.test(t),
+    explicacionSinIA: (p: string, s: string) => `Te explico: ${p} Por ejemplo: si me dices que sí, sigo con ${s}. ¿Te parece bien? Contéstame sí o no.`,
+    textoDelTope: (s: string) => `Lo dejo así: sigo con ${s}.`,
     resumirPregunta: async (p: string) => `corta: ${p}`,
     siguientePasoDeLaConversacion: async (e: any) => {
       mundo.ia.push(e);
@@ -172,13 +175,14 @@ test("respuesta: se guarda por la ruta de la T-1200, se confirma y se cierra", a
   assert.ok(dudaDe(mundo.tarjetas[0]).cerradaEn);
 });
 
-test("al llegar a 20 mensajes guarda el último texto como respuesta y cierra, sin llamar a la IA", async () => {
+test("al llegar a 20 mensajes NO guarda la respuesta: cierra la duda y avisa que sigue con su opción, sin llamar a la IA", async () => {
   const largo = Array.from({ length: 19 }, (_, i) => ({ quien: i % 2 ? "persona" : "agente", texto: `m${i}`, cuando: hace(0.5) }));
   const { mundo, escribir } = armar([tarjeta(1, [yaPreguntada({ conversacion: largo })])]);
   await escribir(ingrid, "mi última palabra");
   assert.equal(mundo.ia.length, 0);
-  assert.deepEqual(mundo.guardadas, [{ numero: 1, texto: "mi última palabra" }]);
+  assert.deepEqual(mundo.guardadas, []);
   assert.ok(dudaDe(mundo.tarjetas[0]).cerradaEn);
+  assert.ok(mundo.enviados.at(-1)?.texto.includes("Lo dejo así: sigo con"));
 });
 
 test("una duda con más de 24 h sin movimiento se cierra sin responder y no se atiende", async () => {
@@ -195,6 +199,14 @@ test("dudas viejas (sin saludo) siguen con la lectura de la T-1200: este flujo n
   assert.equal(mundo.ia.length, 0);
   assert.deepEqual(mundo.guardadas, [{ numero: 1, texto: "el B" }]);
   assert.equal(mundo.enviados.at(-1)?.texto, "Listo, lo anoté en la T-1 y ajusto lo que haga falta.");
+});
+
+test("camino viejo de la T-1200: si el dueño pregunta, se le explica y NO se guarda como respuesta", async () => {
+  const { mundo, escribir } = armar([tarjeta(1, [{ pregunta: "¿A o B?", sigueCon: "A", cuando: hace(1), respondida: false, avisadaEn: hace(1) }])]);
+  await escribir(dueno, "no entiendo?");
+  assert.deepEqual(mundo.guardadas, []);
+  const ultimo = mundo.enviados.at(-1)?.texto ?? "";
+  assert.ok(ultimo.startsWith("Te explico:") && ultimo.includes("sigo con A"));
 });
 
 test("con «T-n» se usa esa tarjeta", async () => {
