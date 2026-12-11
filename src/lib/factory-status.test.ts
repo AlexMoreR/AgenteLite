@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-import { avisoDatosViejos, formatearDuracion, leerEstadoGuardado, type FotoFabrica } from "./factory-status";
+import { avisoDatosViejos, formatearDuracion, leerEstadoGuardado, type FotoFabrica, type FotoFabricaV1 } from "./factory-status";
 import {
   MAX_BYTES_CUERPO,
   firmarFoto,
@@ -192,7 +192,7 @@ test("JSON roto y strings largos", async () => {
     recibida = f;
     return true;
   });
-  assert.equal((recibida as FotoFabrica | null)?.repos[0].queue[0].title.length, 300);
+  assert.equal((recibida as FotoFabricaV1 | null)?.repos[0].queue[0].title.length, 300);
 });
 
 test("leerEstadoGuardado: valores vacíos o dañados dan null", () => {
@@ -211,4 +211,166 @@ test("aviso de datos viejos: 5 min con job activo, 25 min inactiva", () => {
   assert.equal(avisoDatosViejos(t, false, t + 26 * 60_000), "Sin señal desde hace 26 min");
   assert.equal(formatearDuracion(125 * 60), "2 h 5 min");
   assert.equal(formatearDuracion(45), "45 s");
+});
+
+// ---- Formato v2 (tablero) ----
+
+function jobV2(extra: Record<string, unknown> = {}) {
+  return {
+    id: "AlexMoreR/AgenteLite#11",
+    repo: "AlexMoreR/AgenteLite",
+    issue: 11,
+    issueUrl: "https://github.com/AlexMoreR/AgenteLite/issues/11",
+    pr: { number: 12, url: "https://github.com/AlexMoreR/AgenteLite/pull/12" },
+    shortName: "pantalla admin fabrica estado",
+    title: "Pantalla de admin",
+    column: "construccion",
+    outcome: null,
+    stage: "build",
+    state: "active",
+    rounds: [{ n: 1, checks: { build: "pass", code: "pass", tests: "fail", security: "pending" } }],
+    risk: "medium",
+    costUsd: 1.69,
+    startedAt: "2026-12-11T20:39:00Z",
+    finishedAt: null,
+    ...extra,
+  };
+}
+
+function fotoV2(jobs: unknown[] = [jobV2()], extra: Record<string, unknown> = {}) {
+  return {
+    v: 2,
+    seq: AHORA * 1000,
+    generatedAt: "2026-12-11T22:30:00Z",
+    repos: [{ repo: "AlexMoreR/AgenteLite", checkedAt: "2026-12-11T22:29:00Z" }],
+    jobs,
+    ...extra,
+  };
+}
+
+async function acepta(cuerpo: unknown): Promise<number> {
+  return recibirFoto(firmado(cuerpo), baseFalsa().guardar);
+}
+
+test("v2 válido: 204; v1 sigue aceptado", async () => {
+  assert.equal(await acepta(fotoV2()), 204);
+  assert.equal(await acepta(fotoV2([])), 204);
+  assert.equal(await acepta(foto()), 204);
+});
+
+test("v2: pr nulo, risk y costo nulos, terminado con outcome", async () => {
+  assert.equal(await acepta(fotoV2([jobV2({ pr: null, risk: null, costUsd: null })])), 204);
+  assert.equal(
+    await acepta(fotoV2([jobV2({ column: "terminado", outcome: "merged", state: "done", finishedAt: "2026-12-11T21:00:00Z" })])),
+    204,
+  );
+  assert.equal(await acepta(fotoV2([jobV2({ column: "terminado", outcome: "rejected", state: "done" })])), 204);
+});
+
+test("v2: columna desconocida, outcome fuera de terminado y valores inválidos: 401", async () => {
+  assert.equal(await acepta(fotoV2([jobV2({ column: "otra" })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ outcome: "merged" })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ column: "terminado", outcome: "otro" })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ state: "otro" })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ stage: "otra" })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ risk: "extremo" })])), 401);
+});
+
+test("v2: chequeos con nombre o valor inválido: 401", async () => {
+  const ronda = (checks: Record<string, unknown>) => [{ n: 1, checks }];
+  const bien = { build: "pass", code: "pass", tests: "pass", security: "pass" };
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: ronda(bien) })])), 204);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: ronda({ ...bien, tests: "ok" }) })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: ronda({ ...bien, lint: "pass" }) })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: ronda({ build: "pass", code: "pass", tests: "pass" }) })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: [{ n: 0, checks: bien }] })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: [{ n: 21, checks: bien }] })])), 401);
+});
+
+test("v2: más de 5 rondas o más de 60 jobs: 401 (el límite exacto pasa)", async () => {
+  const checks = { build: "pass", code: "pass", tests: "pass", security: "pass" };
+  const rondas = (cuantas: number) => Array.from({ length: cuantas }, (_, i) => ({ n: i + 1, checks }));
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: rondas(5) })])), 204);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: rondas(6) })])), 401);
+  assert.equal(await acepta(fotoV2(Array(60).fill(jobV2()))), 204);
+  assert.equal(await acepta(fotoV2(Array(61).fill(jobV2()))), 401);
+});
+
+test("v2: URLs de otro dominio, javascript:, con @ o con parámetros: 401", async () => {
+  const malas = [
+    "https://example.com/AlexMoreR/AgenteLite/issues/11",
+    "javascript:alert(1)",
+    "http://github.com/AlexMoreR/AgenteLite/issues/11",
+    "https://github.com@evil.com/AlexMoreR/AgenteLite/issues/11",
+    "https://evil.com@github.com/AlexMoreR/AgenteLite/issues/11",
+    "https://github.com/AlexMoreR/AgenteLite/issues/11?x=1",
+    "https://github.com/AlexMoreR/AgenteLite/issues/11#a",
+    "https://github.com/AlexMoreR/AgenteLite/issues/abc",
+    "https://github.com/AlexMoreR/AgenteLite/pull/12",
+    "https://github.com/AlexMoreR/issues/11",
+    "https://github.com/AlexMoreR/AgenteLite/issues/11/extra",
+    "https://githubXcom/AlexMoreR/AgenteLite/issues/11",
+  ];
+  for (const url of malas) {
+    assert.equal(await acepta(fotoV2([jobV2({ issueUrl: url })])), 401, url);
+  }
+  const prMalas = [
+    "https://github.com/AlexMoreR/AgenteLite/issues/12",
+    "https://github.com/AlexMoreR/AgenteLite/pull/12?x=1",
+    "javascript:alert(1)",
+    "https://github.com@evil.com/AlexMoreR/AgenteLite/pull/12",
+  ];
+  for (const url of prMalas) {
+    assert.equal(await acepta(fotoV2([jobV2({ pr: { number: 12, url } })])), 401, url);
+  }
+});
+
+test("v2: costUsd negativo, NaN o Infinity: 401", async () => {
+  assert.equal(await acepta(fotoV2([jobV2({ costUsd: -0.01 })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ costUsd: 0 })])), 204);
+  // JSON.stringify convierte NaN e Infinity en null; se prueba también el texto crudo.
+  for (const crudo of ["NaN", "Infinity", "-Infinity"]) {
+    const cuerpo = JSON.stringify(fotoV2([jobV2({ costUsd: 1 })])).replace('"costUsd":1', `"costUsd":${crudo}`);
+    assert.ok(cuerpo.includes(crudo));
+    assert.equal(await acepta(cuerpo), 401, crudo);
+  }
+  assert.equal(await acepta(fotoV2([jobV2({ costUsd: "1.5" })])), 401);
+});
+
+test("v2: campo desconocido en la foto, en una tarjeta, en una ronda o en pr: 401", async () => {
+  assert.equal(await acepta(fotoV2([jobV2()], { extra: 1 })), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ extra: 1 })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ rounds: [{ n: 1, extra: 1, checks: { build: "pass", code: "pass", tests: "pass", security: "pass" } }] })])), 401);
+  assert.equal(await acepta(fotoV2([jobV2({ pr: { number: 12, url: "https://github.com/a/b/pull/12", extra: 1 } })])), 401);
+  assert.equal(await acepta(fotoV2([], { repos: [{ repo: "a/b", checkedAt: null, extra: 1 }] })), 401);
+});
+
+test("v2: la firma y el seq siguen mandando", async () => {
+  const base = baseFalsa();
+  const entrada = firmado(fotoV2());
+  assert.equal(await recibirFoto({ ...entrada, firma: "0".repeat(64) }, base.guardar), 401);
+  assert.equal(await recibirFoto(entrada, base.guardar), 204);
+  assert.equal(await recibirFoto(entrada, base.guardar), 409);
+});
+
+test("v2: title y shortName se recortan", async () => {
+  let recibida: FotoFabrica | null = null;
+  await recibirFoto(firmado(fotoV2([jobV2({ title: `  ${"t".repeat(500)}  `, shortName: "s".repeat(200) })])), async (f) => {
+    recibida = f;
+    return true;
+  });
+  const guardada = recibida as FotoFabrica | null;
+  assert.equal(guardada?.v, 2);
+  if (guardada?.v === 2) {
+    assert.equal(guardada.jobs[0].title.length, 300);
+    assert.equal(guardada.jobs[0].shortName.length, 80);
+  }
+});
+
+test("leerEstadoGuardado: lee v2 y v1", () => {
+  const v2 = leerEstadoGuardado(JSON.stringify({ receivedAt: "2026-12-11T22:30:00Z", foto: fotoV2() }));
+  assert.equal(v2?.foto.v, 2);
+  const v1 = leerEstadoGuardado(JSON.stringify({ receivedAt: "2026-12-11T22:30:00Z", foto: foto() }));
+  assert.equal(v1?.foto.v, 1);
+  assert.equal(leerEstadoGuardado(JSON.stringify({ receivedAt: "x", foto: fotoV2([jobV2({ column: "otra" })]) })), null);
 });
