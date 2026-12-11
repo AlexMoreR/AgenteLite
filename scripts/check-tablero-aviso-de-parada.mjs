@@ -541,7 +541,7 @@ await pruebaAsync("vigilante: pausa por uso de Claude vigente (menos de 12 h) no
   assert.equal(estado.liberaciones ?? 0, 0);
 });
 
-await pruebaAsync("vigilante: pausa de más de 12 h manda un solo mensaje con el texto exacto; no se repite; de noche espera a las 7 a. m.", async () => {
+await pruebaAsync("vigilante: pausa de más de 12 h manda un solo mensaje con el texto exacto; no se repite; de noche espera a las 6 a. m.", async () => {
   guardarNumero();
   const lunes3pm = new Date("2026-12-14T20:00:00Z"); // lunes 3:00 p. m. de Bogotá
   const mediodia = new Date("2026-12-09T17:00:00Z"); // miércoles 12:00 m. de Bogotá
@@ -558,10 +558,10 @@ await pruebaAsync("vigilante: pausa de más de 12 h manda un solo mensaje con el
   guardarNumero();
   estado.vista = vistaCon({ siguientes: [itemDeFila("t1", "Una")], usoDeClaude: { estado: "pausado", texto: "Pausado por uso de Claude", reiniciaEn: lunes3pm.toISOString() } });
   await vigilar(new Date("2026-12-10T03:00:00Z")); // 10 p. m.
-  await vigilar(new Date("2026-12-10T11:59:00Z")); // 6:59 a. m.
+  await vigilar(new Date("2026-12-10T10:59:00Z")); // 5:59 a. m.
   assert.equal(estado.enviados.length, 0, "en el silencio no sale");
-  await vigilar(new Date("2026-12-10T12:00:00Z")); // 7:00 a. m.
-  assert.equal(estado.enviados.length, 1, "a las 7 a. m. sale");
+  await vigilar(new Date("2026-12-10T11:00:00Z")); // 6:00 a. m.
+  assert.equal(estado.enviados.length, 1, "a las 6 a. m. sale");
   assert.ok(estado.enviados[0].text.endsWith("Sigo el lunes a las 3:00 p. m."));
 });
 
