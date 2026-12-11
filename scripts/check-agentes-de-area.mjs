@@ -21,6 +21,8 @@ const db = {
   enviados: [],
   evolutionFalla: false,
   leadsFalla: false,
+  seguimientoFalla: false,
+  seguimientos: [],
   proposito: "ADMIN",
   siguiente: 1,
   cambiosDeEtapa: [],
@@ -106,6 +108,20 @@ const prisma = {
     findMany: async () => USUARIOS.map((user) => ({ user })),
   },
   user: { findMany: async ({ where }) => USUARIOS.filter((u) => where.id.in.includes(u.id)) },
+  // Agente de Seguimiento: sin chats abiertos; los toques del día salen de db.seguimientos.
+  conversation: {
+    findMany: async () => {
+      if (db.seguimientoFalla) throw new Error("sin base");
+      return [];
+    },
+  },
+  seguimientoDelAgente: {
+    findMany: async ({ where }) => {
+      if (db.seguimientoFalla) throw new Error("sin base");
+      return db.seguimientos.filter((fila) => fila.fecha === where.fecha);
+    },
+    count: async () => db.seguimientos.length,
+  },
   // Solo el historial de etapas devuelve filas (los chats calientes de María); el resto de lecturas sale vacío.
   $queryRaw: async (consulta) => {
     if (db.leadsFalla) throw new Error("sin base");
@@ -172,6 +188,8 @@ function reiniciar({ activo }) {
   db.dias.clear();
   db.evolutionFalla = false;
   db.leadsFalla = false;
+  db.seguimientoFalla = false;
+  db.seguimientos.length = 0;
   db.proposito = "ADMIN";
   db.settings.clear();
   db.settings.set(`agente-v3:avisos:${WS}`, JSON.stringify({ canalId: "admin1", destinos: [{ numero: ALEX, soloDe: null }, { numero: `+57 ${MARIA.slice(2, 5)} ${MARIA.slice(5)}`, soloDe: "maria", userId: "maria" }] }));
@@ -987,6 +1005,95 @@ await prueba("reasignacionesDeLaSemana: últimos 7 días, solo origen reasignaci
     assert.ok(sql.includes(parte), `falta en la consulta: ${parte}`);
   }
   assert.ok(sql.includes("EXISTS ("));
+});
+
+/* ------------------------------------------------------------------ Agente de Seguimiento (parte 2) */
+
+const ALEX_CTX = { workspaceId: WS, userId: "alex" };
+
+await prueba("agente_de_seguimiento: está en la lista del MCP con anotación de escritura y pide el mismo permiso", async () => {
+  reiniciar({ activo: true });
+  const herramienta = mcp.HERRAMIENTAS_MCP_AGENTES_DE_AREA.find((h) => h.name === "agente_de_seguimiento");
+  assert.ok(herramienta);
+  assert.equal(herramienta.annotations.readOnlyHint, false);
+  assert.deepEqual(Object.keys(herramienta.inputSchema.properties).sort(), ["fecha", "prender"]);
+  assert.equal(mcp.esHerramientaDeAgentesDeArea("agente_de_seguimiento"), true);
+  await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, { workspaceId: WS, userId: "intruso" }), /permiso/);
+  await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { prender: true }, { workspaceId: WS, userId: "intruso" }), /permiso/);
+  assert.equal(db.settings.has(`agente-area:seguimiento:${WS}`), false);
+});
+
+await prueba("agente_de_seguimiento: con la base caída responde no_se_pudo_leer y el interruptor sale apagado", async () => {
+  reiniciar({ activo: true });
+  db.seguimientoFalla = true;
+  db.leadsFalla = true;
+  const original = prisma.appSetting.findUnique;
+  prisma.appSetting.findUnique = async (args) => {
+    if (String(args.where.key).startsWith("agente-area:seguimiento:")) throw new Error("sin base");
+    return original(args);
+  };
+  try {
+    db.settings.set(`agente-area:seguimiento:${WS}`, JSON.stringify({ activo: true }));
+    const r = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX);
+    assert.equal(r.interruptor, "apagado");
+    for (const parte of ["resumen_del_dia", "conversion_14_dias", "candidatos"]) {
+      assert.ok(r.no_se_pudo_leer.some((e) => e.startsWith(`${parte}: `)), parte);
+    }
+    assert.equal(r.resumen_del_dia, null);
+    assert.equal(r.candidatos_ahora, null);
+    assert.ok(r.para_decir.some((f) => f.includes("no se pudo leer")));
+  } finally {
+    prisma.appSetting.findUnique = original;
+  }
+});
+
+await prueba("agente_de_seguimiento: sin fila el interruptor arranca apagado y no escribe nada", async () => {
+  reiniciar({ activo: true });
+  const r = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX);
+  assert.equal(r.agente, "Agente de Seguimiento");
+  assert.equal(r.interruptor, "apagado");
+  assert.deepEqual(r.no_se_pudo_leer, []);
+  assert.equal(db.settings.has(`agente-area:seguimiento:${WS}`), false);
+  assert.ok(Array.isArray(r.para_decir) && r.para_decir.every((f) => typeof f === "string"));
+  assert.ok(r.para_decir.some((f) => f.includes("apagado")));
+  assert.equal(db.enviados.length, 0);
+});
+
+await prueba("agente_de_seguimiento: prender cambia el interruptor, lo avisa y valida el tipo", async () => {
+  reiniciar({ activo: true });
+  const prendido = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { prender: true }, ALEX_CTX);
+  assert.equal(prendido.interruptor, "prendido");
+  assert.equal(db.settings.get(`agente-area:seguimiento:${WS}`), JSON.stringify({ activo: true }));
+  assert.ok(prendido.para_decir[0].includes("PRENDIDO"));
+  assert.ok(prendido.advertencias.some((a) => a.includes("le escribirá a clientes")));
+  const leido = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", {}, ALEX_CTX);
+  assert.equal(leido.interruptor, "prendido");
+  const apagado = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { prender: false }, ALEX_CTX);
+  assert.equal(apagado.interruptor, "apagado");
+  await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { prender: "si" }, ALEX_CTX), /true o false/);
+  assert.equal(db.settings.get(`agente-area:seguimiento:${WS}`), JSON.stringify({ activo: false }));
+  assert.equal(db.enviados.length, 0);
+});
+
+await prueba("agente_de_seguimiento: el resumen del día sale por toque y por asesora, en frases", async () => {
+  reiniciar({ activo: true });
+  db.seguimientos.push(
+    { fecha: "2026-12-10", toque: 1, estado: "ENVIADO", asesoraNombre: "María Bautista", respondioEn: new Date(), compro: true },
+    { fecha: "2026-12-10", toque: 3, estado: "ENVIADO", asesoraNombre: "María Bautista", respondioEn: null, compro: false },
+    { fecha: "2026-12-10", toque: 7, estado: "BLOQUEADO", asesoraNombre: null, respondioEn: null, compro: false },
+    { fecha: "2026-12-09", toque: 1, estado: "ENVIADO", asesoraNombre: null, respondioEn: null, compro: false },
+  );
+  const r = await mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { fecha: "2026-12-10" }, ALEX_CTX);
+  assert.equal(r.fecha, "2026-12-10");
+  assert.deepEqual(r.resumen_del_dia.total, { enviados: 2, respondidos: 1, ventas: 1 });
+  assert.deepEqual(r.resumen_del_dia.por_toque.dia_1, { enviados: 1, respondidos: 1, ventas: 1 });
+  assert.deepEqual(r.resumen_del_dia.por_toque.dia_7, { enviados: 0, respondidos: 0, ventas: 0 });
+  assert.equal(r.resumen_del_dia.por_asesora[0].asesora, "María Bautista");
+  assert.ok(r.para_decir.some((f) => f.includes("salieron 2 seguimientos")));
+  assert.equal(r.conversion_del_combo_14_dias.meta_pct, 8);
+  assert.equal(r.conversion_del_combo_14_dias.pocos_datos, true);
+  assert.equal(r.candidatos_ahora.les_toca_hoy, 0);
+  await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { fecha: "ayer" }, ALEX_CTX), /AAAA-MM-DD/);
 });
 
 console.log(`\n${pruebas} pruebas ok, ${fallas.length} con falla`);

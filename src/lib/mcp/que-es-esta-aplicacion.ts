@@ -6,6 +6,8 @@ import path from "node:path";
 import { leerLibro } from "@/features/agente-v3/servicios/almacen";
 import { estadoDelArchivado } from "@/features/tableros-inteligentes/services/archivadas";
 import { agenteActivo } from "@/features/agentes-de-area/servicios/config";
+import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
+import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { leerUltimosResumenes } from "@/features/agentes-de-area/servicios/resumenes";
 import { coachOpusActivo, diasSaltados } from "@/features/coach/revision-opus/servicio";
 import { prisma } from "@/lib/prisma";
@@ -713,6 +715,17 @@ async function estadoDelAgenteDeMarketing(workspaceId: string) {
     : `apagada: interruptor apagado, solo genera el resumen y su línea NO va en el mensaje de las 7:30; ${resumen}`;
 }
 
+/** Agente de Seguimiento: el interruptor y cuántos seguimientos salieron hoy (parte 2: aún no manda nada). */
+async function estadoDelAgenteDeSeguimiento(workspaceId: string) {
+  const [activo, salieronHoy] = await Promise.all([
+    agenteDeSeguimientoActivo(workspaceId),
+    prisma.seguimientoDelAgente.count({ where: { workspaceId, fecha: hoyEnBogota(), estado: "ENVIADO" } }),
+  ]);
+  return activo
+    ? `PRENDIDO: interruptor prendido; hoy salieron ${salieronHoy} seguimientos (los envíos llegan en una parte posterior: hoy el agente solo lee)`
+    : `apagado: interruptor apagado; hoy salieron ${salieronHoy} seguimientos`;
+}
+
 /** Agente de Sistemas: el interruptor (si su línea va en el mensaje de las 7:30 y si crea tarjetas de arreglo) y cuándo se guardó el último resumen. */
 async function estadoDelAgenteDeSistemas(workspaceId: string) {
   const [activo, ultimos] = await Promise.all([agenteActivo("sistemas", workspaceId), leerUltimosResumenes(workspaceId, "sistemas", 1)]);
@@ -1041,6 +1054,7 @@ async function automatizaciones(
     agente_de_ventas: await estadoDelAgenteDeVentas(workspaceId).catch(() => "no se pudo leer"),
     agente_de_marketing: await estadoDelAgenteDeMarketing(workspaceId).catch(() => "no se pudo leer"),
     agente_de_sistemas: await estadoDelAgenteDeSistemas(workspaceId).catch(() => "no se pudo leer"),
+    "agente-de-seguimiento": await estadoDelAgenteDeSeguimiento(workspaceId).catch(() => "no se pudo leer"),
     // La llama el script del VPS cada minuto (no el reloj del CRM): CPU > 85 % en 5 fotos seguidas → WhatsApp al dueño.
     alerta_cpu_servidor: await estadoDeLaAlertaCpu().catch(() => "no se pudo leer"),
     // Misma ruta del VPS: el contenedor de la base (grupo "Base") pasa de 200 % de CPU en 3 fotos seguidas → aviso MEDIA.

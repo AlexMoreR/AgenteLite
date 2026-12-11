@@ -25,6 +25,15 @@ import {
   leerUltimosResumenes,
 } from "@/features/agentes-de-area/servicios/resumenes";
 import { datosDeRevision } from "@/features/agentes-de-area/servicios/revision-de-sistemas";
+import {
+  agenteDeSeguimientoActivo,
+  buscarCandidatos,
+  guardarInterruptor as guardarInterruptorDeSeguimiento,
+  leerResumenDelDia as leerResumenDelSeguimiento,
+} from "@/features/agente-de-seguimiento/servicios/candidatos";
+import { TEXTO_DEL_MOTIVO, type Conteo, type MotivoDeBloqueo } from "@/features/agente-de-seguimiento/dominio/reglas";
+import { leerEmbudoPorPaso } from "@/features/embudo/servicios/leer-embudo-por-paso";
+import { bogotaHoy, sumarDiasBogota } from "@/features/embudo/servicios/leer-comparacion";
 import { puedeVerElSupervisor } from "@/lib/mcp/supervisor";
 
 /*
@@ -37,6 +46,7 @@ import { puedeVerElSupervisor } from "@/lib/mcp/supervisor";
     - mandar_whatsapp_al_equipo (escribe) → SOLO a números del equipo, por la línea Admin, con el
       interruptor prendido y una vez por persona y por día. Todo se valida en el servidor.
     - agente_de_ventas (lee)        → el estado, el resumen de hoy, los mensajes y los últimos días.
+    - agente_de_seguimiento (lee; con `prender` cambia su interruptor) → el Agente de Seguimiento (parte 2: no manda nada).
 
   El Agente de Marketing (segunda área, mismo molde) agrega dos más:
     - numeros_de_marketing (lee)   → conversaciones por anuncio de origen: Tibio/Caliente, ventas, sin respuesta.
@@ -308,6 +318,21 @@ export const HERRAMIENTAS_MCP_AGENTES_DE_AREA = [
       additionalProperties: false,
     },
     annotations: SOLO_LECTURA,
+  },
+  {
+    name: "agente_de_seguimiento",
+    title: "Ver o prender el Agente de Seguimiento",
+    description:
+      "Para leer en voz alta, en frases cortas: si el interruptor del Agente de Seguimiento (el que le hace seguimiento al cliente a los 1, 3 y 7 días) está prendido o apagado; los seguimientos de hoy (o de la fecha pedida): cuántos salieron, cuántos clientes respondieron y cuántos compraron, por toque y por asesora; la conversión de 'Preguntó cómo comprar' a 'Compró' del combo en los últimos 14 días frente a la meta (de 2,6 % a 8 %); y cuántos candidatos hay ahora, a cuántos se les podría escribir y por qué se frenó cada uno. SOLO LEE, salvo que se pase `prender`: true o false, que cambia el interruptor. Hoy prenderlo no manda nada a nadie; cuando lleguen los envíos, este interruptor será el que los deje salir.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fecha: { type: "string", description: "AAAA-MM-DD (hora de Colombia). Por defecto, hoy." },
+        prender: { type: "boolean", description: "true prende el interruptor, false lo apaga. Sin este campo, solo lee." },
+      },
+      additionalProperties: false,
+    },
+    annotations: ESCRITURA,
   },
 ] as const;
 
@@ -609,6 +634,162 @@ async function verAgente(args: Argumentos, contexto: Contexto, area: Area = "ven
   };
 }
 
+const META_CONVERSION_ACTUAL = 2.6;
+const META_CONVERSION = 8;
+const MINIMO_DE_CHATS_PARA_CONVERSION = 30;
+
+const frasesDe = (nombre: string, conteo: Conteo) =>
+  `${nombre}: ${conteo.enviados} enviados, ${conteo.respondidos} respondieron y ${conteo.ventas} compraron.`;
+
+/** La conversión de "Preguntó cómo comprar" a "Compró" del combo en 14 días, sumando los chats del bot y los de las asesoras. */
+async function conversionDelCombo(workspaceId: string) {
+  const hasta = bogotaHoy();
+  const desde = sumarDiasBogota(hasta, -13);
+  const lectura = await leerEmbudoPorPaso(workspaceId, { familia: "combo", desde, hasta });
+  if (!lectura.activo) return { desde, hasta, activo: false as const };
+  const llegaron = (clave: string) =>
+    [lectura.embudo.bot, lectura.embudo.asesora].reduce(
+      (suma, grupo) => suma + (grupo.pasos.find((paso) => paso.clave === clave)?.llegaron ?? 0),
+      0,
+    );
+  const preguntaron = llegaron("OBJECIONES");
+  const compraron = llegaron("CIERRE");
+  const porcentaje = preguntaron > 0 ? Math.round((compraron / preguntaron) * 1000) / 10 : null;
+  return { desde, hasta, activo: true as const, preguntaron, compraron, porcentaje, pocosDatos: preguntaron < MINIMO_DE_CHATS_PARA_CONVERSION };
+}
+
+/** Candidatos de hoy: a cuántos les toca cada toque, a cuántos se les podría escribir y por qué se frenó el resto. */
+function contarCandidatos(candidatos: Awaited<ReturnType<typeof buscarCandidatos>>) {
+  const conToque = candidatos.filter((c) => c.toque !== null);
+  const porToque = { 1: 0, 3: 0, 7: 0 };
+  const motivos = new Map<MotivoDeBloqueo, number>();
+  let seLesPodriaEscribir = 0;
+  for (const c of conToque) {
+    porToque[c.toque as 1 | 3 | 7] += 1;
+    if (c.motivo) motivos.set(c.motivo, (motivos.get(c.motivo) ?? 0) + 1);
+    else seLesPodriaEscribir += 1;
+  }
+  return {
+    chats_revisados: candidatos.length,
+    les_toca_hoy: conToque.length,
+    toque_1: porToque[1],
+    toque_3: porToque[3],
+    toque_7: porToque[7],
+    se_les_podria_escribir: seLesPodriaEscribir,
+    frenados: conToque.length - seLesPodriaEscribir,
+    por_que_se_frenaron: [...motivos.entries()].map(([motivo, cuantos]) => ({ motivo: TEXTO_DEL_MOTIVO[motivo], cuantos })),
+    calientes_sin_cierre: candidatos.filter((c) => c.calienteSinCierre).length,
+  };
+}
+
+async function verAgenteDeSeguimiento(args: Argumentos, contexto: Contexto) {
+  await exigirPermiso(contexto);
+  const ws = contexto.workspaceId;
+  const fecha = leerFecha(args, "fecha", hoyEnBogota());
+  if (args.prender !== undefined && args.prender !== null && typeof args.prender !== "boolean") {
+    throw new Error("`prender` tiene que ser true o false.");
+  }
+  let cambio: string | null = null;
+  if (typeof args.prender === "boolean") {
+    await guardarInterruptorDeSeguimiento(ws, args.prender);
+    cambio = args.prender
+      ? "Interruptor PRENDIDO. Hoy no manda nada a nadie: los envíos llegan en una parte posterior, y desde ese día este interruptor los deja salir."
+      : "Interruptor APAGADO.";
+  }
+
+  const [interruptor, resumen, conversion, candidatos] = await Promise.allSettled([
+    agenteDeSeguimientoActivo(ws),
+    leerResumenDelSeguimiento(ws, fecha),
+    conversionDelCombo(ws),
+    buscarCandidatos(ws),
+  ]);
+  const noSePudoLeer: string[] = [];
+  const falla = (parte: string, resultado: PromiseRejectedResult) => {
+    const detalle = resultado.reason instanceof Error ? resultado.reason.message : "error desconocido";
+    noSePudoLeer.push(`${parte}: ${detalle.slice(0, 200)}`);
+  };
+  // Si la base no responde, el interruptor se lee como apagado.
+  const prendido = interruptor.status === "fulfilled" ? interruptor.value : false;
+  if (interruptor.status === "rejected") falla("interruptor", interruptor);
+  if (resumen.status === "rejected") falla("resumen_del_dia", resumen);
+  if (conversion.status === "rejected") falla("conversion_14_dias", conversion);
+  if (candidatos.status === "rejected") falla("candidatos", candidatos);
+
+  const paraDecir: string[] = [];
+  if (cambio) paraDecir.push(cambio);
+  paraDecir.push(prendido ? "El Agente de Seguimiento está prendido." : "El Agente de Seguimiento está apagado.");
+
+  let resumenDelDia: unknown = null;
+  if (resumen.status === "fulfilled") {
+    const r = resumen.value;
+    resumenDelDia = {
+      total: r.total,
+      por_toque: { dia_1: r.porToque[1], dia_3: r.porToque[3], dia_7: r.porToque[7] },
+      por_asesora: r.porAsesora,
+    };
+    if (r.total.enviados === 0) paraDecir.push(`El ${fecha} no salió ningún seguimiento.`);
+    else {
+      paraDecir.push(`El ${fecha} salieron ${r.total.enviados} seguimientos, ${r.total.respondidos} clientes respondieron y ${r.total.ventas} compraron.`);
+      paraDecir.push(frasesDe("Toque del día 1", r.porToque[1]), frasesDe("Toque del día 3", r.porToque[3]), frasesDe("Toque del día 7", r.porToque[7]));
+      for (const asesora of r.porAsesora) paraDecir.push(frasesDe(asesora.asesora, asesora));
+    }
+  }
+
+  let conversionDelCombo14: unknown = null;
+  if (conversion.status === "fulfilled") {
+    const c = conversion.value;
+    if (!c.activo) {
+      paraDecir.push("El registro del embudo está apagado: no hay conversión de 14 días.");
+    } else {
+      conversionDelCombo14 = {
+        desde: c.desde,
+        hasta: c.hasta,
+        preguntaron_como_comprar: c.preguntaron,
+        compraron: c.compraron,
+        conversion_pct: c.porcentaje,
+        meta_pct: META_CONVERSION,
+        punto_de_partida_pct: META_CONVERSION_ACTUAL,
+        pocos_datos: c.pocosDatos,
+      };
+      if (c.porcentaje === null) paraDecir.push("En los últimos 14 días nadie llegó a «Preguntó cómo comprar» en el combo.");
+      else {
+        paraDecir.push(
+          `En los últimos 14 días, de ${c.preguntaron} clientes del combo que preguntaron cómo comprar, compraron ${c.compraron}: ${String(c.porcentaje).replace(".", ",")} %. La meta es ${META_CONVERSION} %; se partió de ${String(META_CONVERSION_ACTUAL).replace(".", ",")} %.`,
+        );
+        if (c.pocosDatos) paraDecir.push(`Pocos datos: menos de ${MINIMO_DE_CHATS_PARA_CONVERSION} chats llegaron a ese paso, el porcentaje puede engañar.`);
+      }
+    }
+  }
+
+  let candidatosAhora: ReturnType<typeof contarCandidatos> | null = null;
+  if (candidatos.status === "fulfilled") {
+    candidatosAhora = contarCandidatos(candidatos.value);
+    const k = candidatosAhora;
+    paraDecir.push(`Ahora le toca seguimiento a ${k.les_toca_hoy} clientes: ${k.toque_1} del día 1, ${k.toque_3} del día 3 y ${k.toque_7} del día 7.`);
+    paraDecir.push(`A ${k.se_les_podria_escribir} se les podría escribir. ${k.frenados} se frenaron.`);
+    for (const m of k.por_que_se_frenaron) paraDecir.push(`${m.cuantos}: ${m.motivo}.`);
+    paraDecir.push(`Hay ${k.calientes_sin_cierre} chats calientes sin cierre.`);
+  }
+  if (noSePudoLeer.length) paraDecir.push(`Una parte no se pudo leer: ${noSePudoLeer.map((t) => t.split(":")[0]).join(", ")}.`);
+
+  return {
+    agente: "Agente de Seguimiento",
+    interruptor: prendido ? "prendido" : "apagado",
+    fecha,
+    para_decir: paraDecir,
+    resumen_del_dia: resumenDelDia,
+    conversion_del_combo_14_dias: conversionDelCombo14,
+    candidatos_ahora: candidatosAhora,
+    no_se_pudo_leer: noSePudoLeer,
+    advertencias: [
+      "Hoy el agente solo lee: no manda ningún mensaje. Los envíos llegan en una parte posterior.",
+      ...(prendido
+        ? ["Con el interruptor prendido, cuando suban los envíos le escribirá a clientes desde ese día, aunque la IA esté pausada en el chat."]
+        : []),
+    ],
+  };
+}
+
 /** El área de las herramientas del cerebro: la dice el agente (los tres usan la misma clave), así que se valida. */
 function leerAreaDelCerebro(args: Argumentos): Area {
   if (!esArea(args.area)) throw new Error('El área tiene que ser "ventas", "marketing" o "sistemas".');
@@ -663,6 +844,8 @@ export async function ejecutarHerramientaMcpAgentesDeArea(nombre: string, argume
       return verAgente(argumentos, contexto, "sistemas");
     case "agente_de_ventas":
       return verAgente(argumentos, contexto);
+    case "agente_de_seguimiento":
+      return verAgenteDeSeguimiento(argumentos, contexto);
     case "cerebro_del_area":
       return verCerebroDelArea(argumentos, contexto);
     case "cerebro_anotar_aprendizaje":
