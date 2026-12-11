@@ -617,6 +617,10 @@ await prueba("sinSecretos: el motivo de la falla no deja pasar claves ni contras
   assert.equal(resumen.sinSecretos("postgresql://trabajador:secreta@host/db no responde"), "postgresql://***@host/db no responde");
   assert.equal(resumen.sinSecretos("la clave sk-abcdefghijklmnop1234 fue rechazada"), "la clave sk-*** fue rechazada");
   assert.equal(resumen.sinSecretos("las pruebas fallaron"), "las pruebas fallaron");
+  assert.equal(resumen.sinSecretos("Error en src/features/tableros-inteligentes/services/resumen-diario.ts línea 5"), "Error en src/features/tableros-inteligentes/services/resumen-diario.ts línea 5", "una ruta larga se queda");
+  assert.equal(resumen.sinSecretos("sin clave: la clave no existe"), "sin clave: la clave no existe", "«clave» en prosa se queda");
+  assert.equal(resumen.sinSecretos("clave=hola123 rechazada"), "clave=*** rechazada");
+  assert.equal(resumen.sinSecretos("llave a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0 mala"), "llave *** mala");
   const r = resumen.armarResumen("2026-12-11", [fila({ creadoEn: new Date("2026-12-11T15:00:00Z"), despues: { estado: "ERROR", motivo: "no conectó con password=hola123" } })]);
   assert.doesNotMatch(resumen.decisionesYFallasDelDia(r).primeraFalla, /hola123/);
 });

@@ -127,10 +127,12 @@ const texto = (valor: unknown) => (typeof valor === "string" && valor.trim() ? v
 export function sinSecretos(valor: string): string {
   return valor
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 ***")
-    .replace(/\b(token|password|passwd|clave|secret|api[_-]?key|authorization)(\s*[=:]\s*)\S+/gi, "$1$2***")
+    .replace(/\b(token|password|passwd|secret|api[_-]?key|authorization)(\s*[=:]\s*)\S+/gi, "$1$2***")
+    .replace(/\bclave\s*=\s*\S+/gi, "clave=***")
     .replace(/:\/\/[^\s/:@]+:[^\s/@]+@/g, "://***@")
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, "sk-***")
-    .replace(/\b[A-Fa-f0-9]{32,}\b|\b[A-Za-z0-9+/_-]{40,}={0,2}/g, "***");
+    // Cadenas largas sin separadores que mezclan letras y números (llaves, hashes largos); una ruta o un nombre de archivo no.
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}\b|\b[A-Fa-f0-9]{40,}\b/g, "***");
 }
 
 /** Una sola línea y corta, para que el resumen no se vuelva un bloque largo. */
