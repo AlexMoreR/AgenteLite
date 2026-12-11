@@ -40,6 +40,7 @@ import {
   Workflow,
   FolderOpen,
   X,
+  UserRound,
 } from "lucide-react";
 
 /** Cuantas barras tiene la onda mientras se graba una nota de voz. */
@@ -2306,21 +2307,46 @@ export const ConversationPanel = memo(function ConversationPanel({
                       escribiendo tocaba abrir el panel del contacto. Se omite cuando el nombre
                       YA es el numero (contacto sin nombre), para no escribirlo dos veces.
                     */}
-                    {escribiendo || enLinea ? (
-                      /* Reemplaza al telefono, como hace WhatsApp: el dato de ahora importa mas. */
-                      <p className="truncate text-[13px] font-medium leading-tight text-emerald-600 dark:text-emerald-400">
-                        {escribiendo === "grabando"
-                          ? "grabando audio…"
-                          : escribiendo
-                            ? "escribiendo…"
-                            : "en línea"}
-                      </p>
-                    ) : renderedConversation.secondaryLabel &&
-                      renderedConversation.secondaryLabel !== renderedConversation.label ? (
-                      <p className="truncate text-[13px] leading-tight text-muted-foreground">
-                        {renderedConversation.secondaryLabel}
-                      </p>
-                    ) : null}
+                    {/*
+                      Debajo del numero va la asesora asignada (Alex, 11-dic-2026). Si el cliente
+                      esta escribiendo o en linea, eso sale a la IZQUIERDA y la asesora queda al lado.
+                    */}
+                    <p className="flex min-w-0 items-center gap-1.5 text-[13px] leading-tight text-muted-foreground">
+                      {escribiendo || enLinea ? (
+                        /* Reemplaza al telefono, como hace WhatsApp: el dato de ahora importa mas. */
+                        <span className="shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
+                          {escribiendo === "grabando"
+                            ? "grabando audio…"
+                            : escribiendo
+                              ? "escribiendo…"
+                              : "en línea"}
+                        </span>
+                      ) : renderedConversation.secondaryLabel &&
+                        renderedConversation.secondaryLabel !== renderedConversation.label ? (
+                        <span className="shrink-0">{renderedConversation.secondaryLabel}</span>
+                      ) : null}
+                      {/* undefined = la fila todavia no lo trae (cargando): no se inventa "Sin asignar". */}
+                      {renderedConversation.assignedTo !== undefined ? (
+                        <>
+                          {escribiendo ||
+                          enLinea ||
+                          (renderedConversation.secondaryLabel &&
+                            renderedConversation.secondaryLabel !== renderedConversation.label) ? (
+                            <span aria-hidden className="shrink-0">·</span>
+                          ) : null}
+                          <span className="flex min-w-0 items-center gap-1" title="Asesora asignada">
+                            <UserRound className="size-3.5 shrink-0" />
+                            <span
+                              className={`truncate ${renderedConversation.assignedTo ? "text-foreground/80" : "italic"}`}
+                            >
+                              {renderedConversation.assignedTo?.name?.trim() ||
+                                renderedConversation.assignedTo?.email ||
+                                "Sin asignar"}
+                            </span>
+                          </span>
+                        </>
+                      ) : null}
+                    </p>
                   </div>
                 </div>
               </div>
