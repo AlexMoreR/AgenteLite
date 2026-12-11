@@ -28,6 +28,13 @@ export const adminModuleDefinitions = [
     group: "Configuracion",
   },
   {
+    key: "fabrica",
+    label: "Fabrica",
+    description: "Estado en vivo de la fabrica de software de Hermes (solo lectura).",
+    path: "/admin/fabrica",
+    group: "Configuracion",
+  },
+  {
     key: "products",
     label: "Productos",
     description: "Catalogo, creacion y edicion de productos.",

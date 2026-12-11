@@ -70,6 +70,7 @@ const moduleIconMap = {
   config_business: BriefcaseBusiness,
   config_permissions: UserCog,
   config_whatsapp: MessageSquareMore,
+  fabrica: Workflow,
   products: Package,
   categories: Tags,
   suppliers: Truck,

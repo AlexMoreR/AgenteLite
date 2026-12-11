@@ -14,9 +14,10 @@ const defaultAdminVisibleModules = new Set<AdminModuleKey>([
   "config_permissions",
   "config_whatsapp",
   "seguimientos",
+  "fabrica",
 ]);
 
-async function ensureAppSettingTable(): Promise<void> {
+export async function ensureAppSettingTable(): Promise<void> {
   if (!ensureAppSettingTablePromise) {
     ensureAppSettingTablePromise = prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "AppSetting" (
