@@ -40,12 +40,16 @@ test("siguiente paso: respuesta válida lleva la respuesta y una confirmación q
   assert.deepEqual(r, { tipo: "respuesta", respuesta: "el B", texto: "Listo, queda el precio B." });
 });
 
-test("siguiente paso: respuesta vacía, confirmación sin «Listo», tipo raro o JSON malo = falla y se guarda lo literal", async () => {
+test("siguiente paso: confirmación sin «Listo» se arregla poniéndole «Listo, »", async () => {
+  const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("el B")]), ia({ tipo: "respuesta", respuesta: "el B", texto: "Perfecto, anotado." }));
+  assert.deepEqual(r, { tipo: "respuesta", respuesta: "el B", texto: "Listo, Perfecto, anotado." });
+});
+
+test("siguiente paso: respuesta vacía, tipo raro o JSON malo = falla y se vuelve a preguntar (no se guarda nada)", async () => {
   const conversacion = [persona("¿por qué?"), { quien: "agente", texto: "Porque…", cuando }, persona("el B por favor")];
-  const respaldo = { tipo: "respuesta", respuesta: "el B por favor", texto: "Listo, lo anoté." };
+  const respaldo = { tipo: "preguntar", texto: "¿Sigo con el precio A? Contéstame sí o no." };
   for (const salida of [
     { tipo: "respuesta", respuesta: "", texto: "Listo, ok." },
-    { tipo: "respuesta", respuesta: "el B", texto: "Perfecto, anotado." },
     { tipo: "respuesta", texto: "Listo." },
     { tipo: "otra", texto: "hola" },
     { tipo: "explicar", texto: "" },
@@ -55,9 +59,9 @@ test("siguiente paso: respuesta vacía, confirmación sin «Listo», tipo raro o
   }
 });
 
-test("siguiente paso: sin clave o si la IA lanza, guarda lo literal con «Listo, lo anoté.»", async () => {
+test("siguiente paso: sin clave o si la IA lanza y no es sí ni no, se vuelve a preguntar sin guardar", async () => {
   const conversacion = [persona("la opción B")];
-  const respaldo = { tipo: "respuesta", respuesta: "la opción B", texto: "Listo, lo anoté." };
+  const respaldo = { tipo: "preguntar", texto: "¿Sigo con el precio A? Contéstame sí o no." };
   assert.deepEqual(await modulo.siguientePasoDeLaConversacion(entrada(conversacion), async () => null), respaldo);
   assert.deepEqual(await modulo.siguientePasoDeLaConversacion(entrada(conversacion), async () => { throw new Error("429"); }), respaldo);
 });
@@ -79,23 +83,88 @@ test("IA caída y la persona escribe una duda: se explica sin IA y NO se guarda 
       assert.equal(paso.tipo, "explicar", duda);
       assert.equal(paso.respuesta, undefined, duda);
       assert.ok(paso.texto.includes("¿Usamos el precio A o el B?"), duda);
-      assert.ok(paso.texto.includes("Ejemplo:") && paso.texto.includes("Respóndeme con una palabra o una frase corta."), duda);
+      assert.ok(paso.texto.startsWith("Te explico:") && paso.texto.includes("Por ejemplo") && paso.texto.includes("el precio A"), duda);
     }
   }
 });
 
-test("IA caída y la persona responde (no es duda): se guarda lo literal", async () => {
+test("IA caída y la persona responde algo que no es sí ni no: se vuelve a preguntar, no se guarda", async () => {
   const lanza = async () => { throw new Error("OpenAI 429"); };
   const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("sí, firmarla")]), lanza);
-  assert.deepEqual(r, { tipo: "respuesta", respuesta: "sí, firmarla", texto: "Listo, lo anoté." });
+  assert.deepEqual(r, { tipo: "preguntar", texto: "¿Sigo con el precio A? Contéstame sí o no." });
   const r2 = await modulo.siguientePasoDeLaConversacion(entrada([persona("el B porque es más barato")]), async () => null);
-  assert.equal(r2.tipo, "respuesta");
+  assert.equal(r2.tipo, "preguntar");
+});
+
+test("IA caída: «no entiendo» con la IA lanzando «OpenAI 500» se explica con ejemplo y nunca es respuesta", async () => {
+  const lanza = async () => { throw new Error("OpenAI 500"); };
+  const p = await modulo.siguientePasoDeLaConversacion(entrada([persona("como así firmar no entiendo?")]), lanza);
+  assert.ok(p.texto.startsWith("Te explico:"));
+  assert.ok(p.texto.includes("Por ejemplo") && p.texto.includes("el precio A"));
+  assert.notEqual(p.tipo, "respuesta");
+});
+
+test("IA quiere guardar pero la persona escribió «no»: se da por un no claro, sin guardar su texto", async () => {
+  const quiereGuardar = async () => JSON.stringify({ tipo: "respuesta", respuesta: "cosa rara", texto: "Listo, anotado." });
+  const p = await modulo.siguientePasoDeLaConversacion(entrada([persona("no")]), async () => { throw new Error("Claude 529"); });
+  assert.deepEqual(p, { tipo: "respuesta", respuesta: "No: no seguir con el precio A", texto: "Listo, no sigo con el precio A." });
+  // Si la IA sí contesta bien, su paso se respeta.
+  assert.equal((await modulo.siguientePasoDeLaConversacion(entrada([persona("no")]), quiereGuardar)).tipo, "respuesta");
+});
+
+test("IA caída y un sí claro: se da por respuesta «Sí: …»", async () => {
+  for (const si of ["si", "Sí", "dale", "ok", "De acuerdo", "hágale", "listo"]) {
+    const p = await modulo.siguientePasoDeLaConversacion(entrada([persona(si)]), async () => null);
+    assert.deepEqual(p, { tipo: "respuesta", respuesta: "Sí: el precio A", texto: "Listo, sigo con el precio A." }, si);
+  }
+});
+
+test("causaDeLaFalla: sin clave, http, json malo, paso inválido y error", () => {
+  assert.equal(modulo.causaDeLaFalla(null), "sin_clave");
+  assert.equal(modulo.causaDeLaFalla(new Error("OpenAI 500")), "http_500");
+  assert.equal(modulo.causaDeLaFalla(new Error("Claude 529 overloaded")), "http_529");
+  assert.equal(modulo.causaDeLaFalla("no es json"), "json_malo");
+  assert.equal(modulo.causaDeLaFalla(JSON.stringify({ tipo: "otra", texto: "x" })), "paso_invalido");
+  assert.equal(modulo.causaDeLaFalla(new Error("se cayó")), "error");
+});
+
+test("el registro lleva causa, modelo y detalle de máximo 200 caracteres, sin claves", async () => {
+  const avisos: string[] = [];
+  const original = console.warn;
+  console.warn = (...a: unknown[]) => { avisos.push(a.join(" ")); };
+  try {
+    await modulo.siguientePasoDeLaConversacion(entrada([persona("el B")]), async () => { throw new Error(`OpenAI 500 ${"x".repeat(500)}`); });
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /^\[conversacion-de-la-duda\] causa=http_500 modelo=\S+ detalle=/);
+  assert.ok(avisos[0].split("detalle=")[1].length <= 200);
+});
+
+test("la ayuda de la IA: gpt-4o-mini se intenta una vez más si llamarIA lanza, y no si no hay clave", async () => {
+  const original = globalThis.fetch;
+  const modelos: string[] = [];
+  globalThis.fetch = (async (_url: any, init: any) => {
+    modelos.push(JSON.parse(init.body).model);
+    return new Response("{}", { status: 400 });
+  }) as any;
+  process.env.OPENAI_API_KEY = "sk-prueba";
+  try {
+    await assert.rejects(modulo.llamarALaIAde("sin-clave")("s", "u"));
+  } finally {
+    globalThis.fetch = original;
+    delete process.env.OPENAI_API_KEY;
+  }
+  assert.deepEqual(modelos, ["gpt-4.1-mini", "gpt-4o-mini"]);
+  assert.equal(await modulo.llamarALaIAde("sin-clave")("s", "u"), null);
 });
 
 test("la explicación sin IA acorta la pregunta original a 15 palabras", () => {
   const larga = Array.from({ length: 30 }, (_, i) => `p${i}`).join(" ");
-  const texto = modulo.explicacionSinIA(larga);
-  assert.ok(texto.startsWith("Te lo explico más fácil: p0 p1"));
+  const texto = modulo.explicacionSinIA(larga, "el precio A");
+  assert.ok(texto.startsWith("Te explico: p0 p1"));
+  assert.ok(texto.endsWith("Por ejemplo: si me dices que sí, sigo con el precio A. ¿Te parece bien? Contéstame sí o no."));
   assert.ok(!texto.includes("p15"));
 });
 
@@ -126,11 +195,11 @@ test("sin clave de Claude ni de OpenAI y una duda: se explica sin IA (no se guar
   assert.equal(paso.tipo, "explicar");
   assert.equal(paso.respuesta, undefined);
   const r = await modulo.siguientePasoDeLaConversacion(entrada([persona("sí, firmarla")]), modulo.llamarALaIAde("sin-clave"));
-  assert.deepEqual(r, { tipo: "respuesta", respuesta: "sí, firmarla", texto: "Listo, lo anoté." });
+  assert.equal(r.tipo, "preguntar");
 });
 
 test("detector de dudas: tolera tildes, mayúsculas y erratas", () => {
-  for (const texto of ["no entendi", "No entiendo", "no entiendi", "no entendí", "no entiendos ?", "como asi firmar no entiendos ?", "Cómo así", "qué es eso", "explica", "explícame", "no le entiendo", "no comprendo", "no se que es", "?", "¿"]) {
+  for (const texto of ["no entendi", "No entiendo", "no entiendi", "no entendí", "no entiendos ?", "como asi firmar no entiendos ?", "Cómo así", "qué es eso", "explica", "explícame", "no le entiendo", "no comprendo", "no se que es", "no sé", "por qué", "?", "¿"]) {
     assert.equal(modulo.pareceUnaDuda(texto), true, texto);
   }
   for (const texto of ["el B", "hoy", "no compro", "no entregar", "sí, déjalo así"]) {
@@ -142,14 +211,14 @@ test("IA caída: «no entendi» no se guarda como respuesta, se explica sin IA",
   const falla = async () => { throw new Error("claude 400"); };
   const p = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entendi")]), falla);
   assert.equal(p.tipo, "explicar");
-  assert.ok(p.texto.startsWith("Te lo explico más fácil"));
+  assert.ok(p.texto.startsWith("Te explico:"));
 });
 
 test("IA contesta «respuesta» a una duda: se fuerza «explicar» (la IA explica o se usa el texto sin IA)", async () => {
   const siempreRespuesta = async () => JSON.stringify({ tipo: "respuesta", respuesta: "no entendi", texto: "Listo, lo anoté." });
   const sinIA = await modulo.siguientePasoDeLaConversacion(entrada([persona("no entendi")]), siempreRespuesta);
   assert.equal(sinIA.tipo, "explicar");
-  assert.ok(sinIA.texto.startsWith("Te lo explico más fácil"));
+  assert.ok(sinIA.texto.startsWith("Te explico:"));
   let n = 0;
   const luegoExplica = async () => (++n === 1 ? JSON.stringify({ tipo: "respuesta", respuesta: "no entendi", texto: "Listo, anotado." }) : JSON.stringify({ tipo: "explicar", texto: "Es elegir el precio A o el B." }));
   const conIA = await modulo.siguientePasoDeLaConversacion(entrada([persona("como asi firmar no entiendos ?")]), luegoExplica);

@@ -4,13 +4,14 @@ import { sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { normalizarTelefono, telefonoGuardado } from "./avisos-al-dueno";
 import { destinoDelAviso, destinosReales, type DestinosDelNegocio } from "./aviso-al-que-pidio";
 import { conFirma, textoDeLaPreguntaDeLaDuda } from "./aviso-de-fila";
-import { llamarALaIAde, resumirPregunta, siguientePasoDeLaConversacion, TEXTO_DE_RESPALDO } from "./conversacion-de-la-duda";
+import { explicacionSinIA, llamarALaIAde, pareceUnaDuda, resumirPregunta, siguientePasoDeLaConversacion, textoDelTope } from "./conversacion-de-la-duda";
 import {
   conMensajeDeConversacion,
   debeCerrarse,
   dudaAbierta,
   dudasQueSiguen,
   esUnNo,
+  preguntaDeLaTarjeta,
   resultadoConDudaActualizada,
   TOPE_DE_MENSAJES_DE_LA_DUDA,
   type DudaQueSigue,
@@ -269,10 +270,14 @@ async function conversarLaDuda(mensaje: MensajeDeLaLinea, texto: string, hallada
   const conMensaje = await cambiarDuda(tarjeta.id, hallada.duda, (f) => ({ conversacion: conversacionCon(f, "persona", texto, ahora) }));
   if (!conMensaje) return;
   const mensajes = conMensaje.conversacion ?? [];
-  const paso =
-    mensajes.length >= TOPE_DE_MENSAJES_DE_LA_DUDA
-      ? ({ tipo: "respuesta", respuesta: texto.slice(0, 4000), texto: TEXTO_DE_RESPALDO } as const)
-      : await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes }, llamarALaIAde(mensaje.workspaceId));
+  // Tope de mensajes: ya no se guarda lo que escribió; se cierra la duda y se sigue con la opción del Coordinador.
+  if (mensajes.length >= TOPE_DE_MENSAJES_DE_LA_DUDA) {
+    const tope = textoDelTope(conMensaje.sigueCon);
+    await cambiarDuda(tarjeta.id, conMensaje, (f) => ({ cerradaEn: new Date().toISOString(), conversacion: conversacionCon(f, "agente", tope, new Date()) }));
+    await enviarPorLaLinea(instancia, numero, conFirma(tope, de));
+    return;
+  }
+  const paso = await siguientePasoDeLaConversacion({ titulo: tarjeta.titulo, pregunta: conMensaje.pregunta, sigueCon: conMensaje.sigueCon, conversacion: mensajes }, llamarALaIAde(mensaje.workspaceId));
   if (paso.tipo !== "respuesta") return enviarYAnotar(conMensaje, paso.texto);
 
   // Respuesta clara: se guarda por la ruta de la T-1200, se cierra la duda y se confirma en una línea.
@@ -312,6 +317,20 @@ export async function respuestaDelDuenoPorWhatsapp(mensaje: MensajeDeLaLinea): P
 
     const tarjeta = numero != null ? await tarjetaPorNumero(mensaje.workspaceId, numero) : await laUnicaDudaAbierta(mensaje.workspaceId, ahora);
     if (!tarjeta) return;
+
+    // Una duda («no entiendo», «¿por qué?») no se guarda como respuesta: se explica con la pregunta abierta de la tarjeta y su opción.
+    if (pareceUnaDuda(texto)) {
+      if (!mensaje.instancia) return;
+      const abierta = dudasQueSiguen(tarjeta.resultado).find((d) => d.respondida !== true);
+      const pregunta = preguntaDeLaTarjeta(tarjeta) ?? abierta?.pregunta ?? tarjeta.titulo;
+      const explicacion = explicacionSinIA(pregunta, abierta?.sigueCon || "lo que dice el plan");
+      try {
+        await sendEvolutionTextMessageWithReconnect({ instanceName: mensaje.instancia, phoneNumber: guardado, text: explicacion });
+      } catch (error) {
+        console.warn("[respuesta-por-whatsapp] no salió la explicación de la duda", { tarjeta: tarjeta.numero, error: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
 
     const salida = await guardarRespuesta(tarjeta, mensaje.workspaceId, texto, { etiqueta: "Alexander (WhatsApp)", historial: "whatsapp-dueno", nota: "respuesta del dueño por WhatsApp" }, ahora);
     if (!salida?.ok || !mensaje.instancia) return;
