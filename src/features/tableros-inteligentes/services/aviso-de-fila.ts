@@ -271,6 +271,12 @@ export const ESTADO_DEL_VIGILANTE_VACIO: EstadoDelVigilante = { sinArrancarDesde
 /** Una pausa por uso de Claude que dura más de esto se considera la pausa de la semana. */
 export const HORAS_DE_PAUSA_SEMANAL = 12;
 
+/** El aviso de la pausa semanal espera menos que los demás: calla de 9 p. m. a 5:59 a. m. de Bogotá (UTC-5) y sale desde las 6 a. m. (respuesta del dueño, 11-dic-2026). */
+export function enSilencioDeLaPausaSemanal(ahora: Date): boolean {
+  const hora = new Date(ahora.getTime() - 5 * MS_HORA).getUTCHours();
+  return hora >= 21 || hora < 6;
+}
+
 export type DecisionDelVigilante = {
   estado: EstadoDelVigilante;
   /** Soltar los candados sin latido y dejar la señal «recupérate» (una vez por episodio). */
@@ -316,14 +322,14 @@ export function decidirVigilante(entrada: {
   const avisada = Date.parse(entrada.estado.pausaSemanalAvisadaHasta ?? "");
   const base = { enCurso, avisadoEn: entrada.estado.avisadoEn, pausaSemanalAvisadaHasta: entrada.estado.pausaSemanalAvisadaHasta };
   if (!activo) {
-    // Pausa semanal: un solo mensaje por pausa, con tomables y puesto libre, y no de noche (sale a las 7 a. m. si sigue pausado).
+    // Pausa semanal: un solo mensaje por pausa, con tomables y puesto libre, y no de noche (sale a las 6 a. m. si sigue pausado).
     const semanal =
       reanudaEn !== null &&
       !entrada.limiteDeUso &&
       entrada.tomables > 0 &&
       entrada.puestoLibre &&
       Date.parse(reanudaEn) - ahora.getTime() > HORAS_DE_PAUSA_SEMANAL * MS_HORA &&
-      !enSilencio &&
+      !enSilencioDeLaPausaSemanal(ahora) &&
       !(Number.isFinite(avisada) && avisada > ahora.getTime());
     return { estado: { ...base, sinArrancarDesde: null, recuperadoEn: null }, recuperar: false, avisar: false, minutos: 0, avisarPausaSemanal: semanal, reanudaEn };
   }
