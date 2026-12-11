@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `conversacion_de_la_duda_sin_ia`: si ninguna IA sirve, el agente de las dudas ya no guarda lo que escribió la persona: explica una duda, da por respuesta solo un sí o un no claro y, en cualquier otro caso, pregunta «¿Sigo con …? Contéstame sí o no.». Al llegar a 20 mensajes cierra la duda y sigue con la opción del Coordinador (no guarda nada). En los registros, buscar `[conversacion-de-la-duda] causa=` (sin_clave, http_<código>, json_malo, paso_invalido o error) para saber por qué falló la IA.
