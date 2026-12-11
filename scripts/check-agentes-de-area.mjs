@@ -1229,7 +1229,6 @@ await prueba("agente_de_seguimiento: el resumen del día sale por toque y por as
   assert.equal(r.resumen_del_dia.por_asesora[0].asesora, "María Bautista");
   assert.ok(r.para_decir.some((f) => f.includes("salieron 2 seguimientos")));
   assert.equal(r.conversion_del_combo_14_dias.meta_pct, 8);
-  assert.equal(r.conversion_del_combo_14_dias.meta_pct, 8);
   assert.equal(r.candidatos_ahora.les_toca_hoy, 0);
   await assert.rejects(mcp.ejecutarHerramientaMcpAgentesDeArea("agente_de_seguimiento", { fecha: "ayer" }, ALEX_CTX), /AAAA-MM-DD/);
 });
