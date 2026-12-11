@@ -199,13 +199,20 @@ export type CifrasDelDia = {
   hoy?: number;
   /** (10-nov-2026) Los despliegues del día; falta si no hubo ninguno ni ninguna reversión. */
   despliegues?: DesplieguesDelDia;
+  /** (11-dic-2026) Lo que el Coordinador decidió solo ese día (notas «Decidí solo»): cuántas y la primera; falta si no hubo. */
+  decisiones?: DecisionesDelDia;
+  /** (11-dic-2026) La causa en sencillo de la primera falla del día; falta si no hubo fallas. */
+  fallaPorQue?: string;
 };
+
+/** Las decisiones que el Coordinador tomó solo (regla del dueño, 9-dic-2026): cuántas y la primera, en una línea. */
+export type DecisionesDelDia = { cuantas: number; primera: string };
 
 /**
  * Lo de los cupos para el resumen (31-oct-2026): los máximos del día y la base de antes; y los despliegues (10-nov-2026).
  * Cada uno puede faltar.
  */
-export type ExtrasDelResumen = { cuposDelDia?: CuposDelDia | null; basePorDia?: number | null; despliegues?: DesplieguesDelDia | null };
+export type ExtrasDelResumen = { cuposDelDia?: CuposDelDia | null; basePorDia?: number | null; despliegues?: DesplieguesDelDia | null; decisiones?: DecisionesDelDia | null };
 
 /** Las categorías de IntentoTarjeta que cuentan como "choque con main" en el resumen. */
 export const CATEGORIAS_DE_CHOQUE_CON_MAIN = ["choca_con_main", "choque_de_logica"] as const;
@@ -227,7 +234,46 @@ export function cifrasDelDia(resumen: ResumenDelDia, esperando: number, chocaron
     ...(cupos ? { corriendoMax: cupos.corriendoMax, enFilaMax: cupos.enFilaMax, ...(cupos.cupos !== null ? { cupos: cupos.cupos } : {}) } : {}),
     ...(typeof base === "number" && Number.isFinite(base) ? { basePorDia: base, hoy: listas.size } : {}),
     ...(extras.despliegues ? { despliegues: extras.despliegues } : {}),
+    ...(extras.decisiones && extras.decisiones.cuantas > 0 ? { decisiones: extras.decisiones } : {}),
+    // La primera falla del día (tarjeta en ERROR, prueba de arranque fallida o subida deshecha): su causa, en sencillo.
+    ...(resumen.fallas.length ? { fallaPorQue: causaDeLaDevuelta(resumen.fallas[0].motivo) } : {}),
   };
+}
+
+/**
+ * Las notas «Decidí solo: <duda> → <opción> (…)» que el Coordinador deja en el plan y en el resumen de la tarjeta
+ * (9-dic-2026). Pura: junta las de varias tarjetas sin repetir y devuelve cuántas son y la primera, sin la regla del final.
+ */
+export function decisionesDeLasTarjetas(tarjetas: readonly { plan?: unknown; resultado?: unknown }[]): DecisionesDelDia | null {
+  const vistas = new Set<string>();
+  for (const tarjeta of tarjetas) {
+    const textos = [typeof tarjeta.plan === "string" ? tarjeta.plan : "", texto(comoObjeto(tarjeta.resultado).resumen) ?? ""];
+    for (const bloque of textos) {
+      for (const linea of bloque.split(/\r?\n/)) {
+        const coincide = /^\s*Decidí solo(?: \([^)]*\))?:\s*(.+)$/.exec(linea);
+        if (!coincide) continue;
+        const decision = coincide[1].replace(/\s*\(regla del dueño[^)]*\)\s*$/i, "").trim();
+        if (decision) vistas.add(decision.length > 120 ? `${decision.slice(0, 119).trimEnd()}…` : decision);
+      }
+    }
+  }
+  return vistas.size ? { cuantas: vistas.size, primera: [...vistas][0] } : null;
+}
+
+/** Las decisiones del día: lee las tarjetas que subieron o fallaron hoy (las mismas de la vista "Hoy"). null si no hay ninguna. */
+async function decisionesParaElResumen(workspaceId: string, resumen: ResumenDelDia): Promise<DecisionesDelDia | null> {
+  try {
+    const ids = [...new Set([...resumen.subidas, ...resumen.fallas].map((fila) => fila.tarjetaId))];
+    if (!ids.length) return null;
+    const filas = await prisma.tarjetaTablero.findMany({
+      where: { id: { in: ids }, borradoEn: null, tablero: await dondeTableroVivo({ workspaceId }) },
+      select: { id: true, plan: true, resultado: true },
+    });
+    return decisionesDeLasTarjetas(filas);
+  } catch (error) {
+    console.error("[resumen-diario] no se pudieron leer las decisiones del día", { workspaceId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
 }
 
 /* ───────────────────────────────────────────────────────────────────── despliegues (10-nov-2026) ── */
@@ -420,11 +466,12 @@ export function textoDelResumen(cifras: CifrasDelDia): string {
     `👆 Pendiente: ${cifras.esperando ? cuantas(cifras.esperando, "tarea", "tareas") : "nada"}`,
     ...lineasDeCupos(cifras),
     ...lineasDeDespliegues(cifras.despliegues),
+    ...lineasDeDecisionesYFallas(cifras),
   ].join("\n");
 }
 
-/** Las líneas del resumen por WhatsApp: hasta 9 del texto de la pantalla (6 + 3 de despliegues, 10-nov-2026) y la del link. */
-export const MAXIMO_LINEAS_DEL_RESUMEN = 10;
+/** Las líneas del resumen por WhatsApp: hasta 11 del texto de la pantalla (6 + 3 de despliegues, 10-nov-2026, + 2 de «Decidí solo» y «Falló y por qué», 11-dic-2026) y la del link. */
+export const MAXIMO_LINEAS_DEL_RESUMEN = 12;
 
 /**
  * El WhatsApp del resumen (6-nov-2026): el mismo texto de la caja "Resumen de hoy" y, al final, el link a la lista de lo
@@ -433,6 +480,14 @@ export const MAXIMO_LINEAS_DEL_RESUMEN = 10;
 export function textoDelWhatsAppDelResumen(textoDeLaPantalla: string, dia: string): string {
   if (!textoDeLaPantalla) return "";
   return `${textoDeLaPantalla}\n📋 Ver lo trabajado hoy: ${linkDeTerminadosDelDia(dia)}`;
+}
+
+/** Las 2 líneas de la parte 4 del Coordinador autónomo (11-dic-2026): «Decidí solo» y «Falló y por qué», solo si hay datos. */
+function lineasDeDecisionesYFallas(cifras: CifrasDelDia): string[] {
+  const lineas: string[] = [];
+  if (cifras.decisiones && cifras.decisiones.cuantas > 0) lineas.push(`🧭 Decidí solo: ${cifras.decisiones.cuantas} (la primera: ${cifras.decisiones.primera})`);
+  if (cifras.fallaPorQue) lineas.push(`🔎 Falló y por qué: ${cifras.fallaPorQue}`);
+  return lineas;
 }
 
 /** Las 2 líneas de los cupos (31-oct-2026): cada una sale solo si hay sus datos. */
@@ -613,7 +668,7 @@ export async function resumenDeHoyParaLaPantalla(workspaceId: string, ahora = ne
     aprobacionAutomaticaPrendida(workspaceId),
     extrasDelResumen(workspaceId, dia),
   ]);
-  const cifras = cifrasDelDia(resumen, esperando, chocaron, { ...extras, despliegues: await desplieguesParaElResumen(resumen) });
+  const cifras = cifrasDelDia(resumen, esperando, chocaron, { ...extras, despliegues: await desplieguesParaElResumen(resumen), decisiones: await decisionesParaElResumen(workspaceId, resumen) });
   return {
     dia,
     cifras,
@@ -627,9 +682,9 @@ export async function resumenDeHoyParaLaPantalla(workspaceId: string, ahora = ne
 
 export const claveResumenEnviado = (workspaceId: string) => `tablero:resumen-diario:ultimo:${workspaceId}`;
 export const claveInterruptorDelResumen = (workspaceId: string) => `tablero:resumen-diario:activo:${workspaceId}`;
-const HORA_DEL_RESUMEN = 18;
+const HORA_DEL_RESUMEN = 19; // 7 p. m. de Bogotá (11-dic-2026; antes 6 p. m.)
 
-/** ¿Ya es hora del resumen? De las 6 p. m. hasta que empiece el silencio (9 p. m.), hora de Bogotá. */
+/** ¿Ya es hora del resumen? De las 7 p. m. hasta que empiece el silencio (9 p. m.), hora de Bogotá. */
 export function esHoraDelResumen(ahora: Date): boolean {
   return horaDeBogota(ahora) >= HORA_DEL_RESUMEN && !enSilencioDeAvisos(ahora);
 }
@@ -654,6 +709,7 @@ export async function enviarResumenDiarioAlDueno(ahora: Date = new Date()): Prom
       const cifras = cifrasDelDia(resumen, await cuantasEsperan(workspaceId), await cuantasChocaronConMain(workspaceId, dia), {
         ...(await extrasDelResumen(workspaceId, dia)),
         despliegues: await desplieguesParaElResumen(resumen),
+        decisiones: await decisionesParaElResumen(workspaceId, resumen),
       });
       const texto = textoDelWhatsAppDelResumen(textoDelResumen(cifras), dia);
       if (texto) {

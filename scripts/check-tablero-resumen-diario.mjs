@@ -182,9 +182,11 @@ await prueba("el resumen de ayer: 4 listas, 1 con problema y 2 esperando -> 2 l�
   ];
   const r = resumen.armarResumen("2026-10-22", filas);
   const cifras = resumen.cifrasDelDia(r, 2);
-  assert.deepEqual(cifras, { listas: 4, conProblema: 1, esperando: 2, chocaronConMain: 0 });
-  const texto = resumen.textoDelResumen(cifras);
-  assert.equal(texto, "Resumen de Sistemas de hoy:\n✅ Se arregló: 4 tareas\n⚠️ Falló: 1 tarea (0 por choque con main)\n👆 Pendiente: 2 tareas");
+  assert.deepEqual(cifras, { listas: 4, conProblema: 1, esperando: 2, chocaronConMain: 0, fallaPorQue: "las pruebas fallaron en la rama tablero/xyz" });
+  const completo = resumen.textoDelResumen(cifras);
+  // 11-dic-2026: con una falla, a las 4 de siempre se suma «Falló y por qué» con la causa en sencillo.
+  assert.equal(completo, "Resumen de Sistemas de hoy:\n✅ Se arregló: 4 tareas\n⚠️ Falló: 1 tarea (0 por choque con main)\n👆 Pendiente: 2 tareas\n🔎 Falló y por qué: las pruebas fallaron en la rama tablero/xyz");
+  const texto = completo.split("\n").slice(0, 4).join("\n");
   const lineas = texto.split("\n");
   assert.ok(lineas.length <= 4, "4 líneas o menos");
   assert.doesNotMatch(texto, /commit|rama|http|tablero\/|abcdef|Tarjeta larguísima/i, "sin links ni detalles para revisar");
@@ -198,7 +200,7 @@ await prueba("cifras: una tarjeta que falló y luego subió cuenta una sola vez,
     falla({ tarjetaId: "y" }),
     falla({ tarjetaId: "y", creadoEn: HOY_TARDE }),
   ]);
-  assert.deepEqual(resumen.cifrasDelDia(r, 0), { listas: 1, conProblema: 1, esperando: 0, chocaronConMain: 0 });
+  assert.deepEqual(resumen.cifrasDelDia(r, 0), { listas: 1, conProblema: 1, esperando: 0, chocaronConMain: 0, fallaPorQue: "las pruebas fallaron" });
 });
 
 await prueba("textoDelResumen: máximo 4 líneas, sin links, y con todas en 0 no hay texto", () => {
@@ -248,7 +250,7 @@ await prueba("cuantasChocaronConMain: tarjetas distintas con choca_con_main o ch
 });
 
 await prueba("enviarResumenDiarioAlDueno: una vez al día, a la hora, sin silencio, con el link del día al final", async () => {
-  const TARDE = new Date("2026-10-30T23:30:00Z"); // 6:30 p. m. de Bogotá
+  const TARDE = new Date("2026-10-31T00:30:00Z"); // 7:30 p. m. de Bogotá
   const MANANA = new Date("2026-10-30T15:00:00Z"); // 10:00 a. m.
   const NOCHE = new Date("2026-10-31T03:00:00Z"); // 10:00 p. m.
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
@@ -273,7 +275,7 @@ await prueba("enviarResumenDiarioAlDueno: una vez al día, a la hora, sin silenc
 });
 
 await prueba("enviarResumenDiarioAlDueno: sin movimiento no manda nada; si no salió, reintenta; apagado no sale", async () => {
-  const TARDE = new Date("2026-10-30T23:30:00Z");
+  const TARDE = new Date("2026-10-31T00:30:00Z");
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(TARDE), { enviados: 0 });
   assert.equal(estado.mensajes.length, 0, "día vacío: nada, ni el link");
@@ -396,7 +398,7 @@ await prueba("la base de antes del 31-oct: promedio de las listas del 24 al 30, 
 });
 
 await prueba("enviarResumenDiarioAlDueno el 31-oct: sale con las 6 líneas, la del despliegue y la del link (8), en un solo WhatsApp", async () => {
-  const TARDE = new Date("2026-10-31T23:30:00Z"); // 6:30 p. m. de Bogotá
+  const TARDE = new Date("2026-11-01T00:30:00Z"); // 7:30 p. m. de Bogotá
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   estado.ajustes.set("tablero:resumen-diario:base-antes-31oct:ws1", "7");
   estado.cuposDelDia = { dia: "2026-10-31", corriendoMax: 5, enFilaMax: 3, cupos: 6 };
@@ -418,7 +420,7 @@ await prueba("enviarResumenDiarioAlDueno el 31-oct: sale con las 6 líneas, la d
 });
 
 await prueba("textoDelWhatsAppDelResumen: el texto más UNA línea con el link del día; vacío si no hay texto", () => {
-  assert.equal(resumen.MAXIMO_LINEAS_DEL_RESUMEN, 10);
+  assert.equal(resumen.MAXIMO_LINEAS_DEL_RESUMEN, 12);
   assert.equal(resumen.textoDelWhatsAppDelResumen("", "2026-11-06"), "", "sin movimiento: ni el link");
   const texto = resumen.textoDelResumen({ listas: 2, conProblema: 0, esperando: 0, chocaronConMain: 0 });
   const whatsapp = resumen.textoDelWhatsAppDelResumen(texto, "2026-11-06");
@@ -513,7 +515,10 @@ await prueba("textoDelResumen con los despliegues: hasta 3 líneas más, cada un
   assert.equal(lineas[7], "↩️ Devueltas: 3 (no arrancó; el bot dejó de contestar; …)");
   assert.equal(lineas[8], "🆘 No se pudieron devolver: 1, revisar a mano");
   const whatsapp = resumen.textoDelWhatsAppDelResumen(texto, DIA);
-  assert.equal(whatsapp.split("\n").length, resumen.MAXIMO_LINEAS_DEL_RESUMEN, "el máximo alcanza para todo, con el link al final");
+  assert.equal(whatsapp.split("\n").length, 10, "las 9 líneas y el link");
+  // 11-dic-2026: con «Decidí solo» y «Falló y por qué» son 11 y 12 con el link: el máximo alcanza justo.
+  const completo = resumen.textoDelWhatsAppDelResumen(resumen.textoDelResumen({ ...base, despliegues, decisiones: { cuantas: 1, primera: "arriba" }, fallaPorQue: "no arrancó" }), DIA);
+  assert.equal(completo.split("\n").length, resumen.MAXIMO_LINEAS_DEL_RESUMEN, "el máximo alcanza para todo, con el link al final");
   // Cada línea sale solo con datos.
   const solo = (d) => resumen.textoDelResumen({ listas: 1, conProblema: 0, esperando: 0, chocaronConMain: 0, despliegues: { delCoordinador: 0, enHorarioDeVentas: 0, deOtros: 0, devueltas: [], noSePudieronDevolver: 0, ...d } }).split("\n").slice(4);
   assert.deepEqual(solo({ delCoordinador: 2, enHorarioDeVentas: 0 }), ["🚀 Despliegues: 2 del Coordinador (0 en horario de ventas)"]);
@@ -547,7 +552,7 @@ await prueba("anotarVersionQueCorre: anota cada versión nueva una vez; sin vers
 });
 
 await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del link; si no se leen las versiones, sale igual sin «a mano»", async () => {
-  const TARDE = aLas(18, 30);
+  const TARDE = aLas(19, 30);
   estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
   estado.historial.push(
     subidaDe("a", commit("a"), aLas(10)),
@@ -560,6 +565,7 @@ await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del
   assert.deepEqual(lineas.slice(4), [
     "🚀 Despliegues: 2 del Coordinador (1 en horario de ventas), 1 a mano o de otros",
     "↩️ Devueltas: 1 (el bot dejó de contestar)",
+    "🔎 Falló y por qué: el bot dejó de contestar",
     `📋 Ver lo trabajado hoy: https://app.aizenbot.com/cliente/tablero-ia?vista=terminados&dia=${DIA}`,
   ]);
   // La base no deja leer las versiones: el resumen sale igual, sin la parte de "a mano o de otros".
@@ -571,6 +577,74 @@ await prueba("enviarResumenDiarioAlDueno con despliegues: el bloque va antes del
   const pantalla = await resumen.resumenDeHoyParaLaPantalla("ws1", TARDE);
   assert.equal(pantalla.cifras.despliegues.deOtros, null);
   estado.mensajes.length = 0;
+});
+
+await prueba("esHoraDelResumen: a las 6:30 p. m. de Bogotá no; a las 7:05 p. m. sí; en el silencio (10 p. m.) no (11-dic-2026)", () => {
+  assert.equal(resumen.esHoraDelResumen(new Date("2026-12-11T23:30:00Z")), false, "6:30 p. m.");
+  assert.equal(resumen.esHoraDelResumen(new Date("2026-12-12T00:05:00Z")), true, "7:05 p. m.");
+  assert.equal(resumen.esHoraDelResumen(new Date("2026-12-12T03:00:00Z")), false, "10 p. m.: silencio");
+});
+
+await prueba("«Decidí solo»: con decisiones del día el texto lo trae (cuántas y la primera); sin ellas, no (11-dic-2026)", async () => {
+  const HORA = new Date("2026-12-12T00:30:00Z"); // 7:30 p. m. de Bogotá del 11-dic
+  const DIA = "2026-12-11";
+  const base = { listas: 1, conProblema: 0, esperando: 0, chocaronConMain: 0 };
+  assert.doesNotMatch(resumen.textoDelResumen(base), /Decidí solo/, "sin decisiones no sale");
+  assert.doesNotMatch(resumen.textoDelResumen({ ...base, decisiones: { cuantas: 0, primera: "x" } }), /Decidí solo/, "con 0 no sale");
+  assert.match(resumen.textoDelResumen({ ...base, decisiones: { cuantas: 2, primera: "arriba" } }), /Decidí solo: 2 \(la primera: arriba\)/);
+  // La lectura de las tarjetas: la nota está en el plan y en el resumen (sin repetirse) y se quita la regla del final.
+  const nota = "Decidí solo: ¿El botón va arriba o abajo? → arriba (regla del dueño 9-dic, Decisiones de Magilus)";
+  const lectura = resumen.decisionesDeLasTarjetas([{ plan: `Plan\n${nota}`, resultado: { resumen: nota } }, { plan: "Decidí solo (era técnica): ¿Qué índice? → el del plan", resultado: null }, { plan: "nada", resultado: null }]);
+  assert.deepEqual(lectura, { cuantas: 2, primera: "¿El botón va arriba o abajo? → arriba" });
+  assert.equal(resumen.decisionesDeLasTarjetas([{ plan: "sin notas", resultado: { resumen: "listo" } }]), null);
+  // De punta a punta: el WhatsApp de las 7 p. m. trae la línea solo si alguna tarjeta del día tiene la nota.
+  estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
+  estado.ajustes.delete("tablero:resumen-diario:ultimo:ws1");
+  estado.historial.length = 0;
+  estado.tarjetas.length = 0;
+  estado.mensajes.length = 0;
+  estado.historial.push(subida({ tarjetaId: "d1", creadoEn: new Date(`${DIA}T20:00:00Z`) }));
+  estado.tarjetas.push({ id: "d1", titulo: "Con decisión", detalle: "x", plan: `Plan\n${nota}`, resultado: null });
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(HORA), { enviados: 1 });
+  assert.match(estado.mensajes[0].text, /🧭 Decidí solo: 1 \(la primera: ¿El botón va arriba o abajo\? → arriba\)/);
+  estado.mensajes.length = 0;
+  estado.ajustes.delete("tablero:resumen-diario:ultimo:ws1");
+  estado.tarjetas[0].plan = "Plan sin decisiones";
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(HORA), { enviados: 1 });
+  assert.doesNotMatch(estado.mensajes[0].text, /Decidí solo/);
+  estado.mensajes.length = 0;
+  estado.historial.length = 0;
+  estado.tarjetas.length = 0;
+  estado.ajustes.delete("tablero:resumen-diario:ultimo:ws1");
+});
+
+await prueba("«Falló y por qué»: con fallas trae la causa en sencillo de la primera; sin fallas, no (11-dic-2026)", async () => {
+  const HORA = new Date("2026-12-12T00:30:00Z");
+  const DIA = "2026-12-11";
+  const sinFallas = resumen.cifrasDelDia(resumen.armarResumen(DIA, [subida({ tarjetaId: "ok", creadoEn: new Date(`${DIA}T20:00:00Z`) })]), 0);
+  assert.equal(sinFallas.fallaPorQue, undefined);
+  assert.doesNotMatch(resumen.textoDelResumen(sinFallas), /Falló y por qué/);
+  const filas = [
+    falla({ tarjetaId: "e1", creadoEn: new Date(`${DIA}T15:00:00Z`), despues: { estado: "ERROR", motivo: "La prueba de arranque falló: no respondió en 60 s" } }),
+    falla({ tarjetaId: "e2", creadoEn: new Date(`${DIA}T18:00:00Z`), despues: { estado: "ERROR", motivo: "Revertida: otra causa", reversion: { commit: "a".repeat(40), revert: "b".repeat(40), ok: true } } }),
+  ];
+  const cifras = resumen.cifrasDelDia(resumen.armarResumen(DIA, filas), 0);
+  assert.equal(cifras.fallaPorQue, "La prueba de arranque falló: no respondió en 60 s", "la primera del día");
+  assert.match(resumen.textoDelResumen(cifras), /🔎 Falló y por qué: La prueba de arranque falló: no respondió en 60 s/);
+  // Una subida deshecha también cuenta, con la causa del «Detalle técnico».
+  const deshecha = resumen.cifrasDelDia(resumen.armarResumen(DIA, [filas[1], falla({ tarjetaId: "e3", creadoEn: new Date(`${DIA}T19:00:00Z`), despues: { estado: "ERROR", motivo: "Revertida: x\nDetalle técnico: falta la variable DIRECT_URL" } })]), 0);
+  assert.equal(deshecha.fallaPorQue, "otra causa");
+  // De punta a punta por WhatsApp.
+  estado.ajustes.set("tablero:avisos-dueno:telefono:ws1", "573001112233");
+  estado.ajustes.delete("tablero:resumen-diario:ultimo:ws1");
+  estado.historial.length = 0;
+  estado.mensajes.length = 0;
+  estado.historial.push(...filas);
+  assert.deepEqual(await resumen.enviarResumenDiarioAlDueno(HORA), { enviados: 1 });
+  assert.match(estado.mensajes[0].text, /Falló y por qué: La prueba de arranque falló/);
+  estado.mensajes.length = 0;
+  estado.historial.length = 0;
+  estado.ajustes.delete("tablero:resumen-diario:ultimo:ws1");
 });
 
 assert.equal(resumen.enviarResumenDiarioSiToca, undefined, "el resumen ya no se manda por WhatsApp");

@@ -1,0 +1,5 @@
+## Advertencias de operación
+- `prueba_de_arranque`: antes de subir, el Coordinador levanta un contenedor de prueba con la imagen nueva y una base vacía y espera que responda; si no responde, no sube y busca el arreglo. Se apaga con el ajuste `pruebaDeArranque.activo` en falso. Si el servidor no tiene memoria para el contenedor de prueba, la salta con un aviso (la subida sigue sin esa garantía).
+- `aviso_arranque`: cuando la prueba de arranque falla dos veces seguidas, el Coordinador manda un aviso de WhatsApp de tipo `arranque` (con la causa en sencillo) en vez de seguir reintentando.
+- `necesito_de_decision`: un «NECESITO: decisión …» ya no deja la tarea esperando: el Coordinador sigue con la opción recomendada y la anota como «Decidí solo: …» en la tarjeta. Solo clave y acceso siguen esperando al dueño.
+- `resumen_diario_7pm`: el resumen diario por WhatsApp sale desde las 7 p. m. (antes 6 p. m.; hasta que empiece el silencio de las 9 p. m.), una vez al día. Suma «Decidí solo: N» con la primera decisión y «Falló y por qué» con la causa de la primera falla del día; cada línea sale solo si hay datos. Llega a 12 líneas con el link.
