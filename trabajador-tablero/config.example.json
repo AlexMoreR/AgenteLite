@@ -75,6 +75,27 @@
     "puntosDudosa": 2,
     "consultaHaiku": true
   },
+  "dependencia": {
+    "_ayuda": "Si el CRM no deja poner la flecha de dependencia (/depender), la llamada se reintenta reintentosDeLaLlamada veces sin tirar el plan escrito. Si sigue fallando, la tarjeta se suelta sin error ni intento como mucho maximoSueltasSinIntento veces (la cuenta queda en <carpetaTrabajo>/sueltas-gratis.json y sobrevive a reinicios); la siguiente cuenta como intento real y la causa queda escrita en la tarjeta. Incidente del 11-dic-2026: 19 planes con Opus de la misma tarjeta en 14 minutos.",
+    "maximoSueltasSinIntento": 2,
+    "reintentosDeLaLlamada": 1
+  },
+  "reparar": {
+    "_ayuda": "maximoReparaciones: cuántas reparaciones se hacen como mucho por tarjeta (1 a 3, hoy 2). El CRM manda 3 en topeReparaciones y gana el menor de los dos. pararSiMismaCausa: si el diagnóstico escribe la misma causa que el último intento real, la tarjeta pasa al dueño (ERROR) ANTES de gastar otro intento. Un intento que murió por la pausa de uso de Claude o porque el Coordinador se cortó (coordinador_cortado) no cuenta ni sirve de comparación.",
+    "diagnosticoConClaude": true,
+    "diagnosticoMinutos": 3,
+    "maximoReparaciones": 2,
+    "pararSiMismaCausa": true
+  },
+  "planeacion": {
+    "_ayuda": "Qué modelo escribe el PLAN de cada tarjeta (modelos.mjs: modeloParaPlanear). Sonnet (modelos.planearSencillo) por defecto. HAIKU (modelos.planearChica = claude-haiku-5-5): la tarea es chica (medir: chica con 0 puntos, no es un reintento) o se llama «Ajustar T-n a tu respuesta». OPUS (modelos.planear): toca migración o base de datos, una zona protegida (repos.*.zonasProtegidas) o dinero (plata, pagos, comisiones, Meta Ads), o riesgo ALTO y la tarea NO es chica (una tarjeta sin riesgo cuenta como ALTO), o trae la marca [opus] / #dificil. Lo de Opus manda sobre Haiku. Cada interruptor se puede apagar; activa:false vuelve a la regla vieja (palabras como 'rediseñar', detalle largo, 3 módulos). Con planeacion.activa en true, modelos.planearSencillo debe ser sonnet: ya no hay un cambio con fecha en el código que lo fuerce a Opus.",
+    "activa": true,
+    "haikuSiEsChica": true,
+    "haikuSiEsAjustar": true,
+    "opusSiRiesgoAltoYNoEsChica": true,
+    "opusSiMigracionZonaODinero": true,
+    "opusSiMarca": true
+  },
   "recogerErrores": {
     "activo": true,
     "maximoPorDia": 6,
@@ -613,7 +634,8 @@
   },
   "modelos": {
     "planear": "opus",
-    "planearSencillo": "opus",
+    "planearSencillo": "sonnet",
+    "planearChica": "claude-haiku-5-5",
     "construir": "sonnet",
     "revisar": "sonnet",
     "revisarSeguridad": "sonnet",

@@ -2365,6 +2365,26 @@ export function dependenciaHaceCiclo(
 }
 
 /**
+ * Qué hacer para que `origenId -> destinoId` quede como flecha de dependencia (11-dic-2026): la tabla tiene UNIQUE (origenId, destinoId)
+ * sin mirar si es dependencia. Si ya había una flecha simple entre las dos (p. ej. la de «Ajustar T-n» hacia T-n, puesta al crearla),
+ * crear otra daba P2002 -> 500 «No se pudo completar.» y la tarjeta se replanificaba en bucle. Entonces:
+ *  - "ya_es": ya es dependencia, no se toca;
+ *  - "convertir": hay una flecha simple, se pasa a dependencia (update de esa fila, con su id);
+ *  - "crear": no hay ninguna, se crea.
+ * `conexiones` son TODAS las flechas del tablero (esDependencia true o false).
+ */
+export function accionDeFlechaDeDependencia(
+  conexiones: readonly { id?: string; origenId: string; destinoId: string; esDependencia: boolean }[],
+  origenId: string,
+  destinoId: string,
+): { accion: "ya_es" | "convertir" | "crear"; id?: string } {
+  const existente = conexiones.find((flecha) => flecha.origenId === origenId && flecha.destinoId === destinoId);
+  if (!existente) return { accion: "crear" };
+  if (existente.esDependencia) return { accion: "ya_es", id: existente.id };
+  return { accion: "convertir", id: existente.id };
+}
+
+/**
  * La madre pasa a HECHO cuando todas sus hijas están HECHO. `hijasVivas` = las hijas de la partida que no
  * están borradas, con su estado. Sin hijas vivas no se cierra sola.
  */

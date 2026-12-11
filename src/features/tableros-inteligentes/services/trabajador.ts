@@ -37,6 +37,7 @@ import {
   porQueNoHeredaLaAprobacion,
   errorDeIntentoDeEntrada,
   decisionDeRecogerDeEntrada,
+  accionDeFlechaDeDependencia,
   dependenciaHaceCiclo,
   esperasSeguidas,
   hechaAManoSinSubida,
@@ -1941,12 +1942,16 @@ async function ponerDependencias(contexto: ContextoTrabajador, actual: FilaParaT
       const encontrada = candidatas.find((tarjeta) => tarjeta.id === referencia) ?? candidatas.find((tarjeta) => tarjeta.titulo.trim().toLowerCase() === buscada);
       if (encontrada) origenes.set(encontrada.id, encontrada);
     }
-    const dependencias = await tx.conexionTarjeta.findMany({ where: { tableroId: actual.tableroId, esDependencia: true }, select: { origenId: true, destinoId: true } });
+    // Todas las flechas del tablero: la tabla es UNIQUE (origen, destino) sin mirar el tipo, así que una flecha simple ya puesta se convierte (11-dic-2026).
+    const conexiones = await tx.conexionTarjeta.findMany({ where: { tableroId: actual.tableroId }, select: { id: true, origenId: true, destinoId: true, esDependencia: true } });
+    const dependencias = conexiones.filter((flecha) => flecha.esDependencia).map(({ origenId, destinoId }) => ({ origenId, destinoId }));
     const creadas: string[] = [];
     for (const origen of origenes.values()) {
-      if (dependencias.some((flecha) => flecha.origenId === origen.id && flecha.destinoId === actual.id)) continue;
+      const paso = accionDeFlechaDeDependencia(conexiones, origen.id, actual.id);
+      if (paso.accion === "ya_es") continue;
       if (dependenciaHaceCiclo(dependencias, origen.id, actual.id)) continue;
-      await tx.conexionTarjeta.create({ data: { tableroId: actual.tableroId, origenId: origen.id, destinoId: actual.id, esDependencia: true } });
+      if (paso.accion === "convertir" && paso.id) await tx.conexionTarjeta.update({ where: { id: paso.id }, data: { esDependencia: true } });
+      else await tx.conexionTarjeta.create({ data: { tableroId: actual.tableroId, origenId: origen.id, destinoId: actual.id, esDependencia: true } });
       dependencias.push({ origenId: origen.id, destinoId: actual.id });
       creadas.push(origen.id);
       await anotarTrabajador(tx, contexto, actual.id, { estado: actual.estado }, { estado: actual.estado, nota: `depende de «${origen.titulo}» (el Coordinador lo vio en el texto de la tarjeta)` });
@@ -2279,13 +2284,16 @@ async function pedirCausaExterna(contexto: ContextoTrabajador, actual: FilaParaT
       return sinSoltar;
     }
 
-    const dependencias = await tx.conexionTarjeta.findMany({ where: { tableroId: actual.tableroId, esDependencia: true }, select: { origenId: true, destinoId: true } });
-    if (!dependencias.some((flecha) => flecha.origenId === origen.id && flecha.destinoId === actual.id)) {
+    const conexiones = await tx.conexionTarjeta.findMany({ where: { tableroId: actual.tableroId }, select: { id: true, origenId: true, destinoId: true, esDependencia: true } });
+    const dependencias = conexiones.filter((flecha) => flecha.esDependencia).map(({ origenId, destinoId }) => ({ origenId, destinoId }));
+    const paso = accionDeFlechaDeDependencia(conexiones, origen.id, actual.id);
+    if (paso.accion !== "ya_es") {
       if (dependenciaHaceCiclo(dependencias, origen.id, actual.id)) {
         if (creada) await tocarTableros(tx, [actual.tableroId], ahora);
         return sinSoltar;
       }
-      await tx.conexionTarjeta.create({ data: { tableroId: actual.tableroId, origenId: origen.id, destinoId: actual.id, esDependencia: true } });
+      if (paso.accion === "convertir" && paso.id) await tx.conexionTarjeta.update({ where: { id: paso.id }, data: { esDependencia: true } });
+      else await tx.conexionTarjeta.create({ data: { tableroId: actual.tableroId, origenId: origen.id, destinoId: actual.id, esDependencia: true } });
       dependencias.push({ origenId: origen.id, destinoId: actual.id });
       await anotarTrabajador(tx, contexto, actual.id, { estado }, { estado, nota: `depende de «${origen.titulo}» (causa externa: ${causa.tipo})` });
     }

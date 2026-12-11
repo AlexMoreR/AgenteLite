@@ -115,6 +115,8 @@ const pedidosAlSsh = () => (fs.existsSync(SSH_LOG) ? fs.readFileSync(SSH_LOG, "u
 
 const config = completarConfig({
   topeDeIntentosReales: TOPE_ALTO,
+  // 11-dic-2026: las pruebas de antes esperan 3 reparaciones y no paran por la misma causa; las nuevas están en probar-menos-intentos.mjs.
+  reparar: { maximoReparaciones: 3, pararSiMismaCausa: false },
   urlCrm: "https://crm.ejemplo.com",
   claveTrabajador: "aizen_trab_x",
   carpetaTrabajo: path.join(T, "trabajo"),

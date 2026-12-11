@@ -52,7 +52,7 @@ import {
   urlDelRemoto,
   webDeGithub,
 } from "./git.mjs";
-import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, nombreDelModelo } from "./modelos.mjs";
+import { MODELO_DE_LA_REVISION_PREVIA, dificultadDeLaTarea, modeloDelPaso, modeloParaPlanear, nombreDelModelo } from "./modelos.mjs";
 import {
   causaDeLaFallaPrevia,
   decidirAntesDePlanear,
@@ -1994,10 +1994,16 @@ async function planearEnElRepo(contexto, tarjeta) {
     await crearWorktree(repo, carpeta, `${repo.remoto}/${repo.ramaBase}`, null);
     const motor = motorDelPaso(contexto, "planear");
     // El modelo lo decide el código, con reglas fijas (modelos.mjs), no una IA.
-    const dificultad = dificultadDeLaTarea(tarjeta);
     const modelo = motor === "claude" ? modeloDelPaso(contexto.config, "planear", tarjeta) : null;
     if (modelo) {
-      contexto.registro?.info?.(`plan: ${dificultad.dificil ? `tarea difícil (${dificultad.motivos.join("; ")})` : "tarea sencilla"} -> ${nombreDelModelo(modelo)}`);
+      if (contexto.config?.planeacion?.activa === false) {
+        const dificultad = dificultadDeLaTarea(tarjeta);
+        contexto.registro?.info?.(`plan: ${dificultad.dificil ? `tarea difícil (${dificultad.motivos.join("; ")})` : "tarea sencilla"} -> ${nombreDelModelo(modelo)}`);
+      } else {
+        const elegido = modeloParaPlanear(contexto.config, tarjeta);
+        const como = { opus: "tarea que pide Opus", haiku: "tarea chica", sonnet: "tarea sencilla" }[elegido.nivel];
+        contexto.registro?.info?.(`plan: ${como}${elegido.motivos.length ? ` (${elegido.motivos.join("; ")})` : ""} -> ${nombreDelModelo(modelo)}`);
+      }
     }
     const texto = await correrMotor(contexto, motor, "planear", promptDelPlan(tarjeta, repo, motor, { lecciones: leccionesDelAgente(contexto, repo), incidentes: incidentesDelRepo(contexto, repo, carpeta) }), {
       cwd: carpeta,

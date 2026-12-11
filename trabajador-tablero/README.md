@@ -416,8 +416,9 @@ toman `CLAUDE_CODE_SUBAGENT_MODEL`:
 
 | Paso | Modelo | Config |
 |---|---|---|
-| Planear, tarea difícil | Opus | `planear` |
+| Planear, tarea que pide Opus (ver «Qué modelo planea») | Opus | `planear` |
 | Planear, tarea sencilla | Sonnet | `planearSencillo` |
+| Planear, tarea chica (0 puntos) o «Ajustar T-n a tu respuesta» | Haiku 5.5 | `planearChica` (`claude-haiku-5-5`) |
 | Construir | Sonnet | `construir` |
 | Revisar (y los revisores de experiencia, diseño y código) | Sonnet | `revisar` |
 | Revisor de seguridad (revisión de los 4) | Opus | `revisarSeguridad` |
@@ -959,6 +960,22 @@ Se prende con `"boveda": { "ruta": "D:/Magilus" }` en `config.local.json` (sin r
 - **En la nube**: una sesión nueva (`claude --cloud`) va con `--model`; la sesión fija también va con `--model` y, si la CLI lo rechaza, se avisa y se reintenta sin él.
 - **La sesión dice su modelo** con `modelo=<id>` en la primera línea de su commit `resultado:` (p. ej. `resultado: build=OK tests=OK segundos=10 modelo=claude-sonnet-5-5`). Un commit viejo sin `modelo=` no rompe nada.
 - **`(pedido)`** en la tarjeta quiere decir que el modelo solo se pidió en el prompt y no se pudo forzar.
+
+## Qué modelo planea (11-dic-2026, `planeacion`)
+
+Hoy 24 de 27 planes salieron en Opus (19 eran de UNA tarjeta, el bucle de «Ajustar T-1259»). La regla (`modeloParaPlanear` en `lib/modelos.mjs`, interruptores en `planeacion` de la config):
+
+- **Haiku 5.5** (`modelos.planearChica`): la tarea es chica (el medidor da «chica» con 0 puntos y no es un reintento) o se llama «Ajustar T-n a tu respuesta».
+- **Opus** (`modelos.planear`): toca migración o base de datos, una zona protegida o dinero (plata, pagos, comisiones, Meta Ads), o el riesgo es ALTO y la tarea NO es chica (una tarjeta sin riesgo cuenta como ALTO, por eso la chica es la que ahorra), o trae la marca `[opus]` / `#dificil`. Lo de Opus manda sobre Haiku.
+- **Sonnet** (`modelos.planearSencillo`): todo lo demás.
+- `planeacion.activa: false` vuelve a la regla vieja (palabras como «rediseñar», detalle largo, 3 módulos). Ya no hay un cambio con fecha en el código que fuerce planear a Opus: si la config trae `"planearSencillo": "opus"`, hay que quitarlo.
+- El log dice el motivo: `plan: tarea chica (tarea chica (0 puntos)) -> Haiku`.
+
+## Menos intentos y sin bucles (11-dic-2026)
+
+- **Reparaciones**: `reparar.maximoReparaciones` (2). El CRM manda 3 en `topeReparaciones`; gana el menor, y a la tercera ya no se repara: pasa al dueño con `/error`.
+- **Misma causa**: `reparar.pararSiMismaCausa` (true). Si el diagnóstico escribe la misma causa que el último intento real, la tarjeta para ANTES de gastar otro intento. El intento que murió por la pausa de uso de Claude o por `coordinador_cortado` no cuenta ni sirve de comparación.
+- **Dependencia que el CRM no deja poner** (`dependencia`): la llamada `/depender` se reintenta una vez sin tirar el plan; si sigue fallando, la tarjeta se suelta sin intento como mucho 2 veces (cuenta en `<carpetaTrabajo>/sueltas-gratis.json`, sobrevive a reinicios) y la tercera cuenta como intento real con la causa escrita. La causa de raíz del 11-dic estaba en el CRM: ya existía una flecha simple entre las dos tarjetas y crear la de dependencia chocaba con el UNIQUE (origen, destino); ahora esa flecha se convierte.
 
 ## Revisar solo antes de preguntar al dueño (5-dic-2026)
 

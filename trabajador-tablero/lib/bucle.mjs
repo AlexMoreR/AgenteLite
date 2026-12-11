@@ -33,12 +33,14 @@ import { anotarIncidente } from "./bitacora.mjs";
 import { repoCorrecto } from "./repo-correcto.mjs";
 import { candidatasQueChocan, huellaDeTarjeta, motivoDeChoque } from "./choques.mjs";
 import { crearColaPesada } from "./cola.mjs";
+import { SUELTAS_POR_DEFECTO, contarSueltaGratis, olvidarSueltasGratis } from "./sueltas-gratis.mjs";
 import { debePartirAntes, ordenarCandidatas, partesSinAlcanceNuevo } from "./reparto.mjs";
 import {
   CAUSAS_PARA_AVISAR_AL_CTO,
   ESTRATEGIAS_DE_LAS_FALLAS,
   FRASES_DE_LA_CAUSA,
   TOPE_DE_REPARACIONES,
+  conTopeDeReparaciones,
   TOPE_INTENTOS_DE_SUBIDA,
   causaConMarca,
   leccionDelIntentoAnterior,
@@ -173,6 +175,8 @@ export async function procesar({ crm, config, registro: registroBase, motores = 
   // Una tarjeta que vuelve de una reparación trae lo que falló antes: las etapas lo meten en el prompt.
   const reparacion = reparacionDeLaTarjeta(tarjeta);
   if (reparacion && !tarjeta.reparacion) tarjeta = { ...tarjeta, reparacion };
+  // 11-dic-2026: el Coordinador repara hasta reparar.maximoReparaciones veces (2), aunque el CRM mande un tope mayor (3).
+  tarjeta = conTopeDeReparaciones(tarjeta, config);
   const conReparaciones = typeof tarjeta.topeReparaciones === "number";
   let vencida = false;
   // El latido que va en camino: se espera al terminar, para que no llegue al CRM después del resultado.
@@ -546,14 +550,38 @@ const TOPE_DE_DEPENDENCIAS_EN_GIT = 5;
  *  - alguna HECHA a mano o FALLIDA sin su código en main: ERROR `depende_de_sin_main` con el motivo, sin reparación ni vuelta a la fila;
  *  - un CRM viejo (sin `tarjetas`), sin repo configurado o cualquier otro caso: como antes, se suelta y se reintenta después.
  */
-async function esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, referencias, porQue = null) {
+async function esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, referencias, porQue = null, { conTope = true } = {}) {
   // 27-nov-2026: cuando la espera viene de una reparación cortada por la misma causa, el porqué viaja a /soltar y /error.
   const conPorQue = porQue ? { porQue } : undefined;
   let respuesta = null;
-  try {
-    respuesta = await crm.depender(tarjeta.id, { referencias, etapa: hacer });
-  } catch (error) {
-    registro.aviso(`no se pudo poner la dependencia de "${tarjeta.titulo}" (${error.message}): la suelto sin error ni intento`);
+  // 11-dic-2026 (bucle de «Ajustar T-1259»): si el CRM falla, se reintenta la llamada (la sesión ya escribió su resultado y está en
+  // memoria); si sigue fallando, soltar «sin error ni intento» tiene tope por tarjeta (sueltas-gratis.mjs) y la siguiente cuenta como intento.
+  const reintentos = Math.max(0, Math.floor(Number(config?.dependencia?.reintentosDeLaLlamada ?? SUELTAS_POR_DEFECTO.reintentosDeLaLlamada)));
+  let falloDepender = null;
+  for (let vuelta = 0; vuelta <= reintentos; vuelta += 1) {
+    try {
+      respuesta = await crm.depender(tarjeta.id, { referencias, etapa: hacer });
+      falloDepender = null;
+      break;
+    } catch (error) {
+      falloDepender = error;
+      if (vuelta < reintentos) registro.aviso(`no se pudo poner la dependencia de "${tarjeta.titulo}" (${error.message}): reintento la llamada`);
+    }
+  }
+  if (falloDepender && !conTope) {
+    // Desde esperarPorLaCausa ("nunca lanza"): como siempre, se suelta sin error ni intento.
+    registro.aviso(`no se pudo poner la dependencia de "${tarjeta.titulo}" (${falloDepender.message}): la suelto sin error ni intento`);
+  } else if (falloDepender) {
+    const maximo = Math.max(0, Math.floor(Number(config?.dependencia?.maximoSueltasSinIntento ?? SUELTAS_POR_DEFECTO.maximoSueltasSinIntento)));
+    const suelta = contarSueltaGratis(config?.carpetaTrabajo, tarjeta.id, { maximo });
+    if (!suelta.gratis) {
+      const causa = `No se pudo poner la dependencia de «${tarjeta.titulo}» en el CRM (${falloDepender.message}) y ya se soltó sin intento ${maximo} ${maximo === 1 ? "vez" : "veces"}: esta cuenta como intento real. Referencias: ${referencias.join(", ")}.`;
+      registro.aviso(causa);
+      throw new ErrorDeEtapa(causa);
+    }
+    registro.aviso(`no se pudo poner la dependencia de "${tarjeta.titulo}" (${falloDepender.message}): la suelto sin error ni intento (suelta ${suelta.n} de ${maximo})`);
+  } else {
+    olvidarSueltasGratis(config?.carpetaTrabajo, tarjeta.id);
   }
   if (respuesta?.soltada) {
     registro.info(`"${tarjeta.titulo}": ${respuesta.esperando ?? "espera a otra tarjeta"}; la dejo en la fila sin gastar intento`);
@@ -1289,7 +1317,7 @@ async function esperarPorLaCausa({ crm, config, registro }, tarjeta, hacer, erro
   const referencias = [...new Set([...referenciasParaDepender(tarjeta), ...referenciasDeLaCausa(diagnostico.causa, tarjeta)])].slice(0, 5);
   if (referencias.length) {
     registro.info(`"${tarjeta.titulo}": misma causa que el intento anterior y es de dependencia: espera a ${referencias.join(", ")}, sin reparar`);
-    const espera = await esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, referencias, resultado.porQue);
+    const espera = await esperarPorDependencia({ crm, config, registro }, tarjeta, hacer, referencias, resultado.porQue, { conTope: false });
     return { ...resultado, ...espera, motivo: espera.motivo ?? resultado.motivo, categoria: espera.categoria ?? resultado.categoria, accion: "esperar_dependencia", referencias };
   }
   const causa = enUnaLinea(causaParaLaTarjeta || diagnostico.causa, 220);

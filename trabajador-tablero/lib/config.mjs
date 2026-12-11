@@ -6,8 +6,9 @@ import path from "node:path";
 import { agenteDelRepo } from "./agentes.mjs";
 import { BITACORA_POR_DEFECTO } from "./bitacora.mjs";
 import { TOPE_DE_INTENTOS_REALES } from "./diagnostico.mjs";
-import { MODELOS_POR_DEFECTO, cambiosDeModeloConFecha } from "./modelos.mjs";
+import { MODELOS_POR_DEFECTO, PLANEACION_POR_DEFECTO, cambiosDeModeloConFecha } from "./modelos.mjs";
 import { problemaDeRuta } from "./notas-boveda.mjs";
+import { SUELTAS_POR_DEFECTO } from "./sueltas-gratis.mjs";
 import { GRACIA_SERVER_ACTION_MIN } from "./zonas.mjs";
 
 /** Lo que Claude puede usar al CONSTRUIR (acceptEdits): editar dentro del worktree y correr pruebas. */
@@ -223,7 +224,9 @@ const CANDADO_DE_BUILD_POR_DEFECTO = { esperaSegundos: 60, maximoEsperas: 10 };
 const PARTIR_POR_DEFECTO = { archivosMinimos: 8, archivosAntes: 8, archivosConMigracion: 15 };
 
 /** Reparar solo (24-oct-2026). diagnosticoConClaude: si no se reconoce la causa, una sesión corta de Claude (solo lectura) lee el log. */
-const REPARAR_POR_DEFECTO = { diagnosticoConClaude: true, diagnosticoMinutos: 3 };
+// maximoReparaciones (11-dic-2026): cuántas reparaciones se hacen como mucho por tarjeta (2; el CRM manda 3 y gana el menor).
+// pararSiMismaCausa: si el diagnóstico repite la causa del intento real anterior, la tarjeta para ANTES de gastar otro intento.
+const REPARAR_POR_DEFECTO = { diagnosticoConClaude: true, diagnosticoMinutos: 3, maximoReparaciones: 2, pararSiMismaCausa: true };
 
 /**
  * La revisión de los 4 (29-oct-2026, revisores.mjs): seguridad, experiencia, diseño y código miran el diff antes de subir;
@@ -533,6 +536,12 @@ export function completarConfig(datos, base = process.cwd()) {
     recoger[campo] = Math.floor(Number(recoger[campo]));
     if (!Number.isFinite(recoger[campo]) || recoger[campo] < 1 || recoger[campo] > 50) errores.push(`recogerErrores.${campo}: de 1 a 50.`);
   }
+  // 11-dic-2026: si el CRM no deja poner la flecha de dependencia, se reintenta la llamada y se suelta sin intento como mucho esta cantidad de veces por tarjeta (sueltas-gratis.mjs).
+  const dependencia = { ...SUELTAS_POR_DEFECTO, ...(datos.dependencia ?? {}) };
+  dependencia.maximoSueltasSinIntento = Math.floor(Number(dependencia.maximoSueltasSinIntento));
+  if (!Number.isFinite(dependencia.maximoSueltasSinIntento) || dependencia.maximoSueltasSinIntento < 0 || dependencia.maximoSueltasSinIntento > 10) errores.push("dependencia.maximoSueltasSinIntento: de 0 a 10 (por defecto 2).");
+  dependencia.reintentosDeLaLlamada = Math.floor(Number(dependencia.reintentosDeLaLlamada));
+  if (!Number.isFinite(dependencia.reintentosDeLaLlamada) || dependencia.reintentosDeLaLlamada < 0 || dependencia.reintentosDeLaLlamada > 5) errores.push("dependencia.reintentosDeLaLlamada: de 0 a 5 (por defecto 1).");
   // 28-nov-2026: tope de intentos reales por tarjeta (2). Subirlo solo conserva las estrategias de siempre (pruebas viejas).
   const topeDeIntentosReales = datos.topeDeIntentosReales === undefined ? TOPE_DE_INTENTOS_REALES : Math.floor(Number(datos.topeDeIntentosReales));
   if (!Number.isFinite(topeDeIntentosReales) || topeDeIntentosReales < 2 || topeDeIntentosReales > 20) errores.push("topeDeIntentosReales: de 2 a 20 (por defecto 2).");
@@ -561,6 +570,9 @@ export function completarConfig(datos, base = process.cwd()) {
   reparar.diagnosticoMinutos = Number(reparar.diagnosticoMinutos);
   if (typeof reparar.diagnosticoConClaude !== "boolean") errores.push("reparar.diagnosticoConClaude: true o false.");
   if (!Number.isFinite(reparar.diagnosticoMinutos) || reparar.diagnosticoMinutos <= 0) errores.push("reparar.diagnosticoMinutos: minutos, más de 0.");
+  reparar.maximoReparaciones = Math.floor(Number(reparar.maximoReparaciones));
+  if (!Number.isFinite(reparar.maximoReparaciones) || reparar.maximoReparaciones < 1 || reparar.maximoReparaciones > 3) errores.push("reparar.maximoReparaciones: de 1 a 3 (por defecto 2).");
+  if (typeof reparar.pararSiMismaCausa !== "boolean") errores.push("reparar.pararSiMismaCausa: true o false.");
 
   const manual = { ...MANUAL_POR_DEFECTO, ...(datos.manual ?? {}) };
   if (typeof manual.activo !== "boolean") errores.push("manual.activo: true o false.");
@@ -646,6 +658,11 @@ export function completarConfig(datos, base = process.cwd()) {
   // 29-oct-2026: cambios de modelo con fecha (modelos.mjs: cambiosDeModeloConFecha). Fecha ISO, paso conocido y modelo no vacío.
   const conFecha = cambiosDeModeloConFecha(datos.modelos?.desde);
   errores.push(...conFecha.errores);
+  // 11-dic-2026: la regla de qué modelo planea (modelos.mjs: modeloDelPlan). Todos son interruptores true/false.
+  const planeacion = { ...PLANEACION_POR_DEFECTO, ...(datos.planeacion ?? {}) };
+  for (const campo of Object.keys(PLANEACION_POR_DEFECTO)) {
+    if (typeof planeacion[campo] !== "boolean") errores.push(`planeacion.${campo}: true o false.`);
+  }
   const pausaLimiteCodexMinutos = datos.pausaLimiteCodexMinutos === undefined ? 30 : Number(datos.pausaLimiteCodexMinutos);
   if (!Number.isFinite(pausaLimiteCodexMinutos) || pausaLimiteCodexMinutos < 1) errores.push("pausaLimiteCodexMinutos: minutos, 1 o más.");
   const umbralClaude = datos.umbralClaude === undefined ? 80 : Number(datos.umbralClaude);
@@ -720,12 +737,13 @@ export function completarConfig(datos, base = process.cwd()) {
     colaPesada: { maximo: colaPesada.maximo, esperaMaximaMinutos: colaPesada.esperaMaximaMinutos },
     medir: { activo: medir.activo, puntosGrande: medir.puntosGrande, puntosDudosa: medir.puntosDudosa, consultaHaiku: medir.consultaHaiku },
     topeDeIntentosReales,
+    dependencia: { maximoSueltasSinIntento: dependencia.maximoSueltasSinIntento, reintentosDeLaLlamada: dependencia.reintentosDeLaLlamada },
     recogerErrores: { activo: recoger.activo, maximoPorDia: recoger.maximoPorDia, maximoPorTarjeta: recoger.maximoPorTarjeta },
     repetidas: { igualPalabras: repetidas.igualPalabras, posibleSinArchivo: repetidas.posibleSinArchivo, posibleConArchivo: repetidas.posibleConArchivo, dias: repetidas.dias },
     candadoDeBuild: { esperaSegundos: candadoDeBuild.esperaSegundos, maximoEsperas: candadoDeBuild.maximoEsperas },
     partir: { archivosMinimos: partir.archivosMinimos, archivosAntes: partir.archivosAntes, archivosConMigracion: partir.archivosConMigracion },
     atasco: { minutos: atasco.minutos, revisarCadaSegundos: atasco.revisarCadaSegundos, cpuMinimaSegundos: atasco.cpuMinimaSegundos },
-    reparar: { diagnosticoConClaude: reparar.diagnosticoConClaude, diagnosticoMinutos: reparar.diagnosticoMinutos },
+    reparar: { diagnosticoConClaude: reparar.diagnosticoConClaude, diagnosticoMinutos: reparar.diagnosticoMinutos, maximoReparaciones: reparar.maximoReparaciones, pararSiMismaCausa: reparar.pararSiMismaCausa },
     revision: { activa: revision.activa, vueltas: revision.vueltas },
     comandoClaude: comando(datos.comandoClaude, "comandoClaude") ?? ["claude"],
     comandoCodex,
@@ -736,6 +754,7 @@ export function completarConfig(datos, base = process.cwd()) {
       respaldoClaude: motores.respaldoClaude,
       respaldoCodex: motores.respaldoCodex,
     },
+    planeacion: Object.fromEntries(Object.keys(PLANEACION_POR_DEFECTO).map((campo) => [campo, planeacion[campo]])),
     modelos: { ...Object.fromEntries(Object.keys(MODELOS_POR_DEFECTO).map((paso) => [paso, modelos[paso]])), desde: conFecha.desde },
     pausaLimiteCodexMinutos,
     umbralClaude,

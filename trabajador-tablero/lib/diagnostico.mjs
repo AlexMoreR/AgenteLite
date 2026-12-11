@@ -127,6 +127,19 @@ export const ACCIONES = ["reparar", "partir", "esperar", "escalar"];
 
 /** Iguales a reglas-trabajador.ts del CRM. */
 export const TOPE_DE_REPARACIONES = 3;
+/**
+ * Cuántas reparaciones aguanta una tarjeta en ESTE Coordinador (11-dic-2026): 2. El CRM sigue mandando 3 en `topeReparaciones`; el
+ * Coordinador usa el MENOR de los dos (config `reparar.maximoReparaciones`) y escala con /error antes de pedir la tercera.
+ */
+export const TOPE_DE_REPARACIONES_DEL_COORDINADOR = 2;
+
+/** La tarjeta de /tomar con `topeReparaciones` recortado al máximo del Coordinador (solo si el CRM lo manda: uno viejo sigue sin reparar). */
+export function conTopeDeReparaciones(tarjeta, config) {
+  if (typeof tarjeta?.topeReparaciones !== "number") return tarjeta;
+  const propio = Math.floor(Number(config?.reparar?.maximoReparaciones));
+  if (!Number.isFinite(propio) || propio < 1 || propio >= tarjeta.topeReparaciones) return tarjeta;
+  return { ...tarjeta, topeReparaciones: propio };
+}
 export const TOPE_DE_ESPERAS_SEGUIDAS = 5;
 /** Cuántos choques con main seguidos se reconstruyen sin gastar una reparación; el siguiente se escala. */
 export const TOPE_DE_CHOQUES_SEGUIDOS = 3;
@@ -750,7 +763,9 @@ function cuentaComoIntentoReal(intento) {
   if (intento.accion === "reparar" || intento.accion === "escalar") return true;
   // Cada subida revertida (la reversión falsa se suelta sin esa categoría) y cada cambio por repo equivocado.
   if (categoria === "subida_revertida" || categoria === "repo_equivocado") return true;
-  // Cada vuelta soltada sin error pero con categoría (nube_sin_acceso_repo, coordinador_cortado…).
+  // Cada vuelta soltada sin error pero con categoría (nube_sin_acceso_repo…). La que murió porque el Coordinador se cortó
+  // (coordinador_cortado) no es falla de la tarea: no cuenta (11-dic-2026; el límite de Claude ya estaba afuera).
+  if (categoria === "coordinador_cortado" && intento.accion === "esperar") return false;
   return intento.accion === "esperar" && categoria !== "";
 }
 
@@ -968,6 +983,12 @@ function decidirSinCausa({ diagnostico, tarjeta = {}, etapa, config = {}, archiv
   // main, PC cargado, carpeta trabada, esperar a la dependencia) no cuentan y siguen su camino.
   const esperaDeDependencia = !AJENAS_A_LA_TAREA.includes(categoria) && !ERROR_DE_CODIGO.includes(categoria) && esCausaDeDependencia(diagnostico?.causa) && esLaMismaCausa(diagnostico, intentoAnterior(intentos));
   if (!NO_CUENTAN_COMO_INTENTO.has(categoria) && !esperaDeDependencia) {
+    // 11-dic-2026: la causa ESCRITA por el diagnóstico (categoría y frase) es igual a la del intento real anterior: no se gasta otro
+    // intento (config reparar.pararSiMismaCausa). El anterior es el último intento real: el que murió por la pausa de uso de Claude o
+    // porque el Coordinador se cortó no cuenta ni sirve de comparación. Vale aunque topeDeIntentosReales esté subido.
+    if (config.reparar?.pararSiMismaCausa === true && esLaMismaCausa(diagnostico, ultimoIntentoReal(intentos))) {
+      return { accion: "escalar", cuenta: true, mismaCausa: true, topeReal: reales + 1 >= topeReal, motivo: `${categoria}: ${MISMA_CAUSA}; la causa escrita es igual a la del intento real anterior: no se gasta otro intento` };
+    }
     // Regla 3: la misma falla que el intento real anterior (o el mismo plan) escala de una, sin opus, nube ni partir.
     if (topeReal <= TOPE_DE_INTENTOS_REALES && esLaMismaFallaRealQueLaAnterior(diagnostico, tarjeta)) {
       return { accion: "escalar", cuenta: true, mismaCausa: true, topeReal: reales + 1 >= topeReal, motivo: `${categoria}: ${MISMA_CAUSA}; no se repite el mismo plan` };

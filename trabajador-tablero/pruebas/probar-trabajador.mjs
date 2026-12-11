@@ -89,7 +89,13 @@ const sinMedirAqui = { medir: () => ({ cpu: 10, memoria: 20 }), parar: () => und
 
 // 28-nov-2026: las pruebas de antes esperan hasta 3 reparaciones; con el tope de intentos reales subido siguen valiendo.
 // Igual con la config: las pruebas de antes no fijan el tope de intentos reales, así que se sube (las nuevas están en probar-fallas-repetidas.mjs).
-const completarConfig = (datos) => completarConfigReal(datos && typeof datos === "object" && !("topeDeIntentosReales" in datos) ? { ...datos, topeDeIntentosReales: 20 } : datos);
+// 11-dic-2026: lo mismo con las reparaciones (antes 3, ahora 2) y el corte por la misma causa; las nuevas están en probar-menos-intentos.mjs.
+const completarConfig = (datos) =>
+  completarConfigReal(
+    datos && typeof datos === "object" && !("topeDeIntentosReales" in datos)
+      ? { ...datos, topeDeIntentosReales: 20, reparar: { maximoReparaciones: 3, pararSiMismaCausa: false, ...(datos.reparar ?? {}) } }
+      : datos,
+  );
 const decidir = (entrada = {}) => decidirConTope({ ...entrada, config: { topeDeIntentosReales: 99, ...(entrada.config ?? {}) } });
 
 let pruebas = 0;
@@ -2535,7 +2541,7 @@ await prueba("motores: por defecto todo Claude (Opus planea, Sonnet construye y 
   const porDefecto = completarConfig(base);
   assert.deepEqual(porDefecto.motores, { planear: "claude", construir: "claude", revisar: "claude", respaldoClaude: false, respaldoCodex: false });
   // 29-oct-2026: el revisor de seguridad va en Opus (revisarSeguridad) y `desde` (cambios con fecha) viene vacío.
-  assert.deepEqual(porDefecto.modelos, { planear: "opus", planearSencillo: "sonnet", construir: "sonnet", revisar: "sonnet", revisarSeguridad: "opus", subagentes: "sonnet", reparar: "sonnet", leer: "haiku", desde: [] });
+  assert.deepEqual(porDefecto.modelos, { planear: "opus", planearSencillo: "sonnet", planearChica: "claude-haiku-5-5", construir: "sonnet", revisar: "sonnet", revisarSeguridad: "opus", subagentes: "sonnet", reparar: "sonnet", leer: "haiku", desde: [] });
   assert.throws(() => completarConfig({ ...base, modelos: { planear: "opus 5" } }), /modelos\.planear/);
   const sinRespaldo = crearEstadoDeMotores(porDefecto);
   sinRespaldo.ponerClaudeAlto({ periodo: "sesion", porcentaje: 83, reinicio: "3:20pm" });
@@ -3013,6 +3019,8 @@ let avisosSilenciados = false;
 /** true: la tarjeta de limpieza que crea el CRM falso queda APROBADO (como el real) y entra a la fila; false: no estorba a las demás pruebas. */
 let limpiezaEnLaFila = false;
 const latidoVencido = new Set();
+/** id de tarjeta -> cuántas llamadas a /depender van a contestar 500 «No se pudo completar.» (Infinity: siempre). 11-dic-2026. */
+const fallaDepender = new Map();
 /** Cuántas tuvo el trabajador a la vez (con candado), por etapa: { construir: 2, subir: 1, ... }. */
 const aLaVez = {};
 const trabajando = () => [...tarjetas.values()].filter((t) => ["PLANEANDO", "EN_CURSO", "SUBIENDO"].includes(t.estado) && t.venceEn && t.venceEn > Date.now());
@@ -3178,6 +3186,10 @@ const servidor = http.createServer(async (pedido, respuesta) => {
     return contestar(200, { ok: true, hijas });
   }
   if (accion === "depender") {
+    if ((fallaDepender.get(id) ?? 0) > 0) {
+      fallaDepender.set(id, fallaDepender.get(id) - 1);
+      return contestar(500, { ok: false, error: "No se pudo completar." });
+    }
     // Como el CRM (27-oct-2026): pone la flecha hacia las tarjetas que existan (por id o título) y, si alguna no está HECHO,
     // PLANEANDO -> APROBADO y EN_CURSO -> PLAN_APROBADO sin gastar el intento.
     const origenes = [...tarjetas.values()].filter((t) => t.id !== id && (cuerpo.referencias ?? []).some((r) => r === t.id || r.toLowerCase() === t.titulo.toLowerCase()));
@@ -6867,6 +6879,56 @@ process.exit(real.status ?? 1);
     assert.ok(!acciones.includes("reparar") && !acciones.includes("error"), acciones.join(","));
     assert.equal(avisosAlDueno(), antes, "ningún aviso al dueño");
     soltarTodas(pagina, construir);
+    sinRestos();
+  });
+
+  await prueba("11-dic (bucle de «Ajustar T-1259»): /depender falla UNA vez -> la llamada se reintenta y la tarjeta espera sin replanificar", async () => {
+    cerrarLoDeAntes();
+    const pagina = nuevaModerna("Página de alertas (reintento)", "IDEA");
+    const id = nuevaModerna("Ajustar T-1 a tu respuesta [depende-sesion] reintento", "APROBADO", { plan: null });
+    fallaDepender.set(id, 1);
+    const sesionesAntes = leerLog(LOGS.claude).filter((l) => l.titulo === tarjetas.get(id).titulo).length;
+    assert.equal((await vuelta()).hizo, "planear");
+    assert.equal(tarjetas.get(id).estado, "APROBADO", "esperando, sin ERROR");
+    assert.equal(tarjetas.get(id).intentos, 0);
+    assert.deepEqual(tarjetas.get(id).dependeDe, [pagina], "la flecha se puso al reintentar la llamada");
+    assert.equal(leerLog(LOGS.claude).filter((l) => l.titulo === tarjetas.get(id).titulo).length - sesionesAntes, 1, "UNA sola sesión de plan: no se tiró el plan para replanificar");
+    fallaDepender.delete(id);
+    soltarTodas(id, pagina);
+    sinRestos();
+  });
+
+  await prueba("11-dic (bucle de «Ajustar T-1259»): /depender falla SIEMPRE -> máximo 2 sueltas sin intento y la 3.ª cuenta como intento real con la causa escrita", async () => {
+    cerrarLoDeAntes();
+    const pagina = nuevaModerna("Página de alertas (bucle)", "IDEA");
+    const id = nuevaModerna("Ajustar T-2 a tu respuesta [depende-sesion] bucle", "APROBADO", { plan: null });
+    fallaDepender.set(id, Infinity);
+    const titulo = tarjetas.get(id).titulo;
+    const sesiones = () => leerLog(LOGS.claude).filter((l) => l.titulo === titulo).length;
+    const antes = sesiones();
+    // Suelta 1 y 2: vuelve a la fila sin intento ni reparación.
+    for (const n of [1, 2]) {
+      const resultado = await vuelta();
+      assert.equal(resultado.hizo, "planear");
+      assert.equal(resultado.ok, true, `suelta ${n}: ${resultado.motivo}`);
+      assert.equal(tarjetas.get(id).estado, "APROBADO");
+      assert.equal(tarjetas.get(id).intentos, 0, `suelta ${n}: sin intento`);
+      assert.equal(deLaTarjeta(id).includes("reparar") || deLaTarjeta(id).includes("error"), false);
+    }
+    assert.equal(sesiones() - antes, 2);
+    // Persistida: sobrevive a un reinicio (la cuenta está en <carpetaTrabajo>/sueltas-gratis.json).
+    const guardado = JSON.parse(fs.readFileSync(path.join(config.carpetaTrabajo, "sueltas-gratis.json"), "utf8"));
+    assert.equal(guardado[id].n, 2);
+    // La 3.ª ya NO es gratis: falla de verdad, con la causa escrita.
+    const tercera = await vuelta();
+    assert.equal(tercera.hizo, "planear");
+    assert.equal(tercera.ok, false, "la tercera cuenta como falla real");
+    assert.match(tercera.motivo, /No se pudo poner la dependencia de «Ajustar T-2/);
+    assert.match(tercera.motivo, /ya se soltó sin intento 2 veces: esta cuenta como intento real/);
+    assert.equal(sesiones() - antes, 3, "3 sesiones de plan en total, no 19");
+    assert.ok(tarjetas.get(id).intentosLista.some((i) => i.cuentaComoIntento !== false && /No se pudo poner la dependencia/.test(i.causa ?? "")) || deLaTarjeta(id).some((a) => ["reparar", "error"].includes(a)), "quedó como intento real o reparación");
+    fallaDepender.delete(id);
+    soltarTodas(id, pagina);
     sinRestos();
   });
 
