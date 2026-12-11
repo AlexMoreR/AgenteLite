@@ -1874,6 +1874,17 @@ await prueba("2-nov un solo sí: cada pregunta abierta sigue con su opción reco
   assert.ok(!resueltas.aviso.includes("\n"), "el aviso es de una línea");
   assert.match(resueltas.aviso, /^Solo para que sepas: el plan de "Botón nuevo" tenía una pregunta abierta y seguí con la opción recomendada: A \(y 1 pregunta\(s\) más, en la tarjeta\)\. No tienes que responder\.$/);
   assert.equal(seguirConLaRecomendada("Un plan limpio.\nPREGUNTAS ABIERTAS: ninguna"), null);
+  // 11-dic-2026: una pregunta técnica no es la duda para Alexander: se decide sola y queda en la nota.
+  const soloTecnica = seguirConLaRecomendada("Plan.\n\nPREGUNTAS ABIERTAS:\n- ¿Corrijo la ruta vieja o la subo con el MCP? Recomendada: A\n\nPlan escrito con: x", "T-1200");
+  assert.equal(soloTecnica.duda, null);
+  assert.match(soloTecnica.nota, /Decidí solo \(era técnica\)/);
+  assert.match(soloTecnica.nota, /→ A$/);
+  assert.equal(soloTecnica.decisiones.length, 1);
+  const mezcla = seguirConLaRecomendada("Plan.\n\nPREGUNTAS ABIERTAS:\n- ¿Corrijo la ruta vieja o la subo con el MCP? Recomendada: A\n- ¿Cobramos el envío aparte o incluido? Recomendada: incluido\n\nPlan escrito con: x", "T-1200");
+  assert.equal(mezcla.duda.pregunta, "¿Cobramos el envío aparte o incluido?");
+  assert.match(mezcla.nota.split("\n")[0], /^Decidí solo \(era técnica\)/);
+  // La nota ya escrita no se vuelve a leer como pregunta nueva.
+  assert.equal(seguirConLaRecomendada(`${soloTecnica.nota}\nPlan.`), null);
   // La instrucción de planear pide la recomendada en la misma línea; ESPERA TU SÍ sigue siendo solo por dinero o Meta Ads.
   const prompt = promptDelPlan({ id: "t", titulo: "t", detalle: "d", tablero: "E" }, { clave: "aizencrm" });
   assert.match(prompt, /"- ¿A o B\? Recomendada: A"/);

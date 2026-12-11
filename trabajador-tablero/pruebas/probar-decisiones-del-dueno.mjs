@@ -156,6 +156,9 @@ prueba("9-dic (T-1243): lo técnico nunca se le pregunta al dueño, ni marcado c
   }
   assert.equal(esPreguntaTecnica("¿Qué endpoint uso?"), true);
   assert.equal(esPreguntaTecnica("¿Cuánto cuesta el envío?"), false);
+  // 11-dic-2026: la pregunta de la «ruta vieja T-1200» es técnica; la de precio de envío se sigue preguntando.
+  assert.equal(esPreguntaTecnica("¿Lo subo con el MCP o arreglo la ruta vieja de la T-1200?"), true);
+  assert.equal(seLePreguntaAlDueno({ categoria: "plata", pregunta: "¿Cambio el precio del envío a Cali?" }), true);
   // Lo que toca plata o promesas sigue preguntándose aunque mencione algo técnico.
   assert.equal(seLePreguntaAlDueno({ categoria: "plata", pregunta: "¿Cuánto cobramos por el campo de abono?" }), true);
   assert.equal(seLePreguntaAlDueno({ categoria: "politica", pregunta: "¿Se devuelve el abono?" }), true);
