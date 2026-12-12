@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { COLUMNAS_FABRICA, type JobTablero } from "./factory-status";
+import type { JobTablero } from "./factory-status";
 import {
+  COLUMNAS_VISIBLES,
   agruparPorColumna,
+  badgeDeColumna,
   avisoSinSenal,
   formatearCosto,
   formatearTiempo,
@@ -34,33 +36,42 @@ function tarjeta(extra: Partial<JobTablero> = {}): JobTablero {
   };
 }
 
-test("agrupa en las 7 columnas, en el orden pedido, aunque estén vacías", () => {
+test("agrupa en las 5 columnas visibles, en el orden pedido, aunque estén vacías", () => {
   const columnas = agruparPorColumna([]);
   assert.deepEqual(
     columnas.map((c) => c.titulo),
-    ["Entrada", "Especificación", "Construcción", "Revisión", "Aprobación", "Necesita humano", "Terminado"],
+    ["Especificación", "Construcción", "Aprobación", "Necesita humano", "Terminado"],
   );
-  assert.deepEqual(columnas.map((c) => c.id), [...COLUMNAS_FABRICA]);
+  assert.deepEqual(columnas.map((c) => c.id), [...COLUMNAS_VISIBLES]);
   assert.ok(columnas.every((c) => c.cantidad === 0 && c.tarjetas.length === 0));
 });
 
-test("cuenta por columna, incluida una en cero", () => {
+test("Entrada suma a Especificación y Revisión a Construcción", () => {
   const columnas = agruparPorColumna([
     tarjeta({ id: "a#1", column: "entrada" }),
+    tarjeta({ id: "a#5", column: "especificacion" }),
     tarjeta({ id: "a#2", column: "construccion" }),
     tarjeta({ id: "a#3", column: "construccion" }),
+    tarjeta({ id: "a#6", column: "revision" }),
     tarjeta({ id: "a#4", column: "terminado", outcome: "merged", state: "done" }),
   ]);
   const conteo = Object.fromEntries(columnas.map((c) => [c.id, c.cantidad]));
   assert.deepEqual(conteo, {
-    entrada: 1,
-    especificacion: 0,
-    construccion: 2,
-    revision: 0,
+    especificacion: 2,
+    construccion: 3,
     aprobacion: 0,
     necesita_humano: 0,
     terminado: 1,
   });
+  assert.ok(columnas[0].tarjetas.some((t) => t.id === "a#1"));
+  assert.ok(columnas[1].tarjetas.some((t) => t.id === "a#6"));
+});
+
+test("badge de la tarjeta solo para Entrada y Revisión", () => {
+  assert.equal(badgeDeColumna("entrada"), "Entrada");
+  assert.equal(badgeDeColumna("revision"), "En revisión");
+  assert.equal(badgeDeColumna("construccion"), null);
+  assert.equal(badgeDeColumna("terminado"), null);
 });
 
 test("orden: lo más reciente arriba; en terminado, por finishedAt", () => {
@@ -71,8 +82,8 @@ test("orden: lo más reciente arriba; en terminado, por finishedAt", () => {
     tarjeta({ id: "t2", column: "terminado", startedAt: "2026-12-11T08:00:00Z", finishedAt: "2026-12-11T08:30:00Z" }),
     tarjeta({ id: "t3", column: "terminado", startedAt: null, finishedAt: null }),
   ]);
-  assert.deepEqual(columnas[2].tarjetas.map((t) => t.id), ["nueva", "vieja"]);
-  assert.deepEqual(columnas[6].tarjetas.map((t) => t.id), ["t1", "t2", "t3"]);
+  assert.deepEqual(columnas[1].tarjetas.map((t) => t.id), ["nueva", "vieja"]);
+  assert.deepEqual(columnas[4].tarjetas.map((t) => t.id), ["t1", "t2", "t3"]);
 });
 
 test("formato de tiempo corto", () => {

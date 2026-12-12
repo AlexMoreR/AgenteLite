@@ -7,6 +7,7 @@ import {
   ETIQUETAS_CHEQUEO,
   TEXTO_RESULTADO,
   TEXTO_RIESGO,
+  badgeDeColumna,
   formatearCosto,
   repoCorto,
   tiempoDeTarjeta,
@@ -69,6 +70,7 @@ export function TarjetaTrabajo({ job, ahora }: { job: JobTablero; ahora: number 
               {job.outcome === "merged" ? "Fusionado" : "Rechazado"}
             </Badge>
           ) : null}
+          {badgeDeColumna(job.column) ? <Badge variant="secondary">{badgeDeColumna(job.column)}</Badge> : null}
           {job.state === "stopped" ? <Badge variant="destructive">Detenido</Badge> : null}
         </div>
 
