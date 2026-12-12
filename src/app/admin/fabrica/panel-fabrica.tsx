@@ -56,7 +56,7 @@ export function PanelFabrica() {
   if (!cargado) {
     return (
       <div className="flex gap-3 overflow-x-auto" aria-label="Cargando el tablero">
-        {Array.from({ length: 7 }, (_, i) => (
+        {Array.from({ length: 5 }, (_, i) => (
           <Skeleton key={i} className="h-48 min-w-72 flex-1" />
         ))}
       </div>

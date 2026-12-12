@@ -1,4 +1,4 @@
-import { COLUMNAS_FABRICA, type ColumnaFabrica, type JobTablero } from "@/lib/factory-status";
+import { type ColumnaFabrica, type JobTablero } from "@/lib/factory-status";
 import { MINUTOS_SIN_SENAL_ACTIVA, MINUTOS_SIN_SENAL_INACTIVA, formatearDuracion } from "@/lib/factory-status";
 
 /*
@@ -6,18 +6,44 @@ import { MINUTOS_SIN_SENAL_ACTIVA, MINUTOS_SIN_SENAL_INACTIVA, formatearDuracion
   Sin React, sin base y sin `next`, para probarlas solas.
 */
 
-export const TITULOS_COLUMNA: Record<ColumnaFabrica, string> = {
-  entrada: "Entrada",
+/*
+  Solo se dibujan cinco columnas: «entrada» se muestra dentro de Especificación y «revision» dentro de
+  Construcción (la tarjeta lleva un badge). Es solo agrupación visual; los estados de la fábrica no cambian.
+*/
+export type ColumnaVisible = Exclude<ColumnaFabrica, "entrada" | "revision">;
+
+export const COLUMNAS_VISIBLES: readonly ColumnaVisible[] = [
+  "especificacion",
+  "construccion",
+  "aprobacion",
+  "necesita_humano",
+  "terminado",
+];
+
+export const TITULOS_COLUMNA: Record<ColumnaVisible, string> = {
   especificacion: "Especificación",
   construccion: "Construcción",
-  revision: "Revisión",
   aprobacion: "Aprobación",
   necesita_humano: "Necesita humano",
   terminado: "Terminado",
 };
 
+/** Columna donde se dibuja un trabajo. */
+export function columnaVisible(columna: ColumnaFabrica): ColumnaVisible {
+  if (columna === "entrada") return "especificacion";
+  if (columna === "revision") return "construccion";
+  return columna;
+}
+
+/** Texto del badge de una tarjeta cuya columna real se absorbió en otra; null si no aplica. */
+export function badgeDeColumna(columna: ColumnaFabrica): string | null {
+  if (columna === "entrada") return "Entrada";
+  if (columna === "revision") return "En revisión";
+  return null;
+}
+
 export type ColumnaTablero = {
-  id: ColumnaFabrica;
+  id: ColumnaVisible;
   titulo: string;
   tarjetas: JobTablero[];
   cantidad: number;
@@ -30,10 +56,10 @@ function marcaDeOrden(job: JobTablero): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
-/** Las siete columnas, en orden fijo, aunque estén vacías. */
+/** Las cinco columnas, en orden fijo, aunque estén vacías. */
 export function agruparPorColumna(jobs: readonly JobTablero[]): ColumnaTablero[] {
-  return COLUMNAS_FABRICA.map((id) => {
-    const tarjetas = jobs.filter((job) => job.column === id).sort((a, b) => marcaDeOrden(b) - marcaDeOrden(a));
+  return COLUMNAS_VISIBLES.map((id) => {
+    const tarjetas = jobs.filter((job) => columnaVisible(job.column) === id).sort((a, b) => marcaDeOrden(b) - marcaDeOrden(a));
     return { id, titulo: TITULOS_COLUMNA[id], tarjetas, cantidad: tarjetas.length };
   });
 }
