@@ -7,7 +7,6 @@ import {
   ETIQUETAS_CHEQUEO,
   TEXTO_RESULTADO,
   TEXTO_RIESGO,
-  badgeDeColumna,
   formatearCosto,
   repoCorto,
   tiempoDeTarjeta,
@@ -21,6 +20,17 @@ const ESTILO_CHEQUEO: Record<ResultadoChequeo, string> = {
 };
 
 const CHEQUEOS = ["build", "code", "tests", "security"] as const;
+
+// Etapa actual del trabajo, como badge (la vista es una sola lista).
+const ESTADO: Record<JobTablero["column"], string> = {
+  entrada: "Entrada",
+  especificacion: "Especificación",
+  construccion: "Construcción",
+  revision: "En revisión",
+  aprobacion: "Aprobación",
+  necesita_humano: "Necesita humano",
+  terminado: "Terminado",
+};
 
 function Rondas({ job }: { job: JobTablero }) {
   if (!job.rounds.length) return <p className="text-xs text-muted-foreground">Aún sin revisión</p>;
@@ -70,7 +80,11 @@ export function TarjetaTrabajo({ job, ahora }: { job: JobTablero; ahora: number 
               {job.outcome === "merged" ? "Fusionado" : "Rechazado"}
             </Badge>
           ) : null}
-          {badgeDeColumna(job.column) ? <Badge variant="secondary">{badgeDeColumna(job.column)}</Badge> : null}
+          {job.column !== "terminado" ? (
+            <Badge variant={job.column === "necesita_humano" ? "destructive" : "secondary"}>{ESTADO[job.column]}</Badge>
+          ) : job.outcome ? null : (
+            <Badge variant="secondary">Terminado</Badge>
+          )}
           {job.state === "stopped" ? <Badge variant="destructive">Detenido</Badge> : null}
         </div>
 
