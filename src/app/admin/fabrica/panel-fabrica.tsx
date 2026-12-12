@@ -16,11 +16,33 @@ const RELOJ_MS = 30_000;
 
 const SIN_TARJETAS: JobTablero[] = [];
 
+// Periodo de lo terminado: lo que está en curso siempre se ve. "Hoy" cuenta desde la medianoche de Colombia.
+const PERIODOS = [
+  { id: "hoy", texto: "Hoy" },
+  { id: "15d", texto: "15 días" },
+  { id: "1m", texto: "1 mes" },
+] as const;
+type Periodo = (typeof PERIODOS)[number]["id"];
+
+function desdeDelPeriodo(periodo: Periodo, ahora: number): number {
+  if (periodo === "15d") return ahora - 15 * 86_400_000;
+  if (periodo === "1m") return ahora - 30 * 86_400_000;
+  const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(ahora));
+  return Date.parse(`${dia}T00:00:00-05:00`);
+}
+
+function enPeriodo(job: JobTablero, desde: number): boolean {
+  if (job.state === "queued" || job.state === "active") return true;
+  const fecha = Date.parse(job.finishedAt ?? job.startedAt ?? "");
+  return Number.isNaN(fecha) || fecha >= desde;
+}
+
 export function PanelFabrica() {
   const [estado, setEstado] = useState<EstadoGuardado | null>(null);
   const [cargado, setCargado] = useState(false);
   const [falloLectura, setFalloLectura] = useState(false);
   const [ahora, setAhora] = useState(() => Date.now());
+  const [periodo, setPeriodo] = useState<Periodo>("hoy");
   // Evita acumular consultas si una tarda más que el intervalo.
   const leyendo = useRef(false);
 
@@ -51,7 +73,9 @@ export function PanelFabrica() {
   useCadaTantoVisible(() => setAhora(Date.now()), RELOJ_MS);
 
   const jobs = estado?.foto.v === 2 ? estado.foto.jobs : SIN_TARJETAS;
-  const columnas = useMemo(() => agruparPorColumna(jobs), [jobs]);
+  const desde = desdeDelPeriodo(periodo, ahora);
+  const visibles = useMemo(() => jobs.filter((job) => enPeriodo(job, desde)), [jobs, desde]);
+  const columnas = useMemo(() => agruparPorColumna(visibles), [visibles]);
 
   if (!cargado) {
     return (
@@ -67,6 +91,23 @@ export function PanelFabrica() {
 
   return (
     <div className="space-y-3">
+      <div className="flex justify-end gap-1.5" role="group" aria-label="Periodo">
+        {PERIODOS.map((opcion) => (
+          <button
+            key={opcion.id}
+            type="button"
+            onClick={() => setPeriodo(opcion.id)}
+            aria-pressed={periodo === opcion.id}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+              periodo === opcion.id
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {opcion.texto}
+          </button>
+        ))}
+      </div>
       {falloLectura ? (
         <p className="text-xs text-muted-foreground">No se pudo actualizar; se muestra lo último y se reintenta solo.</p>
       ) : null}

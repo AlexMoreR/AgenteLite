@@ -20,7 +20,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
-RUN --mount=type=cache,target=/app/.next/cache npm run build
+# El build de Next pasó el tope de 2 GB de memoria en GitHub Actions (11-dic-2026); se sube a 4 GB.
+RUN --mount=type=cache,target=/app/.next/cache NODE_OPTIONS=--max-old-space-size=4096 npm run build
 
 FROM node:20-alpine AS runner
 WORKDIR /app
