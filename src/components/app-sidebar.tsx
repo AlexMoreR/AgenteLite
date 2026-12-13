@@ -20,6 +20,7 @@ import {
   Network,
   Package,
   PhoneCall,
+  BellRing,
   BookOpen,
   Share2,
   Tags,
@@ -257,6 +258,16 @@ export function AppSidebar({
                   >
                     <BookOpen />
                     <span>Agente V3</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                {/* El agente de seguimientos (T-1277): un solo agente para todos los seguimientos. Sube apagado. */}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<Link href="/cliente/agente-de-seguimiento" prefetch={enChats ? false : undefined} />}
+                    isActive={pathname.startsWith("/cliente/agente-de-seguimiento")}
+                  >
+                    <BellRing />
+                    <span>Agente de seguimientos</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 {/* Conectar Claude por MCP ahora es una pestaña de Negocio (/cliente/negocio/claude). */}

@@ -22,6 +22,7 @@ import {
 } from "@/features/seguimientos/services/seguimiento-que-escucha";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { elClienteRespondioLaBienvenida } from "@/features/seguimientos/services/sin-respuesta-a-la-bienvenida";
+import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 
 import { cumpleLasCondiciones } from "../motor/decidir";
 import { elV3AtendioLaCharla, guardarEstado, leerEstado } from "../motor/estado";
@@ -99,6 +100,11 @@ export async function ejecutarSeguimientosV3(
 
   for (const canal of canales) {
     if (!canal.evolutionInstanceName) {
+      continue;
+    }
+
+    // Agente de seguimientos (T-1277): prendido, es el único que escribe seguimientos. El reloj del V3 se apaga.
+    if (await agenteDeSeguimientoActivo(canal.workspaceId)) {
       continue;
     }
 

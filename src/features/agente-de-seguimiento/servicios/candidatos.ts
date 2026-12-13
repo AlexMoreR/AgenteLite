@@ -10,13 +10,15 @@ import {
   chatCalienteSinCierre,
   DIAS_MAXIMOS_DE_SILENCIO,
   interpretarInterruptor,
+  OPCIONES_DE_ARRANQUE,
   puedeEscribir,
   toqueQueToca,
   type FotoDelChat,
   type MotivoDeBloqueo,
+  type OpcionesDeEscritura,
   type ResumenDelSeguimiento,
-  type Toque,
 } from "../dominio/reglas";
+import { toqueDelCalendario, type ToqueDelCalendario } from "../dominio/calendario";
 
 /**
  * AGENTE DE SEGUIMIENTO, parte 1: SOLO LEE. No manda ningún WhatsApp ni escribe toques.
@@ -46,6 +48,9 @@ export type CandidatoDeSeguimiento = {
   contactId: string;
   /** El lead del embudo (su id es el del chat); null si el chat no tiene lead. */
   leadId: string | null;
+  channelId: string | null;
+  contactoNombre: string | null;
+  telefono: string | null;
   asesoraUserId: string | null;
   asesoraNombre: string | null;
   etapa: string;
@@ -54,24 +59,46 @@ export type CandidatoDeSeguimiento = {
   /** La hora del último mensaje del cliente: de ahí cuenta el silencio. */
   inicioDelSilencio: Date;
   /** El toque que toca hoy; null si ninguno. */
-  toque: Toque | null;
+  toque: ToqueDelCalendario | null;
+  /** Cuándo salió el último toque ENVIADO a este chat (de cualquier silencio); null si ninguno. */
+  ultimoToqueEnviadoEn: Date | null;
   /** Por qué no se le puede escribir; null si se puede (o si no toca ningún toque). */
   motivo: MotivoDeBloqueo | null;
   calienteSinCierre: boolean;
 };
 
-type MensajesDelChat = { conversationId: string; ultimoCliente: Date | null; ultimaAsesora: Date | null };
+type MensajesDelChat = {
+  conversationId: string;
+  ultimoCliente: Date | null;
+  ultimaAsesora: Date | null;
+  /** Quién habló de último: INBOUND = la clienta (nos toca a nosotros, no es un silencio suyo). */
+  ultimaDireccion: string | null;
+};
 
-export async function buscarCandidatos(workspaceId: string, ahora: Date = new Date()): Promise<CandidatoDeSeguimiento[]> {
+export type OpcionesDeBusqueda = OpcionesDeEscritura & {
+  /** true = calendario completo (1 hora, día 1, 3 y 7, cualquier producto); false = el arranque de la parte 1. */
+  calendarioCompleto: boolean;
+};
+
+export const BUSQUEDA_DE_ARRANQUE: OpcionesDeBusqueda = { ...OPCIONES_DE_ARRANQUE, calendarioCompleto: false };
+export const BUSQUEDA_COMPLETA: OpcionesDeBusqueda = { soloProducto: null, calendarioCompleto: true };
+
+export async function buscarCandidatos(
+  workspaceId: string,
+  ahora: Date = new Date(),
+  opciones: OpcionesDeBusqueda = BUSQUEDA_DE_ARRANQUE,
+): Promise<CandidatoDeSeguimiento[]> {
   const desde = new Date(ahora.getTime() - (DIAS_MAXIMOS_DE_SILENCIO + 2) * MS_DIA);
   const chats = await prisma.conversation.findMany({
     where: { workspaceId, ...WHERE_CHAT_ABIERTO, lastMessageAt: { gte: desde } },
     select: {
       id: true,
       contactId: true,
+      channelId: true,
       assignedToUserId: true,
       automationPaused: true,
-      contact: { select: { crmStage: true } },
+      seguimientosApagados: true,
+      contact: { select: { crmStage: true, name: true, phoneNumber: true } },
       assignedTo: { select: { name: true } },
     },
   });
@@ -88,7 +115,8 @@ export async function buscarCandidatos(workspaceId: string, ahora: Date = new Da
              WHERE m."direction" = 'OUTBOUND'
                AND (m."rawPayload"->>'source' = 'manual'
                     OR (m."rawPayload"->>'source' = 'instance' AND m."createdAt" >= c."startedAt" + interval '1 minute'))
-           ) AS "ultimaAsesora"
+           ) AS "ultimaAsesora",
+           (array_agg(m."direction"::text ORDER BY m."createdAt" DESC))[1] AS "ultimaDireccion"
       FROM public."Conversation" c
       JOIN public."Message" m ON m."conversationId" = c."id"
      WHERE c."id" IN (${Prisma.join(ids)})
@@ -145,13 +173,24 @@ export async function buscarCandidatos(workspaceId: string, ahora: Date = new Da
       leadDesde: lead?.entradaEn ?? null,
       iaPausada: chat.automationPaused,
       asesoraAsignada: chat.assignedToUserId !== null,
+      seguimientosApagados: chat.seguimientosApagados,
     };
-    const toque = toqueQueToca(ultimoCliente, ahora, deEsteSilencio);
-    const permiso = toque ? puedeEscribir(foto, ahora) : null;
+    // Solo "dejó de contestar": si lo último del chat es de la clienta, la que debe responder es la asesora.
+    const dejoDeContestar = !opciones.calendarioCompleto || dichos.ultimaDireccion === "OUTBOUND";
+    const toque = !dejoDeContestar
+      ? null
+      : opciones.calendarioCompleto
+        ? toqueDelCalendario(ultimoCliente, ahora, deEsteSilencio)
+        : (toqueQueToca(ultimoCliente, ahora, deEsteSilencio) as ToqueDelCalendario | null);
+    const permiso = toque !== null ? puedeEscribir(foto, ahora, opciones) : null;
     candidatos.push({
       conversationId: chat.id,
       contactId: chat.contactId,
       leadId: lead ? chat.id : null,
+      channelId: chat.channelId,
+      contactoNombre: chat.contact.name,
+      telefono: chat.contact.phoneNumber,
+      ultimoToqueEnviadoEn: ultimoEnviado,
       asesoraUserId: chat.assignedToUserId,
       asesoraNombre: chat.assignedTo?.name ?? null,
       etapa: chat.contact.crmStage,
