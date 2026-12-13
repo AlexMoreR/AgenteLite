@@ -15,7 +15,9 @@ import {
   inicioDelReloj,
   leerConfigDemoraDeTexto,
   leerFotoDeCierreDeTexto,
+  minutosHabilesEntre,
   topeDeReasignacionAlcanzado,
+  ultimoMensajeEsDeLaClienta,
   yaLaAtendio,
 } from "./demora-de-asesora";
 
@@ -88,6 +90,35 @@ test("en la mañana el reloj arranca de nuevo a las 7:00", () => {
   const deNoche = { desde: bogota("01:00:00"), arranque: bogota("00:00:00") };
   assert.equal(decidir("07:04:59", deNoche).tipo, "nada");
   assert.deepEqual(decidir("07:05:00", deNoche), { tipo: "avisar", inicio: bogota("07:00:00") });
+});
+
+test("minutosHabilesEntre: de noche el reloj se detiene y en la mañana sigue donde quedó", () => {
+  const dia = (d: string, hora: string) => Date.parse(`2026-11-${d}T${hora}-05:00`);
+  assert.equal(minutosHabilesEntre(dia("08", "12:00:00"), dia("08", "12:10:00")), 10);
+  // 22:55 -> 07:05 del día siguiente: 5 min antes de las 23:00 y 5 después de las 7:00.
+  assert.equal(minutosHabilesEntre(dia("08", "22:55:00"), dia("09", "07:05:00")), 10);
+  // Toda la noche sin minutos hábiles.
+  assert.equal(minutosHabilesEntre(dia("08", "23:00:00"), dia("09", "07:00:00")), 0);
+  // Un día completo = 16 h.
+  assert.equal(minutosHabilesEntre(dia("08", "00:00:00"), dia("09", "00:00:00")), 16 * 60);
+  assert.equal(minutosHabilesEntre(dia("08", "12:00:00"), dia("08", "11:00:00")), 0);
+});
+
+test("la clienta escribió a las 22:55: a las 7:04 no se reasigna y a las 7:05 sí (10 min hábiles)", () => {
+  const deNoche = { desde: bogota("22:55:00"), arranque: bogota("00:00:00") - 24 * 3_600_000 };
+  const a = (hora: string, dia = "2026-11-09") =>
+    decidirDemora({ config: prendida, ...deNoche, ultimaAsignacion: null, ahora: new Date(Date.parse(`${dia}T${hora}-05:00`)) });
+  assert.equal(a("07:04:59").tipo, "avisar");
+  assert.equal(a("07:05:00").tipo, "reasignar");
+  // A las 23:30 del mismo día no corre (fuera de la franja).
+  assert.equal(a("23:30:00", "2026-11-08").tipo, "nada");
+});
+
+test("ultimoMensajeEsDeLaClienta: solo INBOUND; nuestro o sin dato no", () => {
+  assert.equal(ultimoMensajeEsDeLaClienta("INBOUND"), true);
+  assert.equal(ultimoMensajeEsDeLaClienta("OUTBOUND"), false);
+  assert.equal(ultimoMensajeEsDeLaClienta(undefined), false);
+  assert.equal(ultimoMensajeEsDeLaClienta(null), false);
 });
 
 test("inicioDelReloj toma el mayor de los cuatro", () => {

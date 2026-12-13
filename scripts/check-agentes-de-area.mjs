@@ -699,6 +699,19 @@ const prismaDemora = {
         .map((m) => `${m.conversationId}|${m.rawPayload.enviadoPorUserId}`);
       return [...new Set(pares)].map((par) => ({ conversationId: par.split("|")[0], enviadoPorUserId: par.split("|")[1] }));
     }
+    // sqlUltimaDireccionDeLosChats: [textos, workspaceId, chatIds]. El mensaje de la clienta es el de `desde` de la espera.
+    if (texto.includes("row_number()")) {
+      const [, workspaceId, chatIds] = consulta;
+      return chatIds.map((id) => {
+        const espera = (baseDemora.espera.get(workspaceId) ?? []).find((chat) => chat.key === `agent:${id}`);
+        const eventos = baseDemora.mensajes
+          .filter((m) => m.workspaceId === workspaceId && m.conversationId === id && m.type !== "SYSTEM" && m.status !== "FAILED" && m.failedAt == null)
+          .map((m) => ({ en: m.createdAt.getTime(), direccion: m.direction }));
+        if (espera) eventos.push({ en: espera.desde, direccion: "INBOUND" });
+        eventos.sort((a, b) => b.en - a.en);
+        return { conversationId: id, direccion: eventos[0]?.direccion ?? null };
+      });
+    }
     // sqlActivasDelNegocio: las activas de la prueba.
     if (texto.includes("GROUP BY")) return baseDemora.activas;
     // sqlReasignacionesConMensajeDeLaAnterior: [textos, workspaceId, desde, hasta, origen].
@@ -869,7 +882,7 @@ function prepararChatDeDoceMinutos(mensajes) {
   });
   baseDemora.mensajes = mensajes(mensaje);
 }
-const RESULTADO_BASE = { negocios: 1, revisados: 1, avisados: 0, fueraDeHorario: 0, paraReasignar: 1, sinActiva: 0, topeAlcanzado: 0, conCandado: 0, errores: 0, fotosDeCierre: 0 };
+const RESULTADO_BASE = { negocios: 1, revisados: 1, avisados: 0, fueraDeHorario: 0, paraReasignar: 1, sinActiva: 0, topeAlcanzado: 0, conCandado: 0, sinTurnoDeLaClienta: 0, errores: 0, fotosDeCierre: 0 };
 
 await prueba("reloj: 12 min de espera con un mensaje manual de su asesora actual no se reasigna (yaAtendidos)", async () => {
   prepararChatDeDoceMinutos((mensaje) => [
@@ -886,6 +899,15 @@ await prueba("reloj: 12 min de espera con un mensaje manual de su asesora actual
   const remitentes = baseDemora.consultasCrudas.filter((c) => c[0].join("").includes("SELECT DISTINCT"));
   assert.equal(remitentes.length, 1);
   assert.deepEqual(remitentes[0].slice(1), ["ws1", ["c1"]]);
+});
+
+await prueba("reloj: si el último mensaje es del agente de seguimientos (no de la clienta) no se reasigna ni se avisa", async () => {
+  prepararChatDeDoceMinutos((mensaje) => [mensaje("55", { source: "agente-v3-seguimiento" })]);
+  const r = await servicioDemora.revisarDemorasDeAsesoras(enBogota("2026-11-09T10:00:00"));
+  assert.deepEqual(r, { ...RESULTADO_BASE, reasignados: 0, yaAtendidos: 0, sinTurnoDeLaClienta: 1 });
+  assert.deepEqual(baseDemora.asignaciones, []);
+  assert.deepEqual(baseDemora.notasCreadas, []);
+  assert.deepEqual(baseDemora.pushes, [], "ni a la asesora ni a los jefes");
 });
 
 await prueba("reloj: el mismo chat sin mensaje manual de ella (solo bot o seguimiento) se reasigna como hoy", async () => {
