@@ -35,19 +35,26 @@ const ESTADO: Record<JobTablero["column"], string> = {
 // Color suave por etapa, para distinguirlas de un vistazo.
 const COLOR_ESTADO: Partial<Record<JobTablero["column"], string>> = {
   entrada: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  especificacion: "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  construccion: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  revision: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
-  aprobacion: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  especificacion:
+    "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  construccion:
+    "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  revision:
+    "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  aprobacion:
+    "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
 };
 
 function Rondas({ job }: { job: JobTablero }) {
-  if (!job.rounds.length) return <p className="text-xs text-muted-foreground">Aún sin revisión</p>;
+  if (!job.rounds.length)
+    return <p className="text-xs text-muted-foreground">Aún sin revisión</p>;
   return (
     <ul className="space-y-1">
       {job.rounds.map((ronda) => (
         <li key={ronda.n} className="flex flex-wrap items-center gap-1">
-          <span className="w-6 text-xs font-medium text-muted-foreground">R{ronda.n}</span>
+          <span className="w-6 text-xs font-medium text-muted-foreground">
+            R{ronda.n}
+          </span>
           {CHEQUEOS.map((chequeo) => {
             const resultado = ronda.checks[chequeo];
             const texto = `${ETIQUETAS_CHEQUEO[chequeo]}: ${TEXTO_RESULTADO[resultado]}`;
@@ -69,19 +76,36 @@ function Rondas({ job }: { job: JobTablero }) {
   );
 }
 
-export function TarjetaTrabajo({ job, ahora }: { job: JobTablero; ahora: number }) {
+export function TarjetaTrabajo({
+  job,
+  ahora,
+}: {
+  job: JobTablero;
+  ahora: number;
+}) {
   const tiempo = tiempoDeTarjeta(job, ahora);
   return (
     <Card size="sm" className="gap-2">
       <div className="flex items-start justify-between gap-2 px-(--card-spacing)">
         <p className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold text-foreground">
           {job.state === "active" ? (
-            <span className="relative flex size-2 shrink-0" title="Trabajando ahora" aria-label="Trabajando ahora">
+            <span
+              className="relative flex size-2 shrink-0"
+              title="Trabajando ahora"
+              aria-label="Trabajando ahora"
+            >
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-75" />
               <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
             </span>
           ) : null}
-          #{job.issue} · {job.shortName}
+          <a
+            href={job.issueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="truncate text-primary underline-offset-4 hover:underline"
+          >
+            #{job.issue} · {job.shortName}
+          </a>
         </p>
         <Badge variant="secondary">{repoCorto(job.repo)}</Badge>
       </div>
@@ -91,13 +115,17 @@ export function TarjetaTrabajo({ job, ahora }: { job: JobTablero; ahora: number 
 
         <div className="flex flex-wrap items-center gap-1.5">
           {job.column === "terminado" && job.outcome ? (
-            <Badge variant={job.outcome === "merged" ? "default" : "destructive"}>
+            <Badge
+              variant={job.outcome === "merged" ? "default" : "destructive"}
+            >
               {job.outcome === "merged" ? "Fusionado" : "Rechazado"}
             </Badge>
           ) : null}
           {job.column !== "terminado" ? (
             <Badge
-              variant={job.column === "necesita_humano" ? "destructive" : "outline"}
+              variant={
+                job.column === "necesita_humano" ? "destructive" : "outline"
+              }
               className={cn(COLOR_ESTADO[job.column])}
             >
               {ESTADO[job.column]}
@@ -105,41 +133,37 @@ export function TarjetaTrabajo({ job, ahora }: { job: JobTablero; ahora: number 
           ) : job.outcome ? null : (
             <Badge variant="secondary">Terminado</Badge>
           )}
-          {job.state === "stopped" ? <Badge variant="destructive">Detenido</Badge> : null}
+          {job.state === "stopped" ? (
+            <Badge variant="destructive">Detenido</Badge>
+          ) : null}
+          <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+            <Badge
+              variant="outline"
+              title="Riesgo del cambio"
+              aria-label={`Riesgo: ${job.risk ? TEXTO_RIESGO[job.risk] : "sin dato"}`}
+            >
+              {job.risk ? TEXTO_RIESGO[job.risk] : "—"}
+            </Badge>
+            <span title="Costo estimado por Hermes">
+              {formatearCosto(job.costUsd)}
+            </span>
+            <span title="Tiempo que lleva">{tiempo ?? "—"}</span>
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs">
+        {job.pr ? (
           <a
-            href={job.issueUrl}
+            href={job.pr.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-primary underline-offset-4 hover:underline"
+            className="block text-xs text-primary underline-offset-4 hover:underline"
           >
-            Issue #{job.issue}
+            PR #{job.pr.number}
           </a>
-          {job.pr ? (
-            <a
-              href={job.pr.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              PR #{job.pr.number}
-            </a>
-          ) : null}
-        </div>
+        ) : null}
 
         <Separator />
         <Rondas job={job} />
-        <Separator />
-
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="outline" title="Riesgo del cambio" aria-label={`Riesgo: ${job.risk ? TEXTO_RIESGO[job.risk] : "sin dato"}`}>
-            {job.risk ? TEXTO_RIESGO[job.risk] : "—"}
-          </Badge>
-          <span title="Costo estimado por Hermes">{formatearCosto(job.costUsd)}</span>
-          <span title="Tiempo que lleva">{tiempo ?? "—"}</span>
-        </div>
       </div>
     </Card>
   );
