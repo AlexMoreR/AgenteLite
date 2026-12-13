@@ -102,10 +102,11 @@ export function TarjetaTrabajo({
             href={job.issueUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="truncate text-primary underline-offset-4 hover:underline"
+            className="shrink-0 text-primary underline-offset-4 hover:underline"
           >
-            #{job.issue} · {job.shortName}
+            #{job.issue}
           </a>
+          <span className="truncate">· {job.shortName}</span>
         </p>
         <Badge variant="secondary">{repoCorto(job.repo)}</Badge>
       </div>
