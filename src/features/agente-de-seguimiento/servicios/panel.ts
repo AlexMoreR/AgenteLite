@@ -1,0 +1,136 @@
+import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
+import { prisma } from "@/lib/prisma";
+
+import { ETIQUETA_DEL_TOQUE, armarNumeros, type Numeros, type ToqueDelCalendario } from "../dominio/calendario";
+import { BUSQUEDA_COMPLETA, buscarCandidatos } from "./candidatos";
+import { armarElMensaje } from "./ejecutar";
+
+/** Lo que muestra la pantalla del agente de seguimientos. Solo lee: no manda nada. */
+
+export type ProximoAEscribir = {
+  conversationId: string;
+  cliente: string;
+  asesora: string | null;
+  producto: string | null;
+  toque: string;
+  silencioDesde: Date;
+  /** El texto que mandaría; null = no se calculó (la vista previa se pide aparte porque usa la IA). */
+  texto: string | null;
+  /** true = mandaría la foto del producto con su precio. */
+  conFoto: boolean;
+  /** Si la vista previa no tiene texto: por qué (el revisor no aprobó nada, etc.). */
+  sinTexto: string | null;
+};
+
+export type EnviadoHoy = {
+  id: string;
+  conversationId: string;
+  cliente: string;
+  toque: string;
+  texto: string | null;
+  enviadoEn: Date;
+  respuesta: string | null;
+  respondioEn: Date | null;
+};
+
+export type DatosDelPanel = {
+  activo: boolean;
+  fecha: string;
+  proximos: ProximoAEscribir[];
+  totalProximos: number;
+  enviadosHoy: EnviadoHoy[];
+  hoy: Numeros;
+  ultimos7Dias: Numeros;
+};
+
+const PROXIMOS_A_MOSTRAR = 30;
+const VISTAS_PREVIAS = 5;
+
+const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
+
+export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo">> {
+  const ahora = opciones.ahora ?? new Date();
+  const fecha = hoyEnBogota(ahora);
+  const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
+
+  const [candidatos, filasHoy, filas7] = await Promise.all([
+    buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA).catch(() => []),
+    prisma.seguimientoDelAgente.findMany({
+      where: { workspaceId, fecha, estado: "ENVIADO" },
+      orderBy: { creadoEn: "desc" },
+      take: 100,
+      select: { id: true, conversationId: true, toque: true, texto: true, creadoEn: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+    }),
+    prisma.seguimientoDelAgente.findMany({
+      where: { workspaceId, creadoEn: { gte: desde7 } },
+      select: { estado: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+    }),
+  ]);
+
+  const pendientes = candidatos
+    .filter((c) => c.toque !== null && c.motivo === null)
+    .sort((a, b) => b.inicioDelSilencio.getTime() - a.inicioDelSilencio.getTime());
+  const proximos: ProximoAEscribir[] = [];
+  for (const [indice, c] of pendientes.slice(0, PROXIMOS_A_MOSTRAR).entries()) {
+    let texto: string | null = null;
+    let conFoto = false;
+    let sinTexto: string | null = null;
+    if (opciones.vistaPrevia && indice < VISTAS_PREVIAS) {
+      const plan = await armarElMensaje(workspaceId, c);
+      if ("tipo" in plan) {
+        texto = plan.texto;
+        conFoto = plan.tipo === "foto";
+      } else {
+        sinTexto = plan.motivo;
+      }
+    }
+    proximos.push({
+      conversationId: c.conversationId,
+      cliente: nombreDe(c.contactoNombre, c.telefono),
+      asesora: c.asesoraNombre,
+      producto: c.producto,
+      toque: ETIQUETA_DEL_TOQUE[c.toque as ToqueDelCalendario],
+      silencioDesde: c.inicioDelSilencio,
+      texto,
+      conFoto,
+      sinTexto,
+    });
+  }
+
+  const chats = filasHoy.length
+    ? await prisma.conversation.findMany({
+        where: { workspaceId, id: { in: [...new Set(filasHoy.map((f) => f.conversationId))] } },
+        select: { id: true, contact: { select: { name: true, phoneNumber: true } } },
+      })
+    : [];
+  const clienteDe = new Map(chats.map((chat) => [chat.id, nombreDe(chat.contact.name, chat.contact.phoneNumber)]));
+  const enviadosHoy: EnviadoHoy[] = [];
+  for (const fila of filasHoy) {
+    const respuesta = fila.respondioEn
+      ? await prisma.message.findFirst({
+          where: { conversationId: fila.conversationId, direction: "INBOUND", type: { not: "SYSTEM" }, createdAt: { gt: fila.creadoEn } },
+          orderBy: { createdAt: "asc" },
+          select: { content: true, transcripcion: true, type: true },
+        })
+      : null;
+    enviadosHoy.push({
+      id: fila.id,
+      conversationId: fila.conversationId,
+      cliente: clienteDe.get(fila.conversationId) ?? "Sin nombre",
+      toque: ETIQUETA_DEL_TOQUE[fila.toque as ToqueDelCalendario] ?? `Toque ${fila.toque}`,
+      texto: fila.texto,
+      enviadoEn: fila.creadoEn,
+      respondioEn: fila.respondioEn,
+      respuesta: respuesta ? respuesta.transcripcion?.trim() || respuesta.content?.trim() || `[${respuesta.type.toLowerCase()}]` : null,
+    });
+  }
+
+  return {
+    fecha,
+    proximos,
+    totalProximos: pendientes.length,
+    enviadosHoy,
+    hoy: armarNumeros(filasHoy.map((f) => ({ estado: "ENVIADO", respondioEn: f.respondioEn, avisoCalienteEn: f.avisoCalienteEn, compro: f.compro }))),
+    ultimos7Dias: armarNumeros(filas7),
+  };
+}

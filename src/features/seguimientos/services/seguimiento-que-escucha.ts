@@ -11,7 +11,10 @@ import {
   elegirTexto,
   INTENTOS_MAXIMOS,
   ORIGENES_DE_SEGUIMIENTO,
+  PARECIDO_MAXIMO,
+  parecido,
   quitarTemaDeEnvioYPago,
+  revisarAntesDeEnviar,
   revisarPropuestaDeLaIA,
   type RevisionDelSeguimiento,
   type TextoElegido,
@@ -483,4 +486,81 @@ async function leerProducto(workspaceId: string, productoId: string | null) {
     precio: precio > 0 ? PESOS.format(precio) : null,
     descripcion: producto.description?.trim().slice(0, 1_500) || null,
   };
+}
+
+/* ------------------------------------------------------------------------------------------------
+   El redactor del AGENTE DE SEGUIMIENTOS (tarjeta T-1277)
+------------------------------------------------------------------------------------------------ */
+
+export type SeguimientoDelAgente =
+  | { enviar: true; texto: string; origen: "ia" | "proyecto" | "cierre"; productoId: string | null }
+  | { enviar: false; motivo: string };
+
+/**
+ * Lo mismo que `redactarSeguimientoQueEscucha`, pero para el agente de seguimientos: lee el chat completo,
+ * usa las instrucciones de seguimientos y el revisor de siempre, SIN texto de respaldo. Solo sale un texto
+ * que el revisor aprobó y que no se parece a ninguno ya enviado; si no hay ninguno, no sale nada (nunca el
+ * texto fijo ni la pregunta genérica del producto). No tiene el tope por minuto: el agente pone el suyo.
+ */
+export async function redactarSeguimientoDelAgente(input: {
+  workspaceId: string;
+  conversationId: string;
+}): Promise<SeguimientoDelAgente> {
+  try {
+    if (!(await proveedorDeIA(input.workspaceId))) return { enviar: false, motivo: "sin clave de IA: no se manda nada" };
+    const chat = await leerConversacion(input.workspaceId, input.conversationId);
+    if (!chat) return { enviar: false, motivo: "conversación no encontrada" };
+
+    const [producto, libro, yaEnviados, instrucciones] = await Promise.all([
+      leerProducto(input.workspaceId, chat.productoId),
+      leerLibro(input.workspaceId).catch(() => null),
+      seguimientosYaEnviados(input.conversationId),
+      leerInstruccionesParaRedactar(input.workspaceId),
+    ]);
+    const comoHablamos = quitarTemaDeEnvioYPago(libro?.comoHablamos).trim();
+    const descripcion = quitarTemaDeEnvioYPago(producto?.descripcion).trim();
+    const datosDelLibro =
+      [
+        comoHablamos,
+        producto ? `Producto: ${producto.nombre}${producto.precio ? `, precio ${producto.precio}` : ""}` : "",
+        descripcion ? `Descripción: ${descripcion}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n") || null;
+
+    const paso = pasoDelSilencio(yaEnviados.fechas, chat.ultimoDelCliente);
+    const pedido = armarPedidoDeSeguimiento({
+      lineas: chat.lineas,
+      producto: producto?.nombre ?? null,
+      paso,
+      yaEnviados: yaEnviados.textos,
+      datosDelLibro,
+      soloMandoElAnuncio: chat.soloMandoElAnuncio,
+      personalizadas: instruccionesParaElPedido(instrucciones, chat.productoId, paso),
+    });
+    const revision: RevisionDelSeguimiento = {
+      conversacion: chat.lineas,
+      yaEnviados: yaEnviados.textos,
+      textoDelLibro: [datosDelLibro ?? "", producto?.nombre ?? ""].join("\n"),
+      producto: producto?.nombre ?? null,
+      // Sin texto agendado: ninguna promesa de envío, llegada, pago o contraentrega es válida.
+      textoAgendado: "",
+    };
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision);
+    const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
+    if (!elegido.enviar) return { enviar: false, motivo: "el revisor no aprobó ningún texto: no se manda nada" };
+    if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
+      return { enviar: false, motivo: "solo había un texto genérico: no se manda nada" };
+    }
+    const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
+    if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
+    if (revisarAntesDeEnviar(elegido.texto, "").length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
+    return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId };
+  } catch (error) {
+    console.warn("[agente-de-seguimiento] falló el redactor; no se manda nada", {
+      conversationId: input.conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { enviar: false, motivo: "falló el redactor: no se manda nada" };
+  }
 }

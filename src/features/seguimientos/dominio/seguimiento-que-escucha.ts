@@ -26,7 +26,7 @@ import { preguntaLaCiudad } from "@/features/supervisor/dominio/lead";
  * Los origenes (`rawPayload.source`) de los mensajes de seguimiento: los follows y los del reloj del
  * V3. Los usan el redactor (seguimientos ya enviados) y `buscar_mensajes` (solo seguimientos).
  */
-export const ORIGENES_DE_SEGUIMIENTO = ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia"];
+export const ORIGENES_DE_SEGUIMIENTO = ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia", "agente-de-seguimiento"];
 
 /** Lineas que puede tener un seguimiento en WhatsApp. */
 export const LINEAS_MAXIMAS = 2;

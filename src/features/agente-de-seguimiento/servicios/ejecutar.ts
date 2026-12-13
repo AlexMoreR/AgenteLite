@@ -1,0 +1,464 @@
+import { avisarAsesorPorWhatsApp } from "@/features/agente-v3/servicios/avisos";
+import { MOTIVO_SIN_RESPUESTA } from "@/features/crm/domain/descarte-tras-seguimientos";
+import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
+import { revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
+import { cancelPendingFollowsByContact } from "@/features/seguimientos/services/follows";
+import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
+import { elClienteRespondioLaBienvenida } from "@/features/seguimientos/services/sin-respuesta-a-la-bienvenida";
+import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarAntiBloqueo, marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
+import { recordConversationActivity } from "@/lib/conversation-activity";
+import { sendEvolutionImageMessage, sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
+import { revisarFrenoDeAutomatico } from "@/lib/freno-de-automaticos";
+import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
+import { prisma } from "@/lib/prisma";
+
+import {
+  debePasarAPerdido,
+  enHorarioLaboral,
+  esVueltaDeLaHora,
+  inicioDelDiaEnBogota,
+  mandaLaFoto,
+  respuestaConInteres,
+  textoDelAvisoCaliente,
+} from "../dominio/calendario";
+import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
+import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
+
+/**
+ * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
+ *
+ * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
+ *  - cada hora, solo en horario laboral, busca a las clientas que dejaron de contestar (1 hora, día 1, 3 y 7),
+ *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
+ *    lo manda (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
+ *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
+ *  - pasado el día 7 sin respuesta, el lead pasa a Perdido.
+ * Todo lo que intenta queda en `SeguimientoDelAgente` (una fila por chat, toque y silencio: nunca sale dos veces).
+ */
+
+export const ORIGEN_DEL_MENSAJE = "agente-de-seguimiento";
+const PREFIJO_INTERRUPTOR = "agente-area:seguimiento:";
+/** Tope de envíos por vuelta: lo que sobra sale en la vuelta siguiente (los primeros minutos de la hora). */
+const ENVIOS_POR_VUELTA = 20;
+const DIAS_PARA_RESPONDER = 9;
+const MS_DIA = 86_400_000;
+
+export type ResultadoDeLaVuelta = {
+  negocios: number;
+  enviados: number;
+  bloqueados: number;
+  fallidos: number;
+  respondieron: number;
+  calientes: number;
+  perdidos: number;
+};
+
+function esChoqueDeUnico(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { code?: unknown }).code === "P2002");
+}
+
+/** Los negocios que tienen el agente PRENDIDO (sin fila o con otro valor = apagado). */
+async function negociosConElAgentePrendido(): Promise<string[]> {
+  const filas = await prisma.appSetting.findMany({ where: { key: { startsWith: PREFIJO_INTERRUPTOR } }, select: { key: true, value: true } });
+  return filas.filter((fila) => interpretarInterruptor(fila.value)).map((fila) => fila.key.slice(PREFIJO_INTERRUPTOR.length));
+}
+
+export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promise<ResultadoDeLaVuelta> {
+  const resultado: ResultadoDeLaVuelta = { negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0 };
+  const negocios = await negociosConElAgentePrendido();
+  resultado.negocios = negocios.length;
+  const tocaEscribir = esVueltaDeLaHora(ahora) && enHorarioLaboral(ahora);
+  const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
+  for (const workspaceId of negocios) {
+    try {
+      if (tocaMirarRespuestas) {
+        const respuestas = await procesarRespuestas(workspaceId, ahora);
+        resultado.respondieron += respuestas.respondieron;
+        resultado.calientes += respuestas.calientes;
+        resultado.perdidos += await pasarAPerdidos(workspaceId, ahora);
+      }
+      if (tocaEscribir) {
+        const envios = await escribirLosToques(workspaceId, ahora);
+        resultado.enviados += envios.enviados;
+        resultado.bloqueados += envios.bloqueados;
+        resultado.fallidos += envios.fallidos;
+      }
+    } catch (error) {
+      console.error("[agente-de-seguimiento] falló la vuelta de un negocio", {
+        workspaceId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return resultado;
+}
+
+async function sigueEncendido(workspaceId: string): Promise<boolean> {
+  const fila = await prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } }).catch(() => null);
+  return interpretarInterruptor(fila?.value);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Escribir
+------------------------------------------------------------------------------------------------ */
+
+type PlanDelMensaje = { tipo: "texto"; texto: string } | { tipo: "foto"; imageUrl: string; texto: string };
+
+async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
+  const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
+  const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
+  const pendientes = todos
+    .filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono)
+    .sort((a, b) => b.inicioDelSilencio.getTime() - a.inicioDelSilencio.getTime());
+  if (pendientes.length === 0) return cuenta;
+
+  const canales = await prisma.whatsAppChannel.findMany({
+    where: { id: { in: [...new Set(pendientes.map((c) => c.channelId as string))] }, workspaceId, purpose: "SALES" },
+    select: { id: true, evolutionInstanceName: true },
+  });
+  const instanciaDe = new Map(canales.map((canal) => [canal.id, canal.evolutionInstanceName]));
+  const hoy = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO", creadoEn: { gte: inicioDelDiaEnBogota(ahora) } },
+    select: { conversationId: true },
+  });
+  const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
+
+  for (const candidato of pendientes) {
+    if (cuenta.enviados >= ENVIOS_POR_VUELTA) break;
+    if (yaRecibieronHoy.has(candidato.conversationId)) continue; // máximo uno por clienta al día
+    const instancia = instanciaDe.get(candidato.channelId as string);
+    if (!instancia) continue; // solo líneas de ventas conectadas
+    if (!(await sigueEncendido(workspaceId))) break;
+
+    const estado = await escribirUno(workspaceId, candidato, instancia, ahora);
+    if (estado === "ENVIADO") {
+      cuenta.enviados += 1;
+      yaRecibieronHoy.add(candidato.conversationId);
+    } else if (estado === "BLOQUEADO") cuenta.bloqueados += 1;
+    else if (estado === "FALLIDO") cuenta.fallidos += 1;
+  }
+  return cuenta;
+}
+
+/** Las frenadas de siempre que no dejan fila: la vuelta siguiente vuelve a mirar. */
+async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahora: Date): Promise<boolean> {
+  // El cliente ya confirmó la compra o la asesora apagó los seguimientos de este chat.
+  const apagado = await revisarApagadoDelChat({
+    workspaceId,
+    contactId: c.contactId,
+    channelId: c.channelId,
+    conversationId: c.conversationId,
+    tipo: "otro",
+    ahora,
+  });
+  if (apagado && (apagado.motivo.codigo === "cliente_confirmo" || apagado.motivo.codigo === "interruptor")) return true;
+
+  const revision = await revisarAntiBloqueo({
+    workspaceId,
+    conversationId: c.conversationId,
+    contactId: c.contactId,
+    channelId: c.channelId,
+    medidas: { dueno: false, tope: true },
+    ahora,
+  }).catch(() => ({ enviar: true as const, conversationId: c.conversationId }));
+  if (!revision.enviar) return true;
+
+  const freno = await revisarFrenoDeAutomatico({ workspaceId, conversationId: c.conversationId }).catch(() => ({ enviar: true as const }));
+  return !freno.enviar;
+}
+
+async function escribirUno(
+  workspaceId: string,
+  c: CandidatoDeSeguimiento,
+  instancia: string,
+  ahora: Date,
+): Promise<"ENVIADO" | "BLOQUEADO" | "FALLIDO" | "SALTADO"> {
+  const toque = c.toque;
+  if (toque === null) return "SALTADO";
+  if (await frenoSinFila(workspaceId, c, ahora)) return "SALTADO";
+
+  // Se reserva la fila ANTES de redactar y de mandar: es lo que garantiza "una sola vez por silencio".
+  let filaId: string;
+  try {
+    const fila = await prisma.seguimientoDelAgente.create({
+      data: {
+        workspaceId,
+        conversationId: c.conversationId,
+        leadId: c.leadId,
+        toque,
+        fecha: hoyEnBogota(ahora),
+        inicioDelSilencio: c.inicioDelSilencio,
+        asesoraUserId: c.asesoraUserId,
+        asesoraNombre: c.asesoraNombre,
+        etapa: c.etapa,
+        producto: c.producto,
+        estado: "PROPUESTO",
+      },
+      select: { id: true },
+    });
+    filaId = fila.id;
+  } catch (error) {
+    if (esChoqueDeUnico(error)) return "SALTADO";
+    throw error;
+  }
+  const cerrar = async (estado: "ENVIADO" | "BLOQUEADO" | "FALLIDO", datos: { texto?: string | null; motivo?: string | null } = {}) => {
+    await prisma.seguimientoDelAgente.update({ where: { id: filaId }, data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null } }).catch(() => null);
+    return estado;
+  };
+
+  const plan = await armarElMensaje(workspaceId, c);
+  if (!("tipo" in plan)) return cerrar("BLOQUEADO", { motivo: plan.motivo });
+
+  // La clienta pudo escribir mientras la IA redactaba: entonces ya no es un silencio.
+  const escribio = await prisma.message.count({
+    where: { conversationId: c.conversationId, direction: "INBOUND", createdAt: { gt: c.inicioDelSilencio }, type: { not: "SYSTEM" } },
+  });
+  if (escribio > 0) return cerrar("BLOQUEADO", { texto: plan.texto, motivo: "la clienta escribió mientras se redactaba" });
+
+  try {
+    const enviado =
+      plan.tipo === "foto"
+        ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: c.telefono as string, imageUrl: plan.imageUrl, caption: plan.texto })
+        : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: c.telefono as string, text: plan.texto });
+    const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
+    const datos = {
+      workspaceId,
+      conversationId: c.conversationId,
+      channelId: c.channelId as string,
+      contactId: c.contactId,
+      direction: "OUTBOUND" as const,
+      type: plan.tipo === "foto" ? ("IMAGE" as const) : ("TEXT" as const),
+      status: "SENT" as const,
+      content: plan.texto,
+      ...(plan.tipo === "foto" ? { mediaUrl: plan.imageUrl } : {}),
+      sentAt: new Date(),
+      rawPayload: { source: ORIGEN_DEL_MENSAJE, toque, evolution: enviado } as never,
+    };
+    // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
+    if (externalId) {
+      await prisma.message.upsert({
+        where: { channelId_externalId: { channelId: c.channelId as string, externalId } },
+        create: { ...datos, externalId },
+        update: { ...datos, externalId },
+      });
+    } else {
+      await prisma.message.create({ data: datos });
+    }
+  } catch (error) {
+    console.error("[agente-de-seguimiento] no se pudo enviar", {
+      conversationId: c.conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return cerrar("FALLIDO", { texto: plan.texto, motivo: `no salió: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300) });
+  }
+  await marcarEnvioAutomatico({ workspaceId, lineaId: c.channelId, ahora }).catch(() => null);
+  return cerrar("ENVIADO", { texto: plan.texto });
+}
+
+const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
+/**
+ * El texto (o la foto con su precio) que sale. Precios y productos solo del catálogo de Gestión (tabla Product).
+ * { motivo } = no se manda nada.
+ */
+export async function armarElMensaje(workspaceId: string, c: CandidatoDeSeguimiento): Promise<PlanDelMensaje | { motivo: string }> {
+  const toque = c.toque;
+  if (toque !== null && mandaLaFoto(toque, await elClienteRespondioLaBienvenida({ workspaceId, conversationId: c.conversationId }))) {
+    const foto = await fotoDelProducto(workspaceId, c.conversationId);
+    if (foto) {
+      const texto = `*${foto.nombre}*${foto.precio ? ` - ${foto.precio}` : ""}\nTe dejo la foto por si quieres verla.`;
+      if (revisarAntesDeEnviar(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
+      return { motivo: "la puerta de envío rechazó el texto de la foto: no se manda nada" };
+    }
+  }
+  const redactado = await redactarSeguimientoDelAgente({ workspaceId, conversationId: c.conversationId });
+  if (!redactado.enviar) return { motivo: redactado.motivo };
+  return { tipo: "texto", texto: redactado.texto };
+}
+
+/** La foto y el precio del producto del chat, del catálogo. null si el chat no tiene producto activo con foto. */
+async function fotoDelProducto(workspaceId: string, conversationId: string): Promise<{ nombre: string; precio: string | null; imageUrl: string } | null> {
+  const chat = await prisma.conversation.findFirst({ where: { id: conversationId, workspaceId }, select: { activeProductContext: true } });
+  const productId = (chat?.activeProductContext as { productId?: unknown } | null)?.productId;
+  if (typeof productId !== "string" || !productId) return null;
+  const producto = await prisma.product.findFirst({
+    where: { id: productId, workspaceId, activo: true },
+    select: { name: true, price: true, thumbnailUrl: true, images: { orderBy: { order: "asc" }, take: 1, select: { url: true } } },
+  });
+  const imageUrl = (producto?.images[0]?.url || producto?.thumbnailUrl || "").trim();
+  if (!producto || !/^https?:\/\//i.test(imageUrl)) return null;
+  const precio = Number(producto.price);
+  return { nombre: producto.name, precio: precio > 0 ? PESOS.format(precio) : null, imageUrl };
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Respuestas, calientes y ventas
+------------------------------------------------------------------------------------------------ */
+
+const ETAPAS_QUE_SUBEN_A_CALIENTE = ["NUEVO", "CALIFICADO", "PROPUESTA"];
+
+async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ respondieron: number; calientes: number }> {
+  const cuenta = { respondieron: 0, calientes: 0 };
+  const desde = new Date(ahora.getTime() - DIAS_PARA_RESPONDER * MS_DIA);
+  const filas = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
+    orderBy: { creadoEn: "asc" },
+    take: 200,
+    select: { id: true, conversationId: true, creadoEn: true },
+  });
+  for (const fila of filas) {
+    const respuesta = await prisma.message.findFirst({
+      where: { conversationId: fila.conversationId, direction: "INBOUND", isStatusBroadcast: false, type: { not: "SYSTEM" }, createdAt: { gt: fila.creadoEn } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true, type: true, content: true, transcripcion: true },
+    });
+    if (!respuesta) continue;
+    await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { respondioEn: respuesta.createdAt } });
+    cuenta.respondieron += 1;
+    const texto = respuesta.transcripcion?.trim() || respuesta.content;
+    if (respuestaConInteres(texto) && (await avisarCaliente(workspaceId, fila.id, fila.conversationId, respuesta.type === "AUDIO", ahora))) {
+      cuenta.calientes += 1;
+    }
+  }
+  await marcarVentas(workspaceId, ahora);
+  return cuenta;
+}
+
+/** Aviso a la asesora dueña del lead y marca Caliente. Una sola vez por toque. */
+async function avisarCaliente(workspaceId: string, filaId: string, conversationId: string, audio: boolean, ahora: Date): Promise<boolean> {
+  const chat = await prisma.conversation.findFirst({
+    where: { id: conversationId, workspaceId },
+    select: { id: true, contactId: true, channelId: true, contact: { select: { name: true, phoneNumber: true, crmStage: true } } },
+  });
+  if (!chat) return false;
+  // Se marca primero: si el aviso falla, no se repite cada 5 minutos.
+  await prisma.seguimientoDelAgente.update({ where: { id: filaId }, data: { avisoCalienteEn: ahora } });
+
+  if (ETAPAS_QUE_SUBEN_A_CALIENTE.includes(chat.contact.crmStage)) {
+    const movidos = await prisma.$executeRaw`
+      UPDATE "Contact" SET "crmStage" = 'NEGOCIACION'::"CrmStage", "updatedAt" = NOW()
+      WHERE "id" = ${chat.contactId} AND "workspaceId" = ${workspaceId} AND "crmStage"::text IN ('NUEVO', 'CALIFICADO', 'PROPUESTA')
+    `;
+    if (movidos > 0) {
+      await registrarCambioDeEtapa({
+        workspaceId,
+        contactId: chat.contactId,
+        etapaAnterior: chat.contact.crmStage,
+        etapaNueva: "NEGOCIACION",
+        origen: "AUTOMATICO",
+        nota: "agente de seguimientos: la clienta respondió con interés",
+      }).catch(() => null);
+    }
+  }
+  const aviso = textoDelAvisoCaliente({ audio });
+  await recordConversationActivity({
+    workspaceId,
+    conversationId: chat.id,
+    channelId: chat.channelId,
+    contactId: chat.contactId,
+    kind: "note",
+    actorUserId: null,
+    text: `Agente de seguimientos: ${aviso}. Caliente por 24 h.`,
+  }).catch(() => null);
+  await avisarAsesorPorWhatsApp({
+    workspaceId,
+    conversationId: chat.id,
+    motivo: aviso,
+    cliente: chat.contact.name?.trim() || chat.contact.phoneNumber,
+    telefonoDelCliente: chat.contact.phoneNumber,
+  }).catch(() => 0);
+  return true;
+}
+
+/** Ventas después del seguimiento: el contacto quedó GANADO o tiene una venta pagada después del toque. */
+async function marcarVentas(workspaceId: string, ahora: Date): Promise<void> {
+  const desde = new Date(ahora.getTime() - 30 * MS_DIA);
+  const filas = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO", compro: false, creadoEn: { gte: desde } },
+    take: 300,
+    select: { id: true, conversationId: true, creadoEn: true },
+  });
+  if (filas.length === 0) return;
+  const chats = await prisma.conversation.findMany({
+    where: { workspaceId, id: { in: [...new Set(filas.map((f) => f.conversationId))] } },
+    select: { id: true, contactId: true, contact: { select: { crmStage: true, wonAt: true } } },
+  });
+  const contactoDe = new Map(chats.map((chat) => [chat.id, chat]));
+  const ventas = await prisma.ventaDePauta.findMany({
+    where: { workspaceId, contactId: { in: chats.map((chat) => chat.contactId) }, pagadaEn: { gte: desde } },
+    select: { contactId: true, pagadaEn: true },
+  });
+  for (const fila of filas) {
+    const chat = contactoDe.get(fila.conversationId);
+    if (!chat) continue;
+    const ganado = chat.contact.crmStage === "GANADO" && chat.contact.wonAt !== null && chat.contact.wonAt.getTime() > fila.creadoEn.getTime();
+    const pagada = ventas.some((v) => v.contactId === chat.contactId && v.pagadaEn.getTime() > fila.creadoEn.getTime());
+    if (ganado || pagada) await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { compro: true } });
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Perdido tras el día 7
+------------------------------------------------------------------------------------------------ */
+
+async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number> {
+  const desde = new Date(ahora.getTime() - 20 * MS_DIA);
+  const filas = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO", toque: 7, respondioEn: null, creadoEn: { gte: desde } },
+    take: 100,
+    select: { conversationId: true, toque: true, creadoEn: true, respondioEn: true },
+  });
+  let perdidos = 0;
+  for (const fila of filas) {
+    const chat = await prisma.conversation.findFirst({
+      where: { id: fila.conversationId, workspaceId },
+      select: { id: true, contactId: true, channelId: true, contact: { select: { crmStage: true } } },
+    });
+    if (!chat) continue;
+    const quiereDecir = debePasarAPerdido({
+      toqueEnviado: fila.toque,
+      enviadoEn: fila.creadoEn,
+      respondioEn: fila.respondioEn,
+      etapa: chat.contact.crmStage,
+      ahora,
+    });
+    if (!quiereDecir) continue;
+    // Nadie le escribió ni ella escribió después del toque: si alguien lo hizo, el lead sigue vivo.
+    const movimiento = await prisma.message.count({
+      where: {
+        conversationId: chat.id,
+        createdAt: { gt: fila.creadoEn },
+        type: { not: "SYSTEM" },
+        OR: [{ direction: "INBOUND" }, { direction: "OUTBOUND", rawPayload: { path: ["source"], equals: "manual" } }],
+      },
+    });
+    if (movimiento > 0) continue;
+    const movidos = await prisma.$executeRaw`
+      UPDATE "Contact"
+      SET "crmStage" = 'PERDIDO', "lostReason" = ${MOTIVO_SIN_RESPUESTA}, "wonAt" = NULL, "wonQuoteRef" = NULL, "updatedAt" = NOW()
+      WHERE "id" = ${chat.contactId} AND "workspaceId" = ${workspaceId} AND "crmStage"::text NOT IN ('GANADO', 'PERDIDO')
+    `;
+    if (movidos === 0) continue;
+    await registrarCambioDeEtapa({
+      workspaceId,
+      contactId: chat.contactId,
+      etapaAnterior: chat.contact.crmStage,
+      etapaNueva: "PERDIDO",
+      origen: "AUTOMATICO",
+      nota: "agente de seguimientos: sin respuesta después del día 7",
+    }).catch(() => null);
+    await recordConversationActivity({
+      workspaceId,
+      conversationId: chat.id,
+      channelId: chat.channelId,
+      contactId: chat.contactId,
+      kind: "stage_changed",
+      actorUserId: null,
+      text: "Perdido: no contestó los seguimientos (el del día 7 salió hace más de 24 horas). Motivo: Sin respuesta.",
+    }).catch(() => null);
+    await cancelPendingFollowsByContact({ workspaceId, contactId: chat.contactId, reason: "Perdido por no responder los seguimientos" }).catch(() => null);
+    perdidos += 1;
+  }
+  return perdidos;
+}

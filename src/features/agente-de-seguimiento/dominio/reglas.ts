@@ -50,7 +50,7 @@ export function toqueQueToca(
   return elegido;
 }
 
-export type MotivoDeBloqueo = "asesora_24h" | "compro" | "dijo_que_no" | "ya_respondio" | "otro_producto";
+export type MotivoDeBloqueo = "asesora_24h" | "compro" | "dijo_que_no" | "ya_respondio" | "otro_producto" | "apagado_en_el_chat";
 
 export const TEXTO_DEL_MOTIVO: Record<MotivoDeBloqueo, string> = {
   asesora_24h: "la asesora le escribió hace menos de 24 horas",
@@ -58,6 +58,7 @@ export const TEXTO_DEL_MOTIVO: Record<MotivoDeBloqueo, string> = {
   dijo_que_no: "el cliente dijo que no o se descartó",
   ya_respondio: "el cliente respondió después del último toque: sigue la asesora",
   otro_producto: "el producto no es el combo camillas",
+  apagado_en_el_chat: "la asesora apagó los seguimientos en este chat",
 };
 
 /** Lo que se sabe de un chat para decidir si se le escribe. */
@@ -83,6 +84,8 @@ export type FotoDelChat = {
   /** Informativos: NO frenan. */
   iaPausada?: boolean;
   asesoraAsignada?: boolean;
+  /** La asesora apagó los seguimientos automáticos de este chat (`Conversation.seguimientosApagados`). */
+  seguimientosApagados?: boolean;
 };
 
 export type OpcionesDeEscritura = {
@@ -101,6 +104,7 @@ export function puedeEscribir(
   ahora: Date = new Date(),
   opciones: OpcionesDeEscritura = OPCIONES_DE_ARRANQUE,
 ): Permiso {
+  if (foto.seguimientosApagados) return { puede: false, motivo: "apagado_en_el_chat" };
   if (foto.etapa === "GANADO" || foto.ventaPagada) return { puede: false, motivo: "compro" };
   if (foto.etapa === "PERDIDO" || (foto.accion !== null && ACCIONES_QUE_DICEN_NO.includes(foto.accion))) {
     return { puede: false, motivo: "dijo_que_no" };

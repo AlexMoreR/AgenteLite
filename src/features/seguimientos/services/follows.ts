@@ -37,6 +37,7 @@ import { PREFIJO_FOLLOW_TRAS_ASESORA } from "@/features/seguimiento-inteligente/
 import { tipoDeSeguimiento, type TipoDeSeguimiento } from "@/features/seguimientos/dominio/apagado";
 import { anotarSeguimientosApagados, revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
 import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motores-viejos";
+import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { revisarDiaSiguienteAlEnviar } from "@/features/seguimiento-inteligente/servicios/dia-siguiente-al-enviar";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import {
@@ -2035,6 +2036,18 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
     que Alex las prenda. Si la revisión falla (base caída), se sigue como antes.
   */
   const clase = clasificarFollow({ name: follow.name, followRuleId: follow.followRuleId });
+  /*
+    Agente de seguimientos (T-1277): con él PRENDIDO, los seguimientos automáticos viejos (el menú Seguimientos, los de
+    producto y paso, tras asesora, inteligentes) se apagan para que la clienta nunca reciba dos mensajes. Se cancelan,
+    no se borran. Los que agendó una persona y las campañas siguen como siempre. Con el agente apagado esto no hace nada.
+  */
+  if (
+    (clase === "automatico" || clase === "reactivacion" || clase === "automatizacion") &&
+    (await agenteDeSeguimientoActivo(follow.workspaceId))
+  ) {
+    await cancelarFollowFrenado(follow, "agente_de_seguimiento");
+    return { ok: true as const, executionError: null, frenado: "agente_de_seguimiento" as const };
+  }
   let antiBloqueo: Awaited<ReturnType<typeof revisarAntiBloqueoDelFollow>> = null;
   try {
     /*
