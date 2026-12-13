@@ -102,6 +102,28 @@ export function inicioDelReloj(entrada: EntradaDelReloj): number {
   );
 }
 
+/**
+ * Minutos HÁBILES entre dos momentos: solo cuentan los que caen dentro de la franja (7:00 a 23:00 de
+ * Bogotá). De noche el reloj se detiene y en la mañana sigue donde quedó (no vuelve a cero).
+ * Colombia no cambia de hora, así que cada día de Bogotá dura 24 h exactas.
+ */
+export function minutosHabilesEntre(desde: number, hasta: number): number {
+  if (!(hasta > desde)) return 0;
+  const DIA = 24 * 60 * 60_000;
+  const DESFASE = 5 * 60 * 60_000; // Bogotá = UTC-5
+  const franjaDesde = FRANJA_DEL_RESPALDO.desdeHora * 60 * 60_000;
+  const franjaHasta = FRANJA_DEL_RESPALDO.hastaHora * 60 * 60_000;
+  let total = 0;
+  // Medianoche de Bogotá del día de `desde`, en ms UTC.
+  let medianoche = Math.floor((desde - DESFASE) / DIA) * DIA + DESFASE;
+  for (; medianoche < hasta; medianoche += DIA) {
+    const inicio = Math.max(desde, medianoche + franjaDesde);
+    const fin = Math.min(hasta, medianoche + franjaHasta);
+    if (fin > inicio) total += fin - inicio;
+  }
+  return Math.floor(total / 60_000);
+}
+
 export type DecisionDeDemora =
   | { tipo: "nada" }
   | { tipo: "avisar"; inicio: number }
@@ -117,7 +139,12 @@ export function decidirDemora(entrada: EntradaDelReloj & { config: ConfigDemora 
     return { tipo: "nada" };
   }
   const inicio = inicioDelReloj(entrada);
-  const transcurrido = ahora.getTime() - inicio;
+  // Solo cuentan los minutos hábiles: lo que pasó de noche no corre (ver minutosHabilesEntre).
+  const transcurrido =
+    minutosHabilesEntre(
+      Math.max(entrada.desde, entrada.ultimaAsignacion ?? Number.NEGATIVE_INFINITY, entrada.arranque),
+      ahora.getTime(),
+    ) * 60_000;
   if (transcurrido >= config.minutosReasignar * 60_000) {
     return { tipo: "reasignar", inicio };
   }
@@ -139,6 +166,15 @@ export const MAXIMO_REASIGNACIONES_POR_ESPERA = 1;
  */
 export function topeDeReasignacionAlcanzado(reasignaciones: readonly number[], desde: number): boolean {
   return reasignaciones.filter((en) => en >= desde).length >= MAXIMO_REASIGNACIONES_POR_ESPERA;
+}
+
+/**
+ * ¿El último mensaje del chat es de la clienta? Solo entonces corre la demora de la asesora: si el
+ * último es de la asesora, del agente de seguimientos o del bot, quien no contesta es la clienta y
+ * el chat no se reasigna. `ultimaDireccion` es la del último mensaje que no es nota ni estado.
+ */
+export function ultimoMensajeEsDeLaClienta(ultimaDireccion: string | null | undefined): boolean {
+  return ultimaDireccion === "INBOUND";
 }
 
 /** Un par (chat, asesora que firmó) de los mensajes manuales del CRM de ese chat. */

@@ -22,6 +22,7 @@ import {
   leerConfigDemoraDeTexto,
   leerFotoDeCierreDeTexto,
   topeDeReasignacionAlcanzado,
+  ultimoMensajeEsDeLaClienta,
   yaLaAtendio,
   type ConfigDemora,
   type RemitenteManual,
@@ -181,6 +182,43 @@ async function remitentesManualesDeLosChats(workspaceId: string, chatIds: string
   );
 }
 
+/**
+ * Dirección (INBOUND / OUTBOUND) del ÚLTIMO mensaje de cada chat, sin contar notas internas, estados
+ * ni envíos fallidos. Para ultimoMensajeEsDeLaClienta: si el último es nuestro (asesora, agente de
+ * seguimientos o bot), el chat no se reasigna. Una fila por chat, con el índice de Message
+ * (workspaceId, conversationId, ...).
+ */
+export function sqlUltimaDireccionDeLosChats(input: { workspaceId: string; chatIds: string[] }): Prisma.Sql {
+  return Prisma.sql`
+    SELECT x."conversationId" AS "conversationId", x."direccion" AS "direccion"
+      FROM (
+        SELECT m."conversationId" AS "conversationId",
+               m."direction"::text AS "direccion",
+               row_number() OVER (PARTITION BY m."conversationId" ORDER BY m."createdAt" DESC) AS "orden"
+          FROM "Message" m
+         WHERE m."workspaceId" = ${input.workspaceId}
+           AND m."conversationId" IN (${Prisma.join(input.chatIds)})
+           AND m."type"::text <> 'SYSTEM'
+           AND m."isStatusBroadcast" = false
+           AND m."deletedAt" IS NULL
+           AND NOT (m."direction"::text = 'OUTBOUND' AND (m."status"::text = 'FAILED' OR m."failedAt" IS NOT NULL))
+      ) x
+     WHERE x."orden" = 1
+  `;
+}
+
+async function ultimaDireccionDeLosChats(workspaceId: string, chatIds: string[]): Promise<Map<string, string>> {
+  if (!chatIds.length) return new Map();
+  const filas = await prisma.$queryRaw<Array<{ conversationId: string | null; direccion: string | null }>>(
+    sqlUltimaDireccionDeLosChats({ workspaceId, chatIds }),
+  );
+  const direcciones = new Map<string, string>();
+  for (const fila of filas) {
+    if (fila.conversationId && fila.direccion) direcciones.set(fila.conversationId, fila.direccion);
+  }
+  return direcciones;
+}
+
 async function activasDelNegocio(workspaceId: string, config: ConfigDemora, ahora: Date): Promise<Map<string, number>> {
   const filas = await prisma.$queryRaw<Array<{ userId: string | null; ultimo: Date }>>(
     sqlActivasDelNegocio({ workspaceId, desde: new Date(ahora.getTime() - config.minutosActiva * 60_000) }),
@@ -325,6 +363,8 @@ export type ResultadoDeDemora = {
   conCandado: number;
   /** La asesora actual ya le escribió a mano desde el CRM (yaLaAtendio): no se movió ni se avisó a nadie. */
   yaAtendidos: number;
+  /** El último mensaje no es de la clienta (le escribimos después): no se movió ni se avisó a nadie. */
+  sinTurnoDeLaClienta: number;
   /** Chats en los que algo falló (no frenan a los demás). */
   errores: number;
   /** Fotos del cierre guardadas en esta vuelta (solo desde las 23:00, una por negocio y día). */
@@ -345,6 +385,7 @@ export async function revisarDemorasDeAsesoras(ahora = new Date()): Promise<Resu
     topeAlcanzado: 0,
     conCandado: 0,
     yaAtendidos: 0,
+    sinTurnoDeLaClienta: 0,
     errores: 0,
     fotosDeCierre: 0,
   };
@@ -522,8 +563,19 @@ async function reasignarDemorados(input: {
     input.porReasignar.map((chat) => chat.id),
   );
 
+  const ultimaDireccion = await ultimaDireccionDeLosChats(
+    workspaceId,
+    input.porReasignar.map((chat) => chat.id),
+  );
+
   for (const chat of input.porReasignar) {
     try {
+      // Si el último mensaje no es de la clienta (la asesora, el agente de seguimientos o el bot le
+      // escribieron después), quien no contesta es ella: no se reasigna ni se avisa a nadie.
+      if (!ultimoMensajeEsDeLaClienta(ultimaDireccion.get(chat.id))) {
+        resultado.sinTurnoDeLaClienta += 1;
+        continue;
+      }
       // La asesora actual ya le escribió a mano desde el CRM: el chat queda con ella, sin nota ni avisos.
       if (yaLaAtendio(remitentes, chat.id, chat.asesora)) {
         resultado.yaAtendidos += 1;
@@ -610,18 +662,18 @@ async function reasignarDemorados(input: {
         reasignadoDeUserId: chat.asesora,
         origen: ORIGEN_REASIGNACION_POR_DEMORA,
         actorUserId: null,
-        text: `Reasignado de ${nombre(chat.asesora)} a ${nombre(nueva)} por no responder en ${config.minutosReasignar} min`,
+        text: `Reasignado de ${nombre(chat.asesora)} a ${nombre(nueva)}: la clienta escribió y no hubo respuesta en ${config.minutosReasignar} min hábiles`,
       });
 
       pushSinBloquear(nueva, {
         title: "Te pasaron un chat",
-        body: `Te pasaron un chat que lleva ${config.minutosReasignar} min esperando`,
+        body: `Te pasaron un chat que lleva ${config.minutosReasignar} min hábiles esperando`,
         tag: `demora:${chat.id}`,
         url: urlDelChat(chat.id),
       });
       pushSinBloquear(chat.asesora, {
         title: "Chat reasignado",
-        body: `Se reasignó el chat de ${cliente} a ${nombre(nueva)}`,
+        body: `Perdiste el chat de ${cliente}: no le contestaste en ${config.minutosReasignar} min hábiles. Pasó a ${nombre(nueva)}.`,
         tag: `demora-reasignado:${chat.id}`,
         url: urlDelChat(chat.id),
       });
