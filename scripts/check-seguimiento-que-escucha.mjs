@@ -1320,7 +1320,7 @@ await prueba("buscar_mensajes: la opción solo_seguimientos filtra por la marca 
   assert.match(codigo, /solo_seguimientos: \{\s*type: "boolean",/);
   assert.match(codigo, /ORIGENES_DE_SEGUIMIENTO\.map\(\(source\) => \(\{ rawPayload: \{ path: \["source"\], equals: source \} \}\)\)/);
   assert.match(codigo, /prisma\.message\.count\(\{ where: donde \}\)/);
-  assert.deepEqual(sq.ORIGENES_DE_SEGUIMIENTO, ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia"]);
+  assert.deepEqual(sq.ORIGENES_DE_SEGUIMIENTO, ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia", "agente-de-seguimiento"]);
 });
 
 await prueba("el redactor lee las instrucciones del MCP de su negocio; sin nada guardado van las 16 reglas de siempre", async () => {

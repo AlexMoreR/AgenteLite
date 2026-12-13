@@ -216,7 +216,7 @@ await prueba("servicio: lee solo los seguimientos salientes del negocio y no esc
   assert.equal(seguimientos.args.where.direction, "OUTBOUND");
   assert.deepEqual(
     seguimientos.args.where.OR.map((o) => o.rawPayload.equals),
-    ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia"],
+    ["follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia", "agente-de-seguimiento"],
   );
   const mensajes = consultas.find((c) => c.tabla === "message" && !c.args.where.OR);
   assert.equal(mensajes.args.where.workspaceId, "ws-1");
