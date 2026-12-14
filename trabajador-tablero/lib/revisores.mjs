@@ -20,10 +20,18 @@ export const VUELTAS_DE_CORRECCION = 2;
 export const LARGO_DEL_DIFF = 30_000;
 
 /** Lo que se le pide a quien corrige cuando experiencia o diseño no respondieron en un cambio con pantallas. */
-export const MENSAJE_SIN_RESPUESTA_CON_PANTALLAS = "no respondió: vuelve a revisar en celular (375 px) y computador con las capturas";
+export const MENSAJE_SIN_RESPUESTA_CON_PANTALLAS = "no respondió: vuelve a revisar en celular (390 px) y computador con las capturas";
 
 /** Cuántos cambios pedidos se guardan por revisor (los revisores tienen que ser concretos). */
 const MAX_CAMBIOS = 5;
+
+/**
+ * Las 5 reglas fijas de diseño (13-dic-2026): están escritas UNA vez, en docs/diseno.md, y aquí solo se nombran para que el
+ * revisor las lea de ahí. Antes de cada revisión el revisor lee «Decisiones de Magilus» (el bloque CEREBRO del contexto de la
+ * tarea); si el cambio las contradice, CAMBIOS.
+ */
+export const REGLAS_FIJAS_DE_DISENO =
+  "Antes de revisar lee docs/diseno.md (las 5 reglas fijas: 1 celular primero a 390 px, 2 solo shadcn existente y colores del tema, 3 cero texto explicativo —solo título, botones, interruptores y campos con etiqueta corta; el contenido público SEO no cuenta—, 4 un solo botón principal por pantalla, 5 pantalla abierta de verdad y comprobada) y «Decisiones de Magilus» (bloque CEREBRO de la tarea): CAMBIOS si las contradice.";
 
 /**
  * Los 4 revisores. `soloPantallas`: si el cambio no toca pantallas (tocaPantallas), ni se lanzan: "no aplica".
@@ -41,14 +49,14 @@ export const REVISORES = [
     nombre: "experiencia",
     soloPantallas: true,
     criterios:
-      "mira las capturas en celular (375) y computador: el flujo cumple el plan, sin callejones; estados de carga, vacío (máx. 3-4 palabras) y error útiles. CAMBIOS (diseño RECHAZADO) si la pantalla nueva o cambiada tiene texto explicativo: párrafos, descripciones, subtítulos explicativos o textos de ayuda; solo se aceptan título, botones, interruptores, campos con etiqueta corta y datos (no aplica al contenido público SEO). CAMBIOS si hay botones de menos de 44 px en el celular, scroll de lado en 375 px, bloques de texto largos o piezas hechas a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
+      `${REGLAS_FIJAS_DE_DISENO} Tu parte, EXPERIENCIA: mira las capturas en celular (390 px, primero) y computador (1280): el flujo cumple el plan, sin callejones; estados de carga, vacío (máx. 3-4 palabras) y error útiles. CAMBIOS si hay scroll de lado o texto cortado, botones de menos de 44 px en el celular, o si faltan las capturas (la pantalla no se abrió de verdad).`,
   },
   {
     clave: "diseno",
     nombre: "diseño",
     soloPantallas: true,
     criterios:
-      "mira las capturas en celular (375) y computador: se ve como el resto de la app (mismos componentes, colores y espacios); el texto se lee. CAMBIOS (diseño RECHAZADO) si la pantalla nueva o cambiada tiene texto explicativo: párrafos, descripciones, subtítulos explicativos o textos de ayuda; solo título, botones, interruptores, campos con etiqueta corta y datos (no aplica al contenido público SEO). CAMBIOS si hay scroll de lado en 375 px, botones de menos de 44 px o componentes hechos a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
+      `${REGLAS_FIJAS_DE_DISENO} Tu parte, DISEÑO: mira las capturas en celular (390 px) y computador (1280): se ve como el resto de la app (mismos componentes, colores del tema y espacios); el texto se lee. CAMBIOS (diseño RECHAZADO) si la pantalla nueva o cambiada tiene texto explicativo (regla 3), más de un botón principal (regla 4), librerías o piezas hechas a mano en vez de shadcn o src/components/ui, o CSS suelto (regla 2); también si hay scroll de lado o botones de menos de 44 px en el celular.`,
   },
   {
     clave: "codigo",
@@ -91,7 +99,7 @@ const TEXTO_DE_CAPTURAS_DEL_REVISOR =
 
 /** Cómo se toman las capturas (lo usa quien corrige si le pidieron "faltan capturas"). */
 const COMANDO_DE_CAPTURA =
-  "`npx playwright screenshot --viewport-size=375,812 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador), en docs/capturas/<id-corto>/<pantalla>-celular.png y -computador.png";
+  "`npx playwright screenshot --viewport-size=390,844 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador), en docs/capturas/<id-corto>/<pantalla>-celular.png y -computador.png";
 
 /**
  * La instrucción de UN revisor en aizen1. `anterior`: lo que pidió en la vuelta anterior (para mirar si se corrigió).
@@ -260,7 +268,7 @@ export function textoParaLaNube({ modelo = "sonnet", modeloSeguridad = "opus", v
     `REVISIÓN (obligatoria, cuando build y pruebas ya pasaron y ANTES del commit "resultado:"): lanza a la vez 4 subagentes (herramienta Agent o Task, cada uno con el model que dice abajo) y ESPERA aquí sus respuestas (en primer plano). Cada uno mira \`git diff origin/main...HEAD\` (y los archivos sin commit) contra el PLAN APROBADO. ${REGLAS_DEL_REVISOR} ${FORMATO_DEL_REVISOR}`,
     ...REVISORES.map((revisor) => `- ${revisor.clave} (model "${modeloDe(revisor)}"): ${revisor.criterios}`),
     'Si el cambio trae .tsx/.jsx/.css, experiencia y diseño NUNCA son "no aplica": los lanzas siempre. Solo si NO toca pantallas, NO lances experiencia ni diseno: cuentan como APROBADO ("no aplica").',
-    "CAPTURAS (con pantallas, antes de la revisión): abre cada pantalla y toma 2 fotos: `npx playwright screenshot --viewport-size=375,812 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador). Si la pantalla pide sesión o base, arma una página temporal fuera de /cliente con datos inventados y el mismo componente real, y bórrala antes del commit. Guarda las fotos en `docs/capturas/<id-corto>/<pantalla>-celular.png` y `<pantalla>-computador.png` y haz commit de ellas en la rama. En el commit \"resultado:\" va una línea `CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla. Si no puedes tomar la foto, revision=FALLO: se frena, no se sube con aviso.",
+    "CAPTURAS (con pantallas, antes de la revisión): abre cada pantalla y toma 2 fotos: `npx playwright screenshot --viewport-size=390,844 --full-page <url> <archivo>` (celular) y con `--viewport-size=1280,800` (computador). Si la pantalla pide sesión o base, arma una página temporal fuera de /cliente con datos inventados y el mismo componente real, y bórrala antes del commit. Guarda las fotos en `docs/capturas/<id-corto>/<pantalla>-celular.png` y `<pantalla>-computador.png` y haz commit de ellas en la rama. En el commit \"resultado:\" va una línea `CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla. Si no puedes tomar la foto, revision=FALLO: se frena, no se sube con aviso.",
     `PROGRESO para el panel, al lanzar cada vuelta N y al tener sus veredictos: git commit --allow-empty -m "revision: R<N> seguridad=<OK|CAMBIOS|REVISANDO> experiencia=<…|NA> diseno=<…|NA> codigo=<…>" && git push origin ${rama}`,
     "Dales también tu evidencia de los CRITERIOS DE ACEPTACIÓN (si el plan los trae).",
     `Si alguno pide CAMBIOS: corrígelo TÚ, vuelve a correr build y pruebas, y lanza otra vez solo a los que pidieron cambios, con lo que pidió cada uno para que compruebe que se arregló. Máximo ${vueltas} correcciones.`,
