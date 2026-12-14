@@ -509,13 +509,15 @@ máximo `revision.vueltas` (2) correcciones. Si sigue sin pasar: ERROR `revision
   aprobados sin estas secciones se construyen como antes.
 
 **Pantallas: capturas en celular y computador (obligatorias).** Si el cambio trae `.tsx`, `.jsx` o `.css`, los revisores de
-experiencia y diseño nunca son «no aplica»: miran capturas del celular (375 px) y del computador (1280 px), tomadas con
+experiencia y diseño nunca son «no aplica»: miran capturas del celular (390 px) y del computador (1280 px), tomadas con
 `npx playwright screenshot` y guardadas en `docs/capturas/<id-corto>/`. El commit «resultado:» lleva una línea
 `CAPTURA: celular <ruta>` y otra `CAPTURA: computador <ruta>` por pantalla; si no se puede tomar la foto, `revision=FALLO`.
 Si experiencia o diseño no responden en un cambio con pantallas, cuentan como CAMBIOS («no respondió: vuelve a revisar en
-celular (375 px) y computador con las capturas»); seguridad, código y los cambios sin pantallas siguen como antes. Piden
-cambios por botones de menos de 44 px, scroll de lado en 375 px, textos largos o piezas hechas a mano en vez de shadcn.
-Comparan contra [`docs/diseno.md`](../docs/diseno.md). Parte 1: todavía no hay candado que compruebe las líneas CAPTURA.
+celular (390 px) y computador con las capturas»); seguridad, código y los cambios sin pantallas siguen como antes. Piden
+cambios por las 5 reglas fijas de [`docs/diseno.md`](../docs/diseno.md), que leen antes de revisar junto con «Decisiones de
+Magilus» (el bloque CEREBRO de la tarea): celular primero a 390 px, solo shadcn y colores del tema, cero texto explicativo,
+un solo botón principal y pantalla abierta de verdad (capturas). El bloque de la nube con los 4 revisores mide unos 5 000
+caracteres y la parte fija de la instrucción, unos 11 000 de los 24 000 que admite `claude --cloud` (hay una prueba). Parte 1: todavía no hay candado que compruebe las líneas CAPTURA.
 
 ### Alerta de uso de Claude
 

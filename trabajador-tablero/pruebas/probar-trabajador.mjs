@@ -2149,16 +2149,25 @@ await prueba("29-oct revisión: veredictos, pantallas, 'resultado:' con y sin re
   assert.match(texto, /resultado: build=OK tests=OK segundos=<N> modelo=<tu id de modelo> revision=OK/);
   assert.match(texto, /revision=FALLO revisor=<seguridad\|experiencia\|diseno\|codigo> motivo=/);
   assert.match(texto, /Los ÚNICOS subagentes permitidos son los 4 de la REVISIÓN/);
-  assert.ok(textoParaLaNube().length < 4200, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  assert.ok(textoParaLaNube().length < 6500, `el bloque de la nube es corto (${textoParaLaNube().length})`);
+  // El tope de ~24 000 caracteres de la instrucción de la nube: lo fijo (sin el plan, que sí se recorta) con la revisión
+  // incluida deja al menos 10 000 caracteres para el plan y el contexto de la tarjeta.
+  {
+    const fijo = promptDeNube({ id: "c1", titulo: "Pantalla", detalle: "x", tablero: "t", plan: "", intentos: 1 }, { clave: "aizencrm" }, "tablero/x", { revision: true });
+    assert.ok(MAX_DESCRIPCION - fijo.length >= 10_000, `la parte fija de la instrucción de la nube deja margen (${fijo.length} de ${MAX_DESCRIPCION})`);
+  }
   // Capturas obligatorias con pantallas (celular y computador) y las líneas CAPTURA: del commit.
   assert.match(textoParaLaNube(), /npx playwright screenshot/);
   assert.match(textoParaLaNube(), /CAPTURA:/);
-  assert.match(textoParaLaNube(), /--viewport-size=375,812/);
+  assert.match(textoParaLaNube(), /--viewport-size=390,844/);
   assert.match(textoParaLaNube(), /--viewport-size=1280,800/);
   assert.match(textoParaLaNube(), /NUNCA/);
   for (const clave of ["experiencia", "diseno"]) {
     const criterios = REVISORES.find((revisor) => revisor.clave === clave).criterios;
-    for (const palabra of ["375", "computador", "44 px", "scroll de lado", "shadcn"]) assert.ok(criterios.includes(palabra), `${clave} nombra "${palabra}"`);
+    for (const palabra of ["390", "computador", "44 px", "scroll de lado", "shadcn", "docs/diseno.md", "Decisiones de Magilus", "botón principal", "texto explicativo", "capturas"]) {
+      assert.ok(criterios.includes(palabra), `${clave} nombra "${palabra}"`);
+    }
+    assert.ok(!criterios.includes("375"), `${clave} ya no nombra 375 px`);
   }
   const sinRevision = promptDeNube(tarjeta, { clave: "aizencrm" }, "tablero/abc", { revision: false });
   assert.ok(!/REVISIÓN \(obligatoria|revision=/.test(sinRevision), "con la revisión apagada la nube no la hace");
@@ -2222,7 +2231,7 @@ await prueba("29-oct revisión: revisarConCuatro aprueba a la primera, corrige e
   });
   assert.equal(sinRespuestaConPantallas.paso, false);
   assert.equal(sinRespuestaConPantallas.informes.experiencia.estado, "CAMBIOS");
-  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, ["no respondió: vuelve a revisar en celular (375 px) y computador con las capturas"]);
+  assert.deepEqual(sinRespuestaConPantallas.informes.experiencia.cambios, ["no respondió: vuelve a revisar en celular (390 px) y computador con las capturas"]);
   const sinPantallasCaido = await revisarConCuatro({
     archivos: ["src/x.ts"],
     revisar: async (revisor) => {
