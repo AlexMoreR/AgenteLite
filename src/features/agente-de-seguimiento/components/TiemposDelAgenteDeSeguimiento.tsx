@@ -11,13 +11,11 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 import {
-  ETAPAS,
-  NOMBRE_DE_LA_ETAPA,
   PERDIDO_DIAS_MAXIMOS,
   TIEMPOS_MAXIMOS_POR_ETAPA,
+  conUnaSolaLista,
   erroresDeLosTiempos,
   normalizarTiempos,
-  type Etapa,
   type Tiempo,
   type TiemposPorEtapa,
   type Unidad,
@@ -29,16 +27,17 @@ const UNIDADES: ReadonlyArray<{ valor: Unidad; nombre: string }> = [
   { valor: "d", nombre: "Días" },
 ];
 
-/** Los tiempos por etapa: lista editable (agregar, quitar, cambiar) y "Perdido a los X días". Solo etiquetas cortas y campos. */
+/** Una sola lista de tiempos, igual para todas las etapas (agregar, quitar, cambiar) y "Perdido a los X días". */
 export function TiemposDelAgenteDeSeguimiento({ tiempos }: { tiempos: TiemposPorEtapa }) {
-  const [actual, setActual] = useState<TiemposPorEtapa>(tiempos);
+  const [actual, setActual] = useState<TiemposPorEtapa>(() => normalizarTiempos(tiempos));
   const [estado, setEstado] = useState<"quieto" | "guardado">("quieto");
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
 
-  const cambiarLista = (etapa: Etapa, lista: Tiempo[]) => {
+  const lista = actual.etapas[1];
+  const cambiarLista = (nueva: Tiempo[]) => {
     setEstado("quieto");
-    setActual((previo) => ({ ...previo, etapas: { ...previo.etapas, [etapa]: lista } }));
+    setActual((previo) => conUnaSolaLista(nueva, previo.perdidoDias));
   };
 
   const guardar = () => {
@@ -64,76 +63,70 @@ export function TiemposDelAgenteDeSeguimiento({ tiempos }: { tiempos: TiemposPor
         <CardTitle>Tiempos</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {ETAPAS.map((etapa) => (
-          <fieldset key={etapa} className="space-y-2">
-            <legend className="text-sm font-medium">{NOMBRE_DE_LA_ETAPA[etapa]}</legend>
-            {actual.etapas[etapa].map((tiempo, indice) => (
-              <div key={indice} className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={999}
-                  aria-label="Cantidad"
-                  className="min-h-11 w-24"
-                  value={Number.isFinite(tiempo.valor) ? tiempo.valor : ""}
-                  disabled={pendiente}
-                  onChange={(evento) =>
-                    cambiarLista(
-                      etapa,
-                      actual.etapas[etapa].map((t, i) => (i === indice ? { ...t, valor: evento.target.value === "" ? Number.NaN : Number(evento.target.value) } : t)),
-                    )
-                  }
-                />
-                <NativeSelect
-                  aria-label="Unidad"
-                  className="min-h-11"
-                  value={tiempo.unidad}
-                  disabled={pendiente}
-                  onChange={(evento) =>
-                    cambiarLista(
-                      etapa,
-                      actual.etapas[etapa].map((t, i) => (i === indice ? { ...t, unidad: evento.target.value as Unidad } : t)),
-                    )
-                  }
-                >
-                  {UNIDADES.map((unidad) => (
-                    <NativeSelectOption key={unidad.valor} value={unidad.valor}>
-                      {unidad.nombre}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="min-h-11 min-w-11"
-                  aria-label="Quitar"
-                  disabled={pendiente || actual.etapas[etapa].length <= 1}
-                  onClick={() =>
-                    cambiarLista(
-                      etapa,
-                      actual.etapas[etapa].filter((_, i) => i !== indice),
-                    )
-                  }
-                >
-                  <Trash2Icon />
-                </Button>
-              </div>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-11"
-              disabled={pendiente || actual.etapas[etapa].length >= TIEMPOS_MAXIMOS_POR_ETAPA}
-              onClick={() => cambiarLista(etapa, [...actual.etapas[etapa], { valor: 1, unidad: "d" }])}
-            >
-              <PlusIcon data-icon="inline-start" />
-              Agregar
-            </Button>
-          </fieldset>
-        ))}
+        <div className="space-y-2">
+          {lista.map((tiempo, indice) => (
+            <div key={indice} className="flex items-center gap-2">
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={999}
+                aria-label="Cantidad"
+                className="min-h-11 w-24"
+                value={Number.isFinite(tiempo.valor) ? tiempo.valor : ""}
+                disabled={pendiente}
+                onChange={(evento) =>
+                  cambiarLista(
+                    lista.map((t, i) => (i === indice ? { ...t, valor: evento.target.value === "" ? Number.NaN : Number(evento.target.value) } : t)),
+                  )
+                }
+              />
+              <NativeSelect
+                aria-label="Unidad"
+                className="min-h-11"
+                value={tiempo.unidad}
+                disabled={pendiente}
+                onChange={(evento) =>
+                  cambiarLista(
+                    lista.map((t, i) => (i === indice ? { ...t, unidad: evento.target.value as Unidad } : t)),
+                  )
+                }
+              >
+                {UNIDADES.map((unidad) => (
+                  <NativeSelectOption key={unidad.valor} value={unidad.valor}>
+                    {unidad.nombre}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="min-h-11 min-w-11"
+                aria-label="Quitar"
+                disabled={pendiente || lista.length <= 1}
+                onClick={() =>
+                  cambiarLista(
+                    lista.filter((_, i) => i !== indice),
+                  )
+                }
+              >
+                <Trash2Icon />
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11"
+            disabled={pendiente || lista.length >= TIEMPOS_MAXIMOS_POR_ETAPA}
+            onClick={() => cambiarLista([...lista, { valor: 1, unidad: "d" }])}
+          >
+            <PlusIcon data-icon="inline-start" />
+            Agregar
+          </Button>
+        </div>
 
         <div className="flex items-center gap-2">
           <Label htmlFor="perdido-dias">Perdido a los</Label>

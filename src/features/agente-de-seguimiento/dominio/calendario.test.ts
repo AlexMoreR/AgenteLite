@@ -14,14 +14,36 @@ import {
   toquePorEtapa,
   yaSalioUnoHoy,
 } from "./calendario";
-import { TIEMPOS_INICIALES, codigoDelToque } from "./tiempos";
+import { TIEMPOS_INICIALES, codigoDelToque, type TiemposPorEtapa } from "./tiempos";
 
 // 2026-12-11 es viernes. 15:00 UTC = 10:00 en Bogotá.
 const AHORA = new Date("2026-12-11T15:00:00.000Z");
 const haceMin = (m: number) => new Date(AHORA.getTime() - m * 60_000);
 const haceHoras = (h: number) => new Date(AHORA.getTime() - h * 3_600_000);
 const haceDias = (d: number) => new Date(AHORA.getTime() - d * 86_400_000);
-const T = TIEMPOS_INICIALES;
+// Listas distintas por etapa: el calendario las soporta aunque desde el 14-dic-2026 la pantalla guarde una sola lista
+// para las 3 (ver el test "tiempos de fábrica" abajo).
+const T: TiemposPorEtapa = {
+  etapas: {
+    1: [
+      { valor: 15, unidad: "min" },
+      { valor: 1, unidad: "h" },
+      { valor: 1, unidad: "d" },
+      { valor: 3, unidad: "d" },
+    ],
+    2: [
+      { valor: 1, unidad: "h" },
+      { valor: 1, unidad: "d" },
+      { valor: 3, unidad: "d" },
+    ],
+    3: [
+      { valor: 1, unidad: "h" },
+      { valor: 1, unidad: "d" },
+      { valor: 3, unidad: "d" },
+    ],
+  },
+  perdidoDias: 7,
+};
 const codigo = (etapa: 1 | 2 | 3, posicion: number) => codigoDelToque(etapa, posicion);
 
 test("etapa 1: 15 min, 1 h, 1 día y 3 días; antes de 15 min no toca nada", () => {
@@ -139,4 +161,13 @@ test("números: solo cuentan los enviados", () => {
     { estado: "FALLIDO", respondioEn: AHORA, avisoCalienteEn: AHORA, compro: true },
   ]);
   assert.deepEqual(numeros, { enviados: 3, respondieron: 2, calientes: 1, ventas: 1 });
+});
+
+test("tiempos de fábrica: la misma frecuencia en las 3 etapas (15 min, 1 h, 1 día, 3 días)", () => {
+  for (const etapa of [1, 2, 3] as const) {
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(10), AHORA), null);
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(16), AHORA)?.codigo, codigo(etapa, 1));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(61), AHORA)?.codigo, codigo(etapa, 2));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 4));
+  }
 });

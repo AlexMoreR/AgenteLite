@@ -150,20 +150,18 @@ test("tiempos iniciales: los del pedido y sin errores", () => {
   assert.equal(
     textoDeLosTiempos(TIEMPOS_INICIALES),
     [
-      "Etapa 1 · Solo bienvenida: 15 min, 1 h, 1 día, 3 días",
-      "Etapa 2 · Conversó y se calló: 1 h, 1 día, 3 días",
-      "Etapa 3 · Cotización enfriada: 1 h, 1 día, 3 días",
+      "Tiempos (iguales en las 3 etapas): 15 min, 1 h, 1 día, 3 días",
       "Pasa a Perdido a los 7 días",
     ].join("\n"),
   );
 });
 
 test("tiempos: validación, orden y lectura de lo guardado", () => {
-  const sinTiempos: TiemposPorEtapa = { ...TIEMPOS_INICIALES, etapas: { ...TIEMPOS_INICIALES.etapas, 2: [] } };
+  const sinTiempos: TiemposPorEtapa = { ...TIEMPOS_INICIALES, etapas: { ...TIEMPOS_INICIALES.etapas, 1: [] } };
   assert.equal(erroresDeLosTiempos(sinTiempos).length, 1);
   assert.equal(erroresDeLosTiempos({ ...TIEMPOS_INICIALES, perdidoDias: 0 }).length > 0, true);
   // 10 días no cabe antes de Perdido a los 7.
-  const largo: TiemposPorEtapa = { ...TIEMPOS_INICIALES, etapas: { ...TIEMPOS_INICIALES.etapas, 3: [{ valor: 10, unidad: "d" }] } };
+  const largo: TiemposPorEtapa = { ...TIEMPOS_INICIALES, etapas: { ...TIEMPOS_INICIALES.etapas, 1: [{ valor: 10, unidad: "d" }] } };
   assert.equal(erroresDeLosTiempos(largo).length, 1);
   assert.equal(erroresDeLosTiempos({ ...TIEMPOS_INICIALES, etapas: { ...TIEMPOS_INICIALES.etapas, 1: [{ valor: 1.5, unidad: "h" }] } }).length, 1);
 
@@ -172,6 +170,11 @@ test("tiempos: validación, orden y lectura de lo guardado", () => {
     etapas: { ...TIEMPOS_INICIALES.etapas, 1: [{ valor: 1, unidad: "d" }, { valor: 60, unidad: "min" }, { valor: 1, unidad: "h" }] },
   };
   assert.deepEqual(normalizarTiempos(desordenado).etapas[1], [{ valor: 60, unidad: "min" }, { valor: 1, unidad: "d" }]);
+  // Una sola lista: la de la etapa 1 queda igual en las 3, también con lo guardado antes por etapa.
+  assert.deepEqual(normalizarTiempos(desordenado).etapas[2], normalizarTiempos(desordenado).etapas[1]);
+  assert.deepEqual(normalizarTiempos(desordenado).etapas[3], normalizarTiempos(desordenado).etapas[1]);
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[2], TIEMPOS_INICIALES.etapas[1]);
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[3], TIEMPOS_INICIALES.etapas[1]);
   assert.equal(mismosTiempos(TIEMPOS_INICIALES, JSON.parse(JSON.stringify(TIEMPOS_INICIALES))), true);
   assert.deepEqual(leerTiemposCrudos(JSON.parse(JSON.stringify(TIEMPOS_INICIALES))), TIEMPOS_INICIALES);
   assert.equal(leerTiemposCrudos({ etapas: { 1: [] }, perdidoDias: 7 }), null);
