@@ -41,14 +41,14 @@ export const REVISORES = [
     nombre: "experiencia",
     soloPantallas: true,
     criterios:
-      "mira las capturas en celular (375) y computador: el flujo cumple el plan, sin callejones; estados de carga, vacío y error útiles; textos cortos y sencillos. CAMBIOS si hay botones de menos de 44 px en el celular, scroll de lado en 375 px, bloques de texto largos o piezas hechas a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
+      "mira las capturas en celular (375) y computador: el flujo cumple el plan, sin callejones; estados de carga, vacío (máx. 3-4 palabras) y error útiles. CAMBIOS (diseño RECHAZADO) si la pantalla nueva o cambiada tiene texto explicativo: párrafos, descripciones, subtítulos explicativos o textos de ayuda; solo se aceptan título, botones, interruptores, campos con etiqueta corta y datos (no aplica al contenido público SEO). CAMBIOS si hay botones de menos de 44 px en el celular, scroll de lado en 375 px, bloques de texto largos o piezas hechas a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
   },
   {
     clave: "diseno",
     nombre: "diseño",
     soloPantallas: true,
     criterios:
-      "mira las capturas en celular (375) y computador: se ve como el resto de la app (mismos componentes, colores y espacios); el texto se lee. CAMBIOS si hay scroll de lado en 375 px, botones de menos de 44 px o componentes hechos a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
+      "mira las capturas en celular (375) y computador: se ve como el resto de la app (mismos componentes, colores y espacios); el texto se lee. CAMBIOS (diseño RECHAZADO) si la pantalla nueva o cambiada tiene texto explicativo: párrafos, descripciones, subtítulos explicativos o textos de ayuda; solo título, botones, interruptores, campos con etiqueta corta y datos (no aplica al contenido público SEO). CAMBIOS si hay scroll de lado en 375 px, botones de menos de 44 px o componentes hechos a mano en vez de shadcn o src/components/ui. Compara con docs/diseno.md (si no está, AGENTS.md/CLAUDE.md).",
   },
   {
     clave: "codigo",
