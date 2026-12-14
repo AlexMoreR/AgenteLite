@@ -99,8 +99,8 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
               {filas.map((fila) => (
                 <Item key={fila.conversationId} variant="outline" size="sm" className="flex-wrap">
                   <ItemContent className="min-w-0">
-                    <ItemTitle className="max-w-full">
-                      <span className="truncate">{fila.cliente}</span>
+                    <ItemTitle className="max-w-full flex-wrap">
+                      <span className="min-w-0 break-words">{fila.cliente}</span>
                       <Badge variant="secondary">{etapaLegible(fila.etapa)}</Badge>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">
