@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { cambiarInterruptorDelAgenteDeSeguimientoAction } from "@/app/actions/agente-de-seguimiento-actions";
 import { Switch } from "@/components/ui/switch";
 
-/** El interruptor del agente de seguimientos. Empieza apagado: con él apagado no sale ningún mensaje. */
+/** El interruptor del agente de seguimientos. Empieza apagado. */
 export function InterruptorDelAgenteDeSeguimiento({ activo }: { activo: boolean }) {
   const [valor, setValor] = useState(activo);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function InterruptorDelAgenteDeSeguimiento({ activo }: { activo: boolean 
   return (
     <div className="space-y-1">
       <label className="flex items-center justify-between gap-3 text-sm">
-        <span>Activo</span>
+        <span>{valor ? "Prendido" : "Apagado"}</span>
         <Switch checked={valor} disabled={pendiente} onCheckedChange={cambiar} />
       </label>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
