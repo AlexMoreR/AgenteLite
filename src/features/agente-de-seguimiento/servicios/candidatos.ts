@@ -22,6 +22,7 @@ import { silencioMasCortoEnMinutos, toquePorEtapa } from "../dominio/calendario"
 import { ETAPAS, type Etapa, type TiemposPorEtapa, TIEMPOS_INICIALES } from "../dominio/tiempos";
 import { leerTiemposDelAgente } from "./ajustes";
 import { etapaDeLaConversacion } from "./etapa";
+import { chatsResueltosPorElAgente } from "./resolver-el-chat";
 
 /**
  * AGENTE DE SEGUIMIENTO, parte 1: SOLO LEE. No manda ningún WhatsApp ni escribe toques.
@@ -69,6 +70,8 @@ export type CandidatoDeSeguimiento = {
   etapaDelChat: Etapa | null;
   /** Cuándo salió el último toque ENVIADO a este chat (de cualquier silencio); null si ninguno. */
   ultimoToqueEnviadoEn: Date | null;
+  /** El chat está resuelto por el agente (tras el seguimiento anterior): no está en la bandeja hasta que ella responda. */
+  resueltoPorElAgente: boolean;
   /** Por qué no se le puede escribir; null si se puede (o si no toca ningún toque). */
   motivo: MotivoDeBloqueo | null;
   calienteSinCierre: boolean;
@@ -100,8 +103,14 @@ export async function buscarCandidatos(
   const desde = new Date(ahora.getTime() - (diasDeVentana + 2) * MS_DIA);
   const silencioMinimoMs = silencioMasCortoEnMinutos(tiempos) * 60_000;
   let clasificacionesConIA = 0;
+  // Los abiertos y los que resolvió el agente tras un seguimiento: esos quedan "programados" para el siguiente toque.
+  const resueltosPorElAgente = await chatsResueltosPorElAgente(workspaceId, desde);
   const chats = await prisma.conversation.findMany({
-    where: { workspaceId, ...WHERE_CHAT_ABIERTO, lastMessageAt: { gte: desde } },
+    where: {
+      workspaceId,
+      lastMessageAt: { gte: desde },
+      OR: [WHERE_CHAT_ABIERTO, ...(resueltosPorElAgente.size ? [{ id: { in: [...resueltosPorElAgente] } }] : [])],
+    },
     select: {
       id: true,
       contactId: true,
@@ -223,6 +232,7 @@ export async function buscarCandidatos(
       inicioDelSilencio: ultimoCliente,
       toque,
       etapaDelChat,
+      resueltoPorElAgente: resueltosPorElAgente.has(chat.id),
       motivo: permiso && !permiso.puede ? permiso.motivo : null,
       calienteSinCierre: chatCalienteSinCierre(foto, ahora),
     });

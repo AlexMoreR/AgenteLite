@@ -23,8 +23,10 @@ import {
   textoDelAvisoCaliente,
 } from "../dominio/calendario";
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
+import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { leerTiemposDelAgente } from "./ajustes";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
+import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./resolver-el-chat";
 
 /**
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
@@ -35,6 +37,8 @@ import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from
  *    lo manda (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
  *  - pasados los días de "Perdido" sin respuesta, el lead pasa a Perdido.
+ * Desde el 14-dic-2026 cada seguimiento enviado RESUELVE el chat (sale de la bandeja) hasta que la clienta responda o
+ * toque el siguiente; ver dominio/resolver-el-chat.ts.
  * Todo lo que intenta queda en `SeguimientoDelAgente` (una fila por chat, toque y silencio: nunca sale dos veces).
  */
 
@@ -133,6 +137,16 @@ async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ en
     if (!(await sigueEncendido(workspaceId))) break;
 
     const estado = await escribirUno(workspaceId, candidato, instancia, ahora);
+    // Un chat que tenía resuelto el agente y cuyo seguimiento no salió vuelve a la bandeja de la asesora.
+    if (reabreSiNoSale(estado, candidato.resueltoPorElAgente)) {
+      await reabrirElChat({
+        workspaceId,
+        conversationId: candidato.conversationId,
+        contactId: candidato.contactId,
+        channelId: candidato.channelId,
+        motivo: "el seguimiento no salió",
+      });
+    }
     if (estado === "ENVIADO") {
       cuenta.enviados += 1;
       yaRecibieronHoy.add(candidato.conversationId);
@@ -257,6 +271,17 @@ async function escribirUno(
   const estado = await cerrar("ENVIADO", { texto: plan.texto });
   // Etapa 3 (cotización enfriada): además se avisa a la asesora dueña del lead para que le mande un audio.
   if (c.etapaDelChat !== null && avisaALaAsesora(c.etapaDelChat)) await avisarCotizacionEnfriada(workspaceId, c);
+  // Sale de la bandeja hasta que la clienta responda o toque el siguiente (salvo venta, etapa 3 o asesora en 24 h).
+  await resolverTrasElToque({
+    workspaceId,
+    filaId,
+    conversationId: c.conversationId,
+    contactId: c.contactId,
+    channelId: c.channelId,
+    etapaDelChat: c.etapaDelChat,
+    etapaCrm: c.etapa,
+    ahora,
+  });
   return estado;
 }
 
@@ -331,7 +356,7 @@ async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ r
     where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
     orderBy: { creadoEn: "asc" },
     take: 200,
-    select: { id: true, conversationId: true, creadoEn: true },
+    select: { id: true, conversationId: true, creadoEn: true, resolvioElChatEn: true },
   });
   for (const fila of filas) {
     const respuesta = await prisma.message.findFirst({
@@ -342,6 +367,8 @@ async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ r
     if (!respuesta) continue;
     await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { respondioEn: respuesta.createdAt } });
     cuenta.respondieron += 1;
+    // Este toque había resuelto el chat: vuelve a la misma asesora si está en turno; si no, al reparto.
+    if (fila.resolvioElChatEn) await alResponderLaClienta({ workspaceId, conversationId: fila.conversationId, ahora });
     const texto = respuesta.transcripcion?.trim() || respuesta.content;
     if (respuestaConInteres(texto) && (await avisarCaliente(workspaceId, fila.id, fila.conversationId, respuesta.type === "AUDIO", ahora))) {
       cuenta.calientes += 1;
