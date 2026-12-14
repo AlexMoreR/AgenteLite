@@ -59,7 +59,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full flex-wrap">
                       <span className="break-words font-medium">{proximo.cliente}</span>
-                      {proximo.etapa ? <Badge variant="outline">Etapa {proximo.etapa}</Badge> : null}
+                      <Badge variant="outline">Etapa {proximo.etapa ?? "—"}</Badge>
                       <Badge variant="secondary">{proximo.toque}</Badge>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">
