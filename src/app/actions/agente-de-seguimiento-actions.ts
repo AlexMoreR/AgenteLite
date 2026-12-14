@@ -3,9 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import { auth } from "@/auth";
-import { leerTiemposCrudos, normalizarTiempos } from "@/features/agente-de-seguimiento/dominio/tiempos";
-import { limpiarInstrucciones } from "@/features/agente-de-seguimiento/dominio/instrucciones";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, guardarAjuste } from "@/features/agente-de-seguimiento/servicios/ajustes";
 import { guardarInterruptor } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { getClientWorkspaceAccessForUser } from "@/lib/client-workspace-access";
 import { puedeSupervisar } from "@/lib/permisos-del-equipo";
@@ -17,72 +14,17 @@ import { puedeSupervisar } from "@/lib/permisos-del-equipo";
  */
 
 type Resultado = { ok: true; activo: boolean } | { ok: false; error: string };
-type ResultadoDeGuardar = { ok: true } | { ok: false; error: string };
-
-async function quienPuede(): Promise<{ workspaceId: string; nombre: string } | null> {
-  const session = await auth();
-  if (!session?.user?.id) return null;
-  const access = await getClientWorkspaceAccessForUser(session.user.id);
-  if (!access || !(await puedeSupervisar(access))) return null;
-  return { workspaceId: access.workspaceId, nombre: session.user.name?.trim() || "Panel" };
-}
 
 export async function cambiarInterruptorDelAgenteDeSeguimientoAction(activo: boolean): Promise<Resultado> {
-  const quien = await quienPuede();
-  if (!quien) return { ok: false, error: "Sin permiso." };
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, error: "Sin permiso." };
+  const access = await getClientWorkspaceAccessForUser(session.user.id);
+  if (!access || !(await puedeSupervisar(access))) return { ok: false, error: "Sin permiso." };
   try {
-    await guardarInterruptor(quien.workspaceId, Boolean(activo));
+    await guardarInterruptor(access.workspaceId, Boolean(activo));
   } catch {
     return { ok: false, error: "No se pudo guardar el interruptor." };
   }
   revalidatePath("/cliente/agente-de-seguimiento");
   return { ok: true, activo: Boolean(activo) };
-}
-
-/** "Es igual a lo que ya está" no es un error para quien aprieta Guardar. */
-const ES_IGUAL = /^Es igual/;
-
-function mensajeCorto(error: unknown): string {
-  const mensaje = error instanceof Error ? error.message : "";
-  return mensaje.replace(/ No se guardó nada\.$/, "") || "No se pudo guardar.";
-}
-
-export async function guardarInstruccionesDelAgenteAction(texto: string): Promise<ResultadoDeGuardar> {
-  const quien = await quienPuede();
-  if (!quien) return { ok: false, error: "Sin permiso." };
-  try {
-    await guardarAjuste({
-      workspaceId: quien.workspaceId,
-      definicion: AJUSTE_INSTRUCCIONES,
-      versionLeida: null,
-      valorNuevo: limpiarInstrucciones(typeof texto === "string" ? texto : ""),
-      quien: quien.nombre,
-      resumen: "Cambio desde la pantalla",
-    });
-  } catch (error) {
-    if (!ES_IGUAL.test(error instanceof Error ? error.message : "")) return { ok: false, error: mensajeCorto(error) };
-  }
-  revalidatePath("/cliente/agente-de-seguimiento");
-  return { ok: true };
-}
-
-export async function guardarTiemposDelAgenteAction(tiempos: unknown): Promise<ResultadoDeGuardar> {
-  const quien = await quienPuede();
-  if (!quien) return { ok: false, error: "Sin permiso." };
-  const leidos = leerTiemposCrudos(tiempos);
-  if (!leidos) return { ok: false, error: "Los tiempos no son válidos." };
-  try {
-    await guardarAjuste({
-      workspaceId: quien.workspaceId,
-      definicion: AJUSTE_TIEMPOS,
-      versionLeida: null,
-      valorNuevo: normalizarTiempos(leidos),
-      quien: quien.nombre,
-      resumen: "Cambio desde la pantalla",
-    });
-  } catch (error) {
-    if (!ES_IGUAL.test(error instanceof Error ? error.message : "")) return { ok: false, error: mensajeCorto(error) };
-  }
-  revalidatePath("/cliente/agente-de-seguimiento");
-  return { ok: true };
 }

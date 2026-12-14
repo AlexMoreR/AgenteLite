@@ -18,10 +18,7 @@ import {
   type OpcionesDeEscritura,
   type ResumenDelSeguimiento,
 } from "../dominio/reglas";
-import { silencioMasCortoEnMinutos, toquePorEtapa } from "../dominio/calendario";
-import { ETAPAS, type Etapa, type TiemposPorEtapa, TIEMPOS_INICIALES } from "../dominio/tiempos";
-import { leerTiemposDelAgente } from "./ajustes";
-import { etapaDeLaConversacion } from "./etapa";
+import { toqueDelCalendario, type ToqueDelCalendario } from "../dominio/calendario";
 
 /**
  * AGENTE DE SEGUIMIENTO, parte 1: SOLO LEE. No manda ningún WhatsApp ni escribe toques.
@@ -29,8 +26,6 @@ import { etapaDeLaConversacion } from "./etapa";
  */
 
 const MS_DIA = 86_400_000;
-/** Cuántos chats se le preguntan a la IA por búsqueda; los demás se clasifican con las reglas (y se recuerdan solo las de la IA). */
-const CLASIFICACIONES_CON_IA_POR_BUSQUEDA = 40;
 
 /** El interruptor es apagado por defecto: sin fila, o si la base no responde, no se hace nada. */
 export async function agenteDeSeguimientoActivo(workspaceId: string): Promise<boolean> {
@@ -63,10 +58,8 @@ export type CandidatoDeSeguimiento = {
   temperatura: string | null;
   /** La hora del último mensaje del cliente: de ahí cuenta el silencio. */
   inicioDelSilencio: Date;
-  /** El toque que toca hoy (etapa * 10 + posición; los del arranque son 1, 3 y 7); null si ninguno. */
-  toque: number | null;
-  /** La etapa en la que se quedó el chat (1, 2 o 3); null si todavía no toca ningún toque y no se clasificó. */
-  etapaDelChat: Etapa | null;
+  /** El toque que toca hoy; null si ninguno. */
+  toque: ToqueDelCalendario | null;
   /** Cuándo salió el último toque ENVIADO a este chat (de cualquier silencio); null si ninguno. */
   ultimoToqueEnviadoEn: Date | null;
   /** Por qué no se le puede escribir; null si se puede (o si no toca ningún toque). */
@@ -95,11 +88,7 @@ export async function buscarCandidatos(
   ahora: Date = new Date(),
   opciones: OpcionesDeBusqueda = BUSQUEDA_DE_ARRANQUE,
 ): Promise<CandidatoDeSeguimiento[]> {
-  const tiempos: TiemposPorEtapa = opciones.calendarioCompleto ? await leerTiemposDelAgente(workspaceId) : TIEMPOS_INICIALES;
-  const diasDeVentana = opciones.calendarioCompleto ? tiempos.perdidoDias : DIAS_MAXIMOS_DE_SILENCIO;
-  const desde = new Date(ahora.getTime() - (diasDeVentana + 2) * MS_DIA);
-  const silencioMinimoMs = silencioMasCortoEnMinutos(tiempos) * 60_000;
-  let clasificacionesConIA = 0;
+  const desde = new Date(ahora.getTime() - (DIAS_MAXIMOS_DE_SILENCIO + 2) * MS_DIA);
   const chats = await prisma.conversation.findMany({
     where: { workspaceId, ...WHERE_CHAT_ABIERTO, lastMessageAt: { gte: desde } },
     select: {
@@ -188,25 +177,12 @@ export async function buscarCandidatos(
     };
     // Solo "dejó de contestar": si lo último del chat es de la clienta, la que debe responder es la asesora.
     const dejoDeContestar = !opciones.calendarioCompleto || dichos.ultimaDireccion === "OUTBOUND";
-    let toque: number | null = null;
-    let etapaDelChat: Etapa | null = null;
-    let permiso: ReturnType<typeof puedeEscribir> | null = null;
-    if (dejoDeContestar && !opciones.calendarioCompleto) {
-      toque = toqueQueToca(ultimoCliente, ahora, deEsteSilencio);
-      permiso = toque !== null ? puedeEscribir(foto, ahora, opciones) : null;
-    } else if (dejoDeContestar && ahora.getTime() - ultimoCliente.getTime() >= silencioMinimoMs) {
-      // ¿Le tocaría un toque en alguna etapa? Solo entonces se clasifica el chat (lee el chat y puede usar la IA).
-      const tocaEnAlguna = ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, ultimoCliente, ahora, deEsteSilencio) !== null);
-      if (tocaEnAlguna) {
-        permiso = puedeEscribir(foto, ahora, opciones);
-        if (permiso.puede) {
-          const clasificada = await etapaDeLaConversacion(workspaceId, chat.id, clasificacionesConIA < CLASIFICACIONES_CON_IA_POR_BUSQUEDA);
-          if (clasificada.usoIA) clasificacionesConIA += 1;
-          etapaDelChat = clasificada.etapa;
-          toque = toquePorEtapa(etapaDelChat, tiempos, ultimoCliente, ahora, deEsteSilencio)?.codigo ?? null;
-        }
-      }
-    }
+    const toque = !dejoDeContestar
+      ? null
+      : opciones.calendarioCompleto
+        ? toqueDelCalendario(ultimoCliente, ahora, deEsteSilencio)
+        : (toqueQueToca(ultimoCliente, ahora, deEsteSilencio) as ToqueDelCalendario | null);
+    const permiso = toque !== null ? puedeEscribir(foto, ahora, opciones) : null;
     candidatos.push({
       conversationId: chat.id,
       contactId: chat.contactId,
@@ -222,7 +198,6 @@ export async function buscarCandidatos(
       temperatura: foto.temperatura,
       inicioDelSilencio: ultimoCliente,
       toque,
-      etapaDelChat,
       motivo: permiso && !permiso.puede ? permiso.motivo : null,
       calienteSinCierre: chatCalienteSinCierre(foto, ahora),
     });

@@ -1,23 +1,32 @@
 /**
- * AGENTE DE SEGUIMIENTOS: el calendario por etapa, el horario laboral y las reglas de la respuesta.
+ * AGENTE DE SEGUIMIENTOS, parte 2 (tarjeta T-1277): el calendario, el horario laboral y las reglas de la respuesta.
  * Código puro, sin base y sin Next: lo prueba `npm run test:agente-de-seguimiento`.
  *
- * V2: cada etapa del chat (ver etapas.ts) tiene su lista de tiempos de silencio de la clienta (tiempos.ts). El toque se
- * guarda en `SeguimientoDelAgente.toque` como etapa * 10 + posición (la columna es un entero; no hace falta migración).
+ * Los toques son 1 hora, día 1, día 3 y día 7 de silencio de la clienta. El de 1 hora se guarda como toque 0 en
+ * `SeguimientoDelAgente.toque` (la columna es un entero; no hace falta migración).
  */
-import { diasDeSilencio } from "./reglas";
-import { codigoDelToque, descifrarToque, enMinutos, type Etapa, type TiemposPorEtapa } from "./tiempos";
+import { DIAS_MAXIMOS_DE_SILENCIO, TOQUES, diasDeSilencio, type Toque } from "./reglas";
 
-const MS_MINUTO = 60_000;
+export const TOQUE_UNA_HORA = 0;
+export const TOQUES_DEL_CALENDARIO = [TOQUE_UNA_HORA, ...TOQUES] as const;
+export type ToqueDelCalendario = (typeof TOQUES_DEL_CALENDARIO)[number];
+
 const MS_HORA = 3_600_000;
 const MS_DIA = 86_400_000;
 const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 
+export const ETIQUETA_DEL_TOQUE: Record<ToqueDelCalendario, string> = {
+  0: "1 hora",
+  1: "Día 1",
+  3: "Día 3",
+  7: "Día 7",
+};
+
 /** Lunes a sábado, de 8 a. m. a 7 p. m. (hora de Bogotá). Fuera de ahí el agente no escribe. */
 export const HORARIO_LABORAL = { desdeHora: 8, hastaHora: 19, diasDeLaSemana: [1, 2, 3, 4, 5, 6] } as const;
 
-/** El agente mira a quién escribirle cada 5 minutos (el primer tiempo de la etapa 1 es de 15 minutos). */
-export const MINUTOS_ENTRE_VUELTAS = 5;
+/** Solo las vueltas de los primeros minutos de cada hora escriben: "revisa cada hora". */
+export const MINUTOS_DE_LA_VUELTA = 5;
 
 function enBogota(fecha: Date): Date {
   return new Date(fecha.getTime() + DESFASE_BOGOTA_MS);
@@ -30,9 +39,9 @@ export function enHorarioLaboral(ahora: Date): boolean {
   return (HORARIO_LABORAL.diasDeLaSemana as readonly number[]).includes(dia) && hora >= HORARIO_LABORAL.desdeHora && hora < HORARIO_LABORAL.hastaHora;
 }
 
-/** ¿Esta vuelta del reloj (cada minuto) es una de las de cada 5 minutos? */
-export function esVueltaDeEscribir(ahora: Date): boolean {
-  return ahora.getUTCMinutes() % MINUTOS_ENTRE_VUELTAS === 0;
+/** ¿Esta vuelta del reloj (cada minuto) es la de la hora? Es true en los primeros minutos de cada hora. */
+export function esVueltaDeLaHora(ahora: Date): boolean {
+  return enBogota(ahora).getUTCMinutes() < MINUTOS_DE_LA_VUELTA;
 }
 
 /** Medianoche de Bogotá del día de `fecha`, en UTC. */
@@ -41,50 +50,25 @@ export function inicioDelDiaEnBogota(fecha: Date): Date {
   return new Date(local - (((local % MS_DIA) + MS_DIA) % MS_DIA) - DESFASE_BOGOTA_MS);
 }
 
-/** El silencio más corto que le toca a alguna etapa: antes de eso no hace falta ni clasificar el chat. */
-export function silencioMasCortoEnMinutos(tiempos: TiemposPorEtapa): number {
-  return Math.min(...([1, 2, 3] as const).flatMap((etapa) => tiempos.etapas[etapa].map(enMinutos)));
-}
-
-export type ToqueQueToca = { codigo: number; etapa: Etapa; posicion: number };
-
 /**
- * ¿Qué toque toca ahora, para la etapa del chat? Con atraso sale SOLO el más avanzado que ya venció, nunca una ráfaga, y no
- * se vuelve atrás a uno más corto que otro ya visto (de cualquier etapa: se comparan los minutos). Al llegar a "Perdido a
- * los X días" no toca ninguno. `toquesYaVistos` son los códigos de este silencio (enviados, bloqueados o fallidos).
+ * ¿Qué toque toca ahora? 0 (1 hora), 1, 3, 7 o null. Con atraso sale SOLO el más avanzado que ya venció,
+ * nunca una ráfaga, y no se vuelve atrás a uno más viejo que otro ya enviado. Pasado el día 10 no toca ninguno.
  */
-export function toquePorEtapa(
-  etapa: Etapa,
-  tiempos: TiemposPorEtapa,
+export function toqueDelCalendario(
   ultimoMensajeDelCliente: Date | null,
   ahora: Date,
   toquesYaVistos: readonly number[] = [],
-): ToqueQueToca | null {
+): ToqueDelCalendario | null {
   if (!ultimoMensajeDelCliente) return null;
   const ms = ahora.getTime() - ultimoMensajeDelCliente.getTime();
-  if (!Number.isFinite(ms) || ms < 0) return null;
-  if (ms >= tiempos.perdidoDias * MS_DIA) return null;
-  const minutos = ms / MS_MINUTO;
-
-  // Hasta dónde llegó lo ya visto, en minutos de silencio (según los tiempos de hoy; un código que ya no existe no cuenta).
-  let masAvanzado = -1;
-  for (const codigo of toquesYaVistos) {
-    const visto = descifrarToque(codigo);
-    const tiempo = visto ? tiempos.etapas[visto.etapa][visto.posicion - 1] : undefined;
-    if (tiempo) masAvanzado = Math.max(masAvanzado, enMinutos(tiempo));
-  }
-
-  let elegido: ToqueQueToca | null = null;
-  let minutosDelElegido = -1;
-  const lista = tiempos.etapas[etapa];
-  for (let indice = 0; indice < lista.length; indice += 1) {
-    const necesarios = enMinutos(lista[indice]);
-    const codigo = codigoDelToque(etapa, indice + 1);
-    if (minutos < necesarios || necesarios <= masAvanzado || toquesYaVistos.includes(codigo)) continue;
-    if (necesarios > minutosDelElegido) {
-      elegido = { codigo, etapa, posicion: indice + 1 };
-      minutosDelElegido = necesarios;
-    }
+  if (!Number.isFinite(ms) || ms < MS_HORA) return null;
+  const dias = diasDeSilencio(ultimoMensajeDelCliente, ahora);
+  if (dias > DIAS_MAXIMOS_DE_SILENCIO) return null;
+  const masAvanzado = toquesYaVistos.reduce((mayor, t) => Math.max(mayor, t), -1);
+  let elegido: ToqueDelCalendario | null = null;
+  for (const toque of TOQUES_DEL_CALENDARIO) {
+    const vencio = toque === TOQUE_UNA_HORA ? ms >= MS_HORA : dias >= toque;
+    if (vencio && toque > masAvanzado) elegido = toque;
   }
   return elegido;
 }
@@ -95,25 +79,24 @@ export function yaSalioUnoHoy(enviadosEn: readonly Date[], ahora: Date): boolean
   return enviadosEn.some((en) => en.getTime() >= desde && en.getTime() <= ahora.getTime());
 }
 
-/** Etapa 3 (cotización enfriada): además de escribirle a la clienta se avisa a la asesora dueña del lead para que mande un audio. */
-export function avisaALaAsesora(etapa: Etapa): boolean {
-  return etapa === 3;
+/** El de 1 hora, si la clienta no contestó la bienvenida, manda la foto del producto con su precio y no vuelve a preguntar. */
+export function mandaLaFoto(toque: ToqueDelCalendario, respondioLaBienvenida: boolean | null): boolean {
+  return toque === TOQUE_UNA_HORA && respondioLaBienvenida === false;
 }
 
-/**
- * "Pasa a Perdido a los X días": ya pasaron X días completos desde el último mensaje de la clienta y no contestó.
- * Quien ya compró o ya está en Perdido no se toca.
- */
+/** Pasó el día 7: el último toque salió hace 24 h o más y la clienta no contestó. */
+export const HORAS_PARA_PASAR_A_PERDIDO = 24;
+
 export function debePasarAPerdido(input: {
-  inicioDelSilencio: Date;
-  perdidoDias: number;
+  toqueEnviado: number;
+  enviadoEn: Date;
   respondioEn: Date | null;
   etapa: string | null;
   ahora: Date;
 }): boolean {
-  if (input.respondioEn) return false;
+  if (input.toqueEnviado !== 7 || input.respondioEn) return false;
   if (input.etapa === "GANADO" || input.etapa === "PERDIDO") return false;
-  return diasDeSilencio(input.inicioDelSilencio, input.ahora) >= input.perdidoDias;
+  return input.ahora.getTime() - input.enviadoEn.getTime() >= HORAS_PARA_PASAR_A_PERDIDO * MS_HORA;
 }
 
 const SIN_INTERES = /(no gracias|no me interesa|ya no|no quiero|no estoy interesad[ao]|dejen? de escribir|no (me )?escriban|no molest|bloque)/iu;
@@ -133,9 +116,6 @@ export function textoDelAvisoCaliente(input: { audio: boolean }): string {
   return input.audio ? "Clienta caliente, mándale un audio" : "Clienta caliente, contéstale ya";
 }
 
-/** El aviso a la asesora dueña del lead cuando el agente le escribe a una clienta de la etapa 3. */
-export const AVISO_DE_COTIZACION_ENFRIADA = "Cotización enfriada: ya le escribí, mándale un audio";
-
 export type Numeros = { enviados: number; respondieron: number; calientes: number; ventas: number };
 
 export function armarNumeros(
@@ -151,3 +131,5 @@ export function armarNumeros(
   }
   return numeros;
 }
+
+export type { Toque };

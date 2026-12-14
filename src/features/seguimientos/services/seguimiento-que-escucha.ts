@@ -20,9 +20,6 @@ import {
   type TextoElegido,
 } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { instruccionesParaElPedido } from "@/features/seguimientos/dominio/instrucciones-de-seguimiento";
-import { armarPedidoDelAgente, separarMarcaDeFoto } from "@/features/agente-de-seguimiento/dominio/pedido-del-agente";
-import type { Etapa } from "@/features/agente-de-seguimiento/dominio/tiempos";
-import { leerInstruccionesDelAgente } from "@/features/agente-de-seguimiento/servicios/ajustes";
 import { leerInstruccionesParaRedactar } from "@/features/seguimientos/services/instrucciones-de-seguimiento";
 
 /**
@@ -58,9 +55,6 @@ const AUDIOS_AL_MOMENTO = 5;
 
 /** Tope de mensajes leidos de una conversacion: todos, salvo un chat fuera de lo normal. */
 const MENSAJES_MAXIMOS = 1_000;
-
-/** Lo que acompaña a la foto cuando la IA mandó solo la marca [FOTO]. */
-const TEXTO_DE_LA_FOTO = "Te dejo la foto por si quieres verla.";
 
 /** Motivo con el que se cancela un seguimiento cuando ningun texto paso la revision. */
 export const MOTIVO_SIN_TEXTO = "seguimiento_sin_texto_valido" as const;
@@ -285,20 +279,13 @@ async function pedirPropuestas(
   workspaceId: string,
   pedido: { instrucciones: string; contexto: string },
   revision: RevisionDelSeguimiento,
-  /** Solo el agente de seguimientos: la IA puede empezar con [FOTO]; aquí se quita la marca y se anota si la pidió. */
-  fotos?: boolean[],
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
   for (let intento = 0; intento < INTENTOS_MAXIMOS; intento += 1) {
     const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes);
     if (!respuesta) break;
-    let texto = limpiarRespuesta(respuesta);
-    if (fotos) {
-      const separado = separarMarcaDeFoto(texto);
-      texto = separado.foto && !separado.texto ? TEXTO_DE_LA_FOTO : separado.texto;
-      if (texto) fotos.push(separado.foto);
-    }
+    const texto = limpiarRespuesta(respuesta);
     if (!texto) break;
     propuestas.push(texto);
     // La misma revision que elegirTexto le hace a la IA (negrita, pregunta corta, no pedir apartar).
@@ -506,7 +493,7 @@ async function leerProducto(workspaceId: string, productoId: string | null) {
 ------------------------------------------------------------------------------------------------ */
 
 export type SeguimientoDelAgente =
-  | { enviar: true; texto: string; origen: "ia" | "proyecto" | "cierre"; productoId: string | null; foto: boolean }
+  | { enviar: true; texto: string; origen: "ia" | "proyecto" | "cierre"; productoId: string | null }
   | { enviar: false; motivo: string };
 
 /**
@@ -518,23 +505,17 @@ export type SeguimientoDelAgente =
 export async function redactarSeguimientoDelAgente(input: {
   workspaceId: string;
   conversationId: string;
-  /** La etapa del chat (1, 2 o 3): la guía de lo que se escribe. */
-  etapa: Etapa;
-  /** El chat tiene un producto activo con foto: la IA puede decidir mandarla con su precio. */
-  puedeMandarFoto: boolean;
 }): Promise<SeguimientoDelAgente> {
   try {
     if (!(await proveedorDeIA(input.workspaceId))) return { enviar: false, motivo: "sin clave de IA: no se manda nada" };
     const chat = await leerConversacion(input.workspaceId, input.conversationId);
     if (!chat) return { enviar: false, motivo: "conversación no encontrada" };
 
-    const [producto, libro, yaEnviados, instrucciones, instruccionesDelAgente] = await Promise.all([
+    const [producto, libro, yaEnviados, instrucciones] = await Promise.all([
       leerProducto(input.workspaceId, chat.productoId),
       leerLibro(input.workspaceId).catch(() => null),
       seguimientosYaEnviados(input.conversationId),
       leerInstruccionesParaRedactar(input.workspaceId),
-      // Lo que Alexander le escribió al agente: se lee antes de CADA mensaje.
-      leerInstruccionesDelAgente(input.workspaceId),
     ]);
     const comoHablamos = quitarTemaDeEnvioYPago(libro?.comoHablamos).trim();
     const descripcion = quitarTemaDeEnvioYPago(producto?.descripcion).trim();
@@ -548,7 +529,7 @@ export async function redactarSeguimientoDelAgente(input: {
         .join("\n") || null;
 
     const paso = pasoDelSilencio(yaEnviados.fechas, chat.ultimoDelCliente);
-    const pedido = armarPedidoDelAgente({
+    const pedido = armarPedidoDeSeguimiento({
       lineas: chat.lineas,
       producto: producto?.nombre ?? null,
       paso,
@@ -556,9 +537,6 @@ export async function redactarSeguimientoDelAgente(input: {
       datosDelLibro,
       soloMandoElAnuncio: chat.soloMandoElAnuncio,
       personalizadas: instruccionesParaElPedido(instrucciones, chat.productoId, paso),
-      etapa: input.etapa,
-      instruccionesDelAgente,
-      puedeMandarFoto: input.puedeMandarFoto,
     });
     const revision: RevisionDelSeguimiento = {
       conversacion: chat.lineas,
@@ -568,8 +546,7 @@ export async function redactarSeguimientoDelAgente(input: {
       // Sin texto agendado: ninguna promesa de envío, llegada, pago o contraentrega es válida.
       textoAgendado: "",
     };
-    const fotos: boolean[] = [];
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos);
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision);
     const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
     if (!elegido.enviar) return { enviar: false, motivo: "el revisor no aprobó ningún texto: no se manda nada" };
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
@@ -578,8 +555,7 @@ export async function redactarSeguimientoDelAgente(input: {
     const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
     if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
     if (revisarAntesDeEnviar(elegido.texto, "").length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
-    const foto = input.puedeMandarFoto && fotos[propuestas.indexOf(elegido.texto)] === true;
-    return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto };
+    return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId };
   } catch (error) {
     console.warn("[agente-de-seguimiento] falló el redactor; no se manda nada", {
       conversationId: input.conversationId,

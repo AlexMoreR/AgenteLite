@@ -123,11 +123,7 @@ async function atender(pedido: Pedido, contexto: { workspaceId: string; userId: 
           "historial_de_instrucciones_de_seguimientos, volver_instrucciones_de_seguimientos): lo que la IA tiene en cuenta al escribir " +
           "los seguimientos automaticos (tambien los del reloj del V3). Leer siempre antes; cambiar primero sin confirmado para leerle " +
           "a la persona el antes y el despues, y solo con su si confirmado=true y version_leida. Queda activo al instante y se " +
-          "deshace con volver_instrucciones_de_seguimientos. Los candados (envio y pago, 2 lineas, no inventar) no se cambian. " +
-          "AGENTE DE SEGUIMIENTOS (ver/cambiar/historial/volver _instrucciones_del_agente_de_seguimientos y _tiempos_del_agente_de_seguimientos): " +
-          "las instrucciones en palabras del dueño para el agente y sus tiempos por etapa (1 solo bienvenida, 2 conversó y se calló, 3 cotización " +
-          "enfriada) y los días a Perdido. Leer antes, cambiar sin confirmado para leerle el antes y el después, y solo con su si confirmado=true " +
-          "y version_leida; activo al instante y se deshace con volver.",
+          "deshace con volver_instrucciones_de_seguimientos. Los candados (envio y pago, 2 lineas, no inventar) no se cambian.",
       });
     }
     case "ping":

@@ -1,9 +1,7 @@
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { prisma } from "@/lib/prisma";
 
-import { armarNumeros, type Numeros } from "../dominio/calendario";
-import { descifrarToque, etiquetaDelToque, type Etapa, type TiemposPorEtapa } from "../dominio/tiempos";
-import { leerInstruccionesDelAgente, leerTiemposDelAgente } from "./ajustes";
+import { ETIQUETA_DEL_TOQUE, armarNumeros, type Numeros, type ToqueDelCalendario } from "../dominio/calendario";
 import { BUSQUEDA_COMPLETA, buscarCandidatos } from "./candidatos";
 import { armarElMensaje } from "./ejecutar";
 
@@ -14,8 +12,6 @@ export type ProximoAEscribir = {
   cliente: string;
   asesora: string | null;
   producto: string | null;
-  /** La etapa en la que se quedó el chat (1, 2 o 3). */
-  etapa: Etapa | null;
   toque: string;
   silencioDesde: Date;
   /** El texto que mandaría; null = no se calculó (la vista previa se pide aparte porque usa la IA). */
@@ -30,7 +26,6 @@ export type EnviadoHoy = {
   id: string;
   conversationId: string;
   cliente: string;
-  etapa: Etapa | null;
   toque: string;
   texto: string | null;
   enviadoEn: Date;
@@ -40,9 +35,6 @@ export type EnviadoHoy = {
 
 export type DatosDelPanel = {
   activo: boolean;
-  /** El cuadro "Instrucciones" y los tiempos por etapa, tal como están guardados. */
-  instrucciones: string;
-  tiempos: TiemposPorEtapa;
   fecha: string;
   proximos: ProximoAEscribir[];
   totalProximos: number;
@@ -56,7 +48,7 @@ const VISTAS_PREVIAS = 5;
 
 const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
 
-export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo" | "instrucciones" | "tiempos">> {
+export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo">> {
   const ahora = opciones.ahora ?? new Date();
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
@@ -97,8 +89,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       cliente: nombreDe(c.contactoNombre, c.telefono),
       asesora: c.asesoraNombre,
       producto: c.producto,
-      etapa: c.etapaDelChat,
-      toque: etiquetaDelToque(c.toque as number),
+      toque: ETIQUETA_DEL_TOQUE[c.toque as ToqueDelCalendario],
       silencioDesde: c.inicioDelSilencio,
       texto,
       conFoto,
@@ -126,8 +117,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       id: fila.id,
       conversationId: fila.conversationId,
       cliente: clienteDe.get(fila.conversationId) ?? "Sin nombre",
-      etapa: descifrarToque(fila.toque)?.etapa ?? null,
-      toque: etiquetaDelToque(fila.toque),
+      toque: ETIQUETA_DEL_TOQUE[fila.toque as ToqueDelCalendario] ?? `Toque ${fila.toque}`,
       texto: fila.texto,
       enviadoEn: fila.creadoEn,
       respondioEn: fila.respondioEn,
@@ -143,10 +133,4 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     hoy: armarNumeros(filasHoy.map((f) => ({ estado: "ENVIADO", respondioEn: f.respondioEn, avisoCalienteEn: f.avisoCalienteEn, compro: f.compro }))),
     ultimos7Dias: armarNumeros(filas7),
   };
-}
-
-/** Los ajustes que se editan en la pantalla: las instrucciones y los tiempos por etapa. */
-export async function leerAjustesDelPanel(workspaceId: string): Promise<{ instrucciones: string; tiempos: TiemposPorEtapa }> {
-  const [instrucciones, tiempos] = await Promise.all([leerInstruccionesDelAgente(workspaceId), leerTiemposDelAgente(workspaceId)]);
-  return { instrucciones, tiempos };
 }
