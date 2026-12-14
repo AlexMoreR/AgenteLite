@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
@@ -76,8 +77,8 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
                 <TableRow>
                   <TableHead>Etapa</TableHead>
                   <TableHead className="text-right">Clientas</TableHead>
-                  <TableHead className="text-right">Recuperación</TableHead>
-                  <TableHead className="text-right">Venta</TableHead>
+                  <TableHead className="text-right">Recuperó</TableHead>
+                  <TableHead className="text-right">Compró</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -96,36 +97,27 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
           {filas.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sin clientas</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Clienta</TableHead>
-                  <TableHead>Producto</TableHead>
-                  <TableHead>Etapa</TableHead>
-                  <TableHead className="text-right">Seguimientos</TableHead>
-                  <TableHead>Mensaje</TableHead>
-                  <TableHead>Chat</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filas.map((fila) => (
-                  <TableRow key={fila.conversationId}>
-                    <TableCell className="max-w-40 truncate font-medium">{fila.cliente}</TableCell>
-                    <TableCell className="max-w-40 truncate">{fila.producto ?? "—"}</TableCell>
-                    <TableCell>
+            <ItemGroup className="gap-2">
+              {filas.map((fila) => (
+                <Item key={fila.conversationId} variant="outline" size="sm" className="flex-wrap">
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="max-w-full">
+                      <span className="truncate">{fila.cliente}</span>
                       <Badge variant="secondary">{etapaLegible(fila.etapa)}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{fila.seguimientos}</TableCell>
-                    <TableCell className="max-w-md whitespace-pre-wrap break-words text-muted-foreground">{fila.mensaje ?? "—"}</TableCell>
-                    <TableCell>
-                      <Link href={enlaceDelChat(fila.conversationId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 px-3")}>
-                        Abrir chat
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </ItemTitle>
+                    <ItemDescription className="break-words">
+                      {fila.producto ?? "—"} · {fila.seguimientos} {fila.seguimientos === 1 ? "seguimiento" : "seguimientos"}
+                    </ItemDescription>
+                    <ItemDescription className="break-words">{fila.mensaje ?? "—"}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Link href={enlaceDelChat(fila.conversationId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 px-3")}>
+                      Abrir chat
+                    </Link>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
           )}
         </CardContent>
       </Card>

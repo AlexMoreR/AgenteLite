@@ -127,7 +127,17 @@ export function armarResultados(envios: readonly EnvioDeLaClienta[]): FilaDeResu
       ultimo: ultimo.creadoEn.getTime(),
     });
   }
-  return filas.sort((a, b) => b.ultimo - a.ultimo).map(({ ultimo: _ultimo, ...fila }) => fila);
+  return filas
+    .sort((a, b) => b.ultimo - a.ultimo)
+    .map((fila) => ({
+      conversationId: fila.conversationId,
+      cliente: fila.cliente,
+      producto: fila.producto,
+      etapa: fila.etapa,
+      seguimientos: fila.seguimientos,
+      mensaje: fila.mensaje,
+      resultado: fila.resultado,
+    }));
 }
 
 export function contarPorResultado(filas: readonly FilaDeResultado[]): Record<Resultado, number> {
