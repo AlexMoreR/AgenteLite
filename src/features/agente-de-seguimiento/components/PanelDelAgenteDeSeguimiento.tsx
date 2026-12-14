@@ -71,7 +71,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full flex-wrap">
                       <span className="break-words font-medium">{proximo.cliente}</span>
-                      {proximo.etapa ? <Badge variant="outline">{proximo.etapa}</Badge> : null}
+                      {proximo.etapa ? <Badge variant="outline">Etapa {proximo.etapa}</Badge> : null}
                       <Badge variant="secondary">{proximo.toque}</Badge>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">
@@ -106,7 +106,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full flex-wrap">
                       <span className="break-words font-medium">{envio.cliente}</span>
-                      {envio.etapa ? <Badge variant="outline">{envio.etapa}</Badge> : null}
+                      {envio.etapa ? <Badge variant="outline">Etapa {envio.etapa}</Badge> : null}
                       <Badge variant="secondary">{envio.toque}</Badge>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">{hora(envio.enviadoEn)}</ItemDescription>
