@@ -55,6 +55,11 @@
 - Mencionar cualquier archivo sensible o área de riesgo afectada.
 - Indicar qué validación se ejecutó y qué quedó sin validar si aplica.
 
+## Regla obligatoria de diseño (Alexander, 13-dic-2026)
+
+- Toda pantalla nueva o cambiada sigue `docs/diseno.md`; leerlo antes de construir.
+- Cero texto explicativo: solo título, botones, interruptores y campos con etiquetas cortas. Sin párrafos ni descripciones.
+
 ## Regla obligatoria para nuevos componentes
 
 - Todo componente nuevo debe partir de `shadcn` o de un componente existente en `src/components/ui`.
