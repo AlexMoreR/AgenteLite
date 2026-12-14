@@ -6,10 +6,8 @@ import {
 } from "@/features/agente-de-seguimiento/dominio/instrucciones";
 import {
   erroresDeLosTiempos,
-  esEtapa,
   mismosTiempos,
   normalizarTiempos,
-  NOMBRE_DE_LA_ETAPA,
   textoDeLosTiempos,
   TIEMPOS_INICIALES,
   leerTiemposCrudos,
@@ -27,7 +25,7 @@ import { prisma } from "@/lib/prisma";
 
 /*
   AGENTE DE SEGUIMIENTOS V2 POR MCP (pedido del dueño, 13-dic-2026): ver y cambiar por voz las instrucciones del agente y
-  sus tiempos por etapa. Mismas reglas que las instrucciones de los seguimientos con IA: leer antes de cambiar (sin la
+  sus tiempos (una sola lista para las 3 etapas desde el 14-dic). Mismas reglas que las instrucciones de los seguimientos con IA: leer antes de cambiar (sin la
   versión leída no se guarda), cambiar primero muestra el antes y el después sin guardar y solo guarda con confirmado=true,
   queda activo al instante y se deshace en un paso (volver). Solo dueño o administrador.
 */
@@ -91,8 +89,8 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     name: "ver_tiempos_del_agente_de_seguimientos",
     title: "Ver los tiempos del agente de seguimientos",
     description:
-      "Los tiempos de silencio de la clienta con los que el agente le escribe en cada una de las 3 etapas (1 solo bienvenida, 2 conversó y se calló, " +
-      "3 cotización enfriada) y a cuántos días pasa a Perdido, con la versión actual. Leer SIEMPRE antes de cambiar.",
+      "Los tiempos de silencio de la clienta con los que el agente le escribe (una sola lista, igual en las 3 etapas: 1 solo bienvenida, " +
+      "2 conversó y se calló, 3 cotización enfriada) y a cuántos días pasa a Perdido, con la versión actual. Leer SIEMPRE antes de cambiar.",
     inputSchema: SIN_ARGUMENTOS,
     annotations: SOLO_LECTURA,
   },
@@ -100,16 +98,15 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     name: "cambiar_tiempos_del_agente_de_seguimientos",
     title: "Cambiar los tiempos del agente de seguimientos",
     description:
-      "Cambia la lista de tiempos de UNA etapa (etapa + tiempos, cada uno con valor y unidad min, h o d) y/o los días de Perdido (perdido_dias); lo demás " +
-      "no se toca. Sin confirmado=true NO guarda: devuelve los tiempos actuales y los nuevos. Con confirmado=true y version_leida (la de " +
+      "Cambia la lista de tiempos (tiempos, cada uno con valor y unidad min, h o d), que es UNA sola y vale igual para las 3 etapas, y/o los días de " +
+      "Perdido (perdido_dias); lo demás no se toca. Sin confirmado=true NO guarda: devuelve los tiempos actuales y los nuevos. Con confirmado=true y version_leida (la de " +
       "ver_tiempos_del_agente_de_seguimientos) guarda y queda activo al instante. Usar confirmado=true solo si la persona dijo que sí. Solo dueño o administrador.",
     inputSchema: {
       type: "object",
       properties: {
-        etapa: { type: "number", enum: [1, 2, 3], description: "La etapa cuya lista se cambia." },
         tiempos: {
           type: "array",
-          description: "La lista completa nueva de esa etapa.",
+          description: "La lista completa nueva (la misma para las 3 etapas).",
           items: {
             type: "object",
             properties: { valor: { type: "number" }, unidad: { type: "string", enum: ["min", "h", "d"] } },
@@ -271,13 +268,12 @@ async function verTiempos(contexto: Contexto) {
 }
 
 function tiemposNuevos(args: Argumentos, actual: TiemposPorEtapa): TiemposPorEtapa {
-  const hayEtapa = args.etapa !== undefined || args.tiempos !== undefined;
+  const hayTiempos = args.tiempos !== undefined;
   const perdido = numeroODefecto(args.perdido_dias);
-  if (!hayEtapa && perdido === null) throw new Error("No hay nada que cambiar: pasa etapa y tiempos, o perdido_dias.");
+  if (!hayTiempos && perdido === null) throw new Error("No hay nada que cambiar: pasa tiempos, o perdido_dias.");
   let siguiente: TiemposPorEtapa = { etapas: { ...actual.etapas }, perdidoDias: actual.perdidoDias };
-  if (hayEtapa) {
-    if (!esEtapa(args.etapa)) throw new Error("etapa tiene que ser 1, 2 o 3.");
-    const crudos = { etapas: { 1: actual.etapas[1], 2: actual.etapas[2], 3: actual.etapas[3], [args.etapa]: args.tiempos }, perdidoDias: actual.perdidoDias };
+  if (hayTiempos) {
+    const crudos = { etapas: { 1: args.tiempos, 2: args.tiempos, 3: args.tiempos }, perdidoDias: actual.perdidoDias };
     const leidos = leerTiemposCrudos(crudos);
     if (!leidos) throw new Error("tiempos tiene que ser una lista de { valor: número entero, unidad: min, h o d }.");
     siguiente = leidos;
@@ -294,9 +290,8 @@ async function cambiarTiempos(args: Argumentos, contexto: Contexto) {
   if (errores.length) throw new Error(`${errores.join(" ")} No se guardó nada.`);
   if (mismosTiempos(actual.valor, nuevos)) throw new Error("Esos tiempos son iguales a los que ya están: no hay nada que cambiar.");
 
-  const etapaCambiada = esEtapa(args.etapa) ? NOMBRE_DE_LA_ETAPA[args.etapa] : null;
   const vista = {
-    cambia: [etapaCambiada, numeroODefecto(args.perdido_dias) !== null ? "Perdido" : null].filter(Boolean),
+    cambia: [args.tiempos !== undefined ? "Tiempos" : null, numeroODefecto(args.perdido_dias) !== null ? "Perdido" : null].filter(Boolean),
     tiempos_actuales: textoDeLosTiempos(normalizarTiempos(actual.valor)),
     tiempos_nuevos: textoDeLosTiempos(nuevos),
   };

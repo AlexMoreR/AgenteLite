@@ -1,8 +1,9 @@
 /**
  * AGENTE DE SEGUIMIENTOS V2: los tiempos por etapa (código puro, sin base ni Next).
  *
- * Cada etapa del chat tiene su lista de tiempos (minutos, horas o días de silencio de la clienta) y hay un
- * "pasa a Perdido a los X días". Lo guarda `servicios/ajustes.ts` en AppSetting y se cambia desde la pantalla o por MCP.
+ * UNA sola lista de tiempos (minutos, horas o días de silencio de la clienta) que vale igual para las 3 etapas, y un
+ * "pasa a Perdido a los X días". Se guarda repetida en cada etapa para no tocar el motor ni el historial; al leer y al
+ * guardar manda la lista de la etapa 1 (pedido de Alex del 14-dic-2026: "todas las etapas con la misma frecuencia"). Lo guarda `servicios/ajustes.ts` en AppSetting y se cambia desde la pantalla o por MCP.
  */
 
 export type Etapa = 1 | 2 | 3;
@@ -18,27 +19,19 @@ export const NOMBRE_DE_LA_ETAPA: Record<Etapa, string> = {
   3: "Etapa 3 · Cotización enfriada",
 };
 
-export const TIEMPOS_INICIALES: TiemposPorEtapa = {
-  etapas: {
-    1: [
-      { valor: 15, unidad: "min" },
-      { valor: 1, unidad: "h" },
-      { valor: 1, unidad: "d" },
-      { valor: 3, unidad: "d" },
-    ],
-    2: [
-      { valor: 1, unidad: "h" },
-      { valor: 1, unidad: "d" },
-      { valor: 3, unidad: "d" },
-    ],
-    3: [
-      { valor: 1, unidad: "h" },
-      { valor: 1, unidad: "d" },
-      { valor: 3, unidad: "d" },
-    ],
-  },
-  perdidoDias: 7,
-};
+const LISTA_INICIAL: readonly Tiempo[] = [
+  { valor: 15, unidad: "min" },
+  { valor: 1, unidad: "h" },
+  { valor: 1, unidad: "d" },
+  { valor: 3, unidad: "d" },
+];
+
+/** La misma lista en las 3 etapas. */
+export function conUnaSolaLista(lista: readonly Tiempo[], perdidoDias: number): TiemposPorEtapa {
+  return { etapas: { 1: [...lista], 2: [...lista], 3: [...lista] }, perdidoDias };
+}
+
+export const TIEMPOS_INICIALES: TiemposPorEtapa = conUnaSolaLista(LISTA_INICIAL, 7);
 
 export const TIEMPOS_MAXIMOS_POR_ETAPA = 8;
 export const PERDIDO_DIAS_MAXIMOS = 60;
@@ -88,11 +81,9 @@ export function ordenarTiempos(lista: readonly Tiempo[]): Tiempo[] {
     });
 }
 
+/** Ordena la lista y la deja igual en las 3 etapas (manda la de la etapa 1, también con lo guardado antes por etapa). */
 export function normalizarTiempos(tiempos: TiemposPorEtapa): TiemposPorEtapa {
-  return {
-    etapas: { 1: ordenarTiempos(tiempos.etapas[1]), 2: ordenarTiempos(tiempos.etapas[2]), 3: ordenarTiempos(tiempos.etapas[3]) },
-    perdidoDias: tiempos.perdidoDias,
-  };
+  return conUnaSolaLista(ordenarTiempos(tiempos.etapas[1]), tiempos.perdidoDias);
 }
 
 const esTiempo = (valor: unknown): valor is Tiempo => {
@@ -106,21 +97,19 @@ export function erroresDeLosTiempos(tiempos: TiemposPorEtapa): string[] {
   if (!Number.isInteger(tiempos.perdidoDias) || tiempos.perdidoDias < 1 || tiempos.perdidoDias > PERDIDO_DIAS_MAXIMOS) {
     errores.push(`Perdido: de 1 a ${PERDIDO_DIAS_MAXIMOS} días.`);
   }
-  for (const etapa of ETAPAS) {
-    const lista = tiempos.etapas[etapa];
-    if (!Array.isArray(lista) || lista.length === 0) {
-      errores.push(`Etapa ${etapa}: pon al menos un tiempo.`);
-      continue;
+  const lista = tiempos.etapas[1];
+  if (!Array.isArray(lista) || lista.length === 0) {
+    errores.push("Pon al menos un tiempo.");
+    return errores;
+  }
+  if (lista.length > TIEMPOS_MAXIMOS_POR_ETAPA) errores.push(`Máximo ${TIEMPOS_MAXIMOS_POR_ETAPA} tiempos.`);
+  for (const tiempo of lista) {
+    if (!esTiempo(tiempo) || tiempo.valor > 999) {
+      errores.push("Cada tiempo es un número entero de 1 a 999 en minutos, horas o días.");
+      break;
     }
-    if (lista.length > TIEMPOS_MAXIMOS_POR_ETAPA) errores.push(`Etapa ${etapa}: máximo ${TIEMPOS_MAXIMOS_POR_ETAPA} tiempos.`);
-    for (const tiempo of lista) {
-      if (!esTiempo(tiempo) || tiempo.valor > 999) {
-        errores.push(`Etapa ${etapa}: cada tiempo es un número entero de 1 a 999 en minutos, horas o días.`);
-        break;
-      }
-      if (enMinutos(tiempo) >= tiempos.perdidoDias * 1_440) {
-        errores.push(`Etapa ${etapa}: ${etiquetaDelTiempo(tiempo)} no cabe antes de Perdido (${tiempos.perdidoDias} días).`);
-      }
+    if (enMinutos(tiempo) >= tiempos.perdidoDias * 1_440) {
+      errores.push(`${etiquetaDelTiempo(tiempo)} no cabe antes de Perdido (${tiempos.perdidoDias} días).`);
     }
   }
   return errores;
@@ -144,10 +133,10 @@ export function mismosTiempos(a: TiemposPorEtapa, b: TiemposPorEtapa): boolean {
   return JSON.stringify(normalizarTiempos(a)) === JSON.stringify(normalizarTiempos(b));
 }
 
-/** Para decirlo por voz: "Etapa 1: 15 min, 1 h, 1 día, 3 días ...". */
+/** Para decirlo por voz: "Tiempos (iguales en las 3 etapas): 15 min, 1 h, 1 día, 3 días ...". */
 export function textoDeLosTiempos(tiempos: TiemposPorEtapa): string {
   return [
-    ...ETAPAS.map((etapa) => `${NOMBRE_DE_LA_ETAPA[etapa]}: ${tiempos.etapas[etapa].map(etiquetaDelTiempo).join(", ")}`),
+    `Tiempos (iguales en las 3 etapas): ${tiempos.etapas[1].map(etiquetaDelTiempo).join(", ")}`,
     `Pasa a Perdido a los ${tiempos.perdidoDias} días`,
   ].join("\n");
 }
