@@ -34,9 +34,6 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
   return (
     <div className="space-y-4">
       <Card size="sm">
-        <CardHeader>
-          <CardTitle>Agente de seguimientos</CardTitle>
-        </CardHeader>
         <CardContent className="space-y-4 text-sm">
           <InterruptorDelAgenteDeSeguimiento activo={datos.activo} />
           <InstruccionesDelAgenteDeSeguimiento instrucciones={datos.instrucciones} />
