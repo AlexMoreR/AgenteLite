@@ -75,10 +75,8 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
               {datos.tasas.map((tasa) => (
                 <Item key={tasa.etapa} variant="muted" size="xs" className="flex-wrap">
                   <ItemTitle>{etapaLegible(tasa.etapa)}</ItemTitle>
-                  <ItemContent className="min-w-0 flex-row flex-wrap justify-end gap-x-3 text-sm tabular-nums">
-                    <span>{tasa.clientas} clientas</span>
-                    <span>{tasa.tasaRecuperacion}% recuperó</span>
-                    <span>{tasa.tasaVenta}% compró</span>
+                  <ItemContent className="min-w-0 text-right text-sm tabular-nums">
+                    {tasa.clientas} clientas · {tasa.tasaRecuperacion}% recuperó · {tasa.tasaVenta}% compró
                   </ItemContent>
                 </Item>
               ))}
