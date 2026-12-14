@@ -31,7 +31,9 @@ export function InstruccionesDelAgenteDeSeguimiento({ instrucciones }: { instruc
 
   return (
     <div className="space-y-2">
-      <Label htmlFor="instrucciones-del-agente">Instrucciones</Label>
+      <Label htmlFor="instrucciones-del-agente" className="sr-only">
+        Instrucciones
+      </Label>
       <Textarea
         id="instrucciones-del-agente"
         value={texto}

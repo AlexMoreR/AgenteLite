@@ -7,9 +7,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/comp
 import { cn } from "@/lib/utils";
 
 import type { DatosDelPanel } from "../servicios/panel";
-import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
-import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
-import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
+import { TarjetaDelAgenteDeSeguimiento } from "./TarjetaDelAgenteDeSeguimiento";
 
 const hora = (fecha: Date) => fecha.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" });
 
@@ -33,14 +31,7 @@ function Numero({ titulo, valor }: { titulo: string; valor: number }) {
 export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: DatosDelPanel; vistaPrevia: boolean }) {
   return (
     <div className="space-y-4">
-      <Card size="sm">
-        <CardContent className="space-y-4 text-sm">
-          <InterruptorDelAgenteDeSeguimiento activo={datos.activo} />
-          <InstruccionesDelAgenteDeSeguimiento instrucciones={datos.instrucciones} />
-        </CardContent>
-      </Card>
-
-      <TiemposDelAgenteDeSeguimiento tiempos={datos.tiempos} />
+      <TarjetaDelAgenteDeSeguimiento activo={datos.activo} instrucciones={datos.instrucciones} tiempos={datos.tiempos} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Numero titulo="Enviados (7 días)" valor={datos.ultimos7Dias.enviados} />
