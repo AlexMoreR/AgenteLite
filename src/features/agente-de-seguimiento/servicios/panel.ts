@@ -4,8 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { armarNumeros, type Numeros } from "../dominio/calendario";
 import { descifrarToque, etiquetaDelToque, type Etapa, type TiemposPorEtapa } from "../dominio/tiempos";
 import { leerInstruccionesDelAgente, leerTiemposDelAgente } from "./ajustes";
-import { BUSQUEDA_COMPLETA, buscarCandidatos } from "./candidatos";
 import { armarElMensaje } from "./ejecutar";
+import { leerPendientes, type PendienteGuardado } from "./pendientes";
 
 /** Lo que muestra la pantalla del agente de seguimientos. Solo lee: no manda nada. */
 
@@ -61,8 +61,8 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
 
-  const [candidatos, filasHoy, filas7] = await Promise.all([
-    buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA).catch(() => []),
+  const [guardados, filasHoy, filas7] = await Promise.all([
+    leerPendientes(workspaceId, PROXIMOS_A_MOSTRAR).catch(() => ({ total: 0, filas: [] as PendienteGuardado[] })),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, fecha, estado: "ENVIADO" },
       orderBy: { creadoEn: "desc" },
@@ -75,16 +75,14 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     }),
   ]);
 
-  const pendientes = candidatos
-    .filter((c) => c.toque !== null && c.motivo === null)
-    .sort((a, b) => b.inicioDelSilencio.getTime() - a.inicioDelSilencio.getTime());
+  // Solo lo que dejó guardado la última vuelta del cron: aquí no se clasifica ni se llama a la IA. El texto, solo si se pide.
   const proximos: ProximoAEscribir[] = [];
-  for (const [indice, c] of pendientes.slice(0, PROXIMOS_A_MOSTRAR).entries()) {
+  for (const [indice, g] of guardados.filas.entries()) {
     let texto: string | null = null;
     let conFoto = false;
     let sinTexto: string | null = null;
     if (opciones.vistaPrevia && indice < VISTAS_PREVIAS) {
-      const plan = await armarElMensaje(workspaceId, c);
+      const plan = await armarElMensaje(workspaceId, { conversationId: g.conversationId, etapaDelChat: g.etapa });
       if ("tipo" in plan) {
         texto = plan.texto;
         conFoto = plan.tipo === "foto";
@@ -93,13 +91,13 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       }
     }
     proximos.push({
-      conversationId: c.conversationId,
-      cliente: nombreDe(c.contactoNombre, c.telefono),
-      asesora: c.asesoraNombre,
-      producto: c.producto,
-      etapa: c.etapaDelChat,
-      toque: etiquetaDelToque(c.toque as number),
-      silencioDesde: c.inicioDelSilencio,
+      conversationId: g.conversationId,
+      cliente: g.cliente,
+      asesora: g.asesora,
+      producto: g.producto,
+      etapa: g.etapa,
+      toque: etiquetaDelToque(g.toque),
+      silencioDesde: g.inicioDelSilencio,
       texto,
       conFoto,
       sinTexto,
@@ -113,15 +111,20 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       })
     : [];
   const clienteDe = new Map(chats.map((chat) => [chat.id, nombreDe(chat.contact.name, chat.contact.phoneNumber)]));
+  const respuestas = await Promise.all(
+    filasHoy.map((fila) =>
+      fila.respondioEn
+        ? prisma.message.findFirst({
+            where: { conversationId: fila.conversationId, direction: "INBOUND", type: { not: "SYSTEM" }, createdAt: { gt: fila.creadoEn } },
+            orderBy: { createdAt: "asc" },
+            select: { content: true, transcripcion: true, type: true },
+          })
+        : null,
+    ),
+  );
   const enviadosHoy: EnviadoHoy[] = [];
-  for (const fila of filasHoy) {
-    const respuesta = fila.respondioEn
-      ? await prisma.message.findFirst({
-          where: { conversationId: fila.conversationId, direction: "INBOUND", type: { not: "SYSTEM" }, createdAt: { gt: fila.creadoEn } },
-          orderBy: { createdAt: "asc" },
-          select: { content: true, transcripcion: true, type: true },
-        })
-      : null;
+  for (const [i, fila] of filasHoy.entries()) {
+    const respuesta = respuestas[i];
     enviadosHoy.push({
       id: fila.id,
       conversationId: fila.conversationId,
@@ -138,7 +141,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   return {
     fecha,
     proximos,
-    totalProximos: pendientes.length,
+    totalProximos: guardados.total,
     enviadosHoy,
     hoy: armarNumeros(filasHoy.map((f) => ({ estado: "ENVIADO", respondioEn: f.respondioEn, avisoCalienteEn: f.avisoCalienteEn, compro: f.compro }))),
     ultimos7Dias: armarNumeros(filas7),

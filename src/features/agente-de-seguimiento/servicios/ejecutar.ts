@@ -25,6 +25,7 @@ import {
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
 import { leerTiemposDelAgente } from "./ajustes";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
+import { guardarPendientes } from "./pendientes";
 
 /**
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
@@ -109,6 +110,10 @@ type PlanDelMensaje = { tipo: "texto"; texto: string } | { tipo: "foto"; imageUr
 async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
   const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
+  // La pantalla lee esto guardado en vez de clasificar los chats al abrirse; si falla, el envío sigue igual.
+  await guardarPendientes(workspaceId, todos, ahora).catch((error) =>
+    console.warn("[agente-de-seguimiento] no se pudieron guardar los pendientes", { workspaceId, error: error instanceof Error ? error.message : String(error) }),
+  );
   const pendientes = todos
     .filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono)
     .sort((a, b) => b.inicioDelSilencio.getTime() - a.inicioDelSilencio.getTime());
@@ -285,7 +290,7 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
  * El texto (o la foto con su precio) que sale. Precios y productos solo del catálogo de Gestión (tabla Product).
  * { motivo } = no se manda nada.
  */
-export async function armarElMensaje(workspaceId: string, c: CandidatoDeSeguimiento): Promise<PlanDelMensaje | { motivo: string }> {
+export async function armarElMensaje(workspaceId: string, c: Pick<CandidatoDeSeguimiento, "conversationId" | "etapaDelChat">): Promise<PlanDelMensaje | { motivo: string }> {
   // La IA lee el chat completo y decide: texto, o la foto del producto con su precio del catálogo.
   const foto = await fotoDelProducto(workspaceId, c.conversationId);
   const redactado = await redactarSeguimientoDelAgente({
