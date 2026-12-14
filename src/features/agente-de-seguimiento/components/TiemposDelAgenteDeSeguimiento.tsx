@@ -155,7 +155,7 @@ export function TiemposDelAgenteDeSeguimiento({ tiempos }: { tiempos: TiemposPor
         </div>
 
         <div className="flex items-center gap-3">
-          <Button type="button" className="min-h-11 min-w-11" disabled={pendiente} onClick={guardar}>
+          <Button type="button" variant="outline" className="min-h-11 min-w-11" disabled={pendiente} onClick={guardar}>
             Guardar
           </Button>
           {estado === "guardado" ? <span className="text-xs text-muted-foreground">Guardado</span> : null}
