@@ -7,7 +7,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 
 import type { DatosDelPanel } from "../servicios/panel";
+import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
 import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
+import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
 
 const hora = (fecha: Date) => fecha.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" });
 
@@ -34,10 +36,13 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         <CardHeader>
           <CardTitle>Agente de seguimientos</CardTitle>
         </CardHeader>
-        <CardContent className="text-sm">
+        <CardContent className="space-y-4 text-sm">
           <InterruptorDelAgenteDeSeguimiento activo={datos.activo} />
+          <InstruccionesDelAgenteDeSeguimiento instrucciones={datos.instrucciones} />
         </CardContent>
       </Card>
+
+      <TiemposDelAgenteDeSeguimiento tiempos={datos.tiempos} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Numero titulo="Enviados (7 días)" valor={datos.ultimos7Dias.enviados} />
@@ -63,6 +68,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
               <TableHeader>
                 <TableRow>
                   <TableHead>Clienta</TableHead>
+                  <TableHead>Etapa</TableHead>
                   <TableHead>Toque</TableHead>
                   <TableHead>Asesora</TableHead>
                   <TableHead>Sin contestar desde</TableHead>
@@ -73,6 +79,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                 {datos.proximos.map((proximo) => (
                   <TableRow key={proximo.conversationId}>
                     <TableCell className="font-medium">{proximo.cliente}</TableCell>
+                    <TableCell>{proximo.etapa ? <Badge variant="outline">{proximo.etapa}</Badge> : "—"}</TableCell>
                     <TableCell>
                       <Badge variant="secondary">{proximo.toque}</Badge>
                     </TableCell>
@@ -105,6 +112,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
               <TableHeader>
                 <TableRow>
                   <TableHead>Clienta</TableHead>
+                  <TableHead>Etapa</TableHead>
                   <TableHead>Toque</TableHead>
                   <TableHead>Lo que se le mandó</TableHead>
                   <TableHead>Su respuesta</TableHead>
@@ -117,6 +125,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                       {envio.cliente}
                       <div className="text-xs font-normal text-muted-foreground">{hora(envio.enviadoEn)}</div>
                     </TableCell>
+                    <TableCell>{envio.etapa ? <Badge variant="outline">{envio.etapa}</Badge> : "—"}</TableCell>
                     <TableCell>
                       <Badge variant="secondary">{envio.toque}</Badge>
                     </TableCell>

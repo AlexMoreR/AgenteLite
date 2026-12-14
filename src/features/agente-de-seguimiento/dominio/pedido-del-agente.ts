@@ -1,0 +1,44 @@
+/**
+ * AGENTE DE SEGUIMIENTOS V2: el pedido a la IA para escribirle a UNA clienta (código puro).
+ *
+ * La IA lee la conversación completa y DECIDE qué mandar (texto, foto del producto con su precio, retomar su pregunta,
+ * recordar la cotización...). No hay plantillas: la etapa solo es una guía. Arriba van las instrucciones del dueño y la
+ * guía de la etapa; abajo siguen las reglas fijas y los candados de siempre (sin inventar precios ni condiciones).
+ */
+import { armarPedidoDeSeguimiento } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+
+import { bloqueDeInstrucciones } from "./instrucciones";
+import type { Etapa } from "./tiempos";
+
+type EntradaDelPedido = Parameters<typeof armarPedidoDeSeguimiento>[0];
+
+export const MARCA_DE_FOTO = "[FOTO]";
+
+const GUIA_DE_LA_ETAPA: Record<Etapa, string> = {
+  1: "ETAPA 1 · Solo bienvenida: la clienta no contestó la bienvenida. Escribe corto para despertarla; puedes mandar la foto del producto con su precio. Nunca repitas la pregunta de la bienvenida.",
+  2: "ETAPA 2 · Conversó y se calló: retoma justo lo último que habló ella (su pregunta, su ciudad, su color) en una frase corta.",
+  3: "ETAPA 3 · Datos o cotización enviada y se enfrió: es la más caliente. Escribe sobre su cotización o sus datos. Una asesora le mandará un audio después.",
+};
+
+const REGLA_DE_LA_FOTO = `Si lo mejor es mandar la foto del producto con su precio, empieza tu respuesta con ${MARCA_DE_FOTO} y sigue con una línea corta. El nombre, el precio y la foto los pone el sistema desde el catálogo: no los escribas tú.`;
+
+export function armarPedidoDelAgente(
+  entrada: EntradaDelPedido & { etapa: Etapa; instruccionesDelAgente: string | null | undefined; puedeMandarFoto: boolean },
+): { instrucciones: string; contexto: string } {
+  const { etapa, instruccionesDelAgente, puedeMandarFoto, ...resto } = entrada;
+  const base = armarPedidoDeSeguimiento(resto);
+  const arriba = [bloqueDeInstrucciones(instruccionesDelAgente), GUIA_DE_LA_ETAPA[etapa], puedeMandarFoto ? REGLA_DE_LA_FOTO : null].filter(
+    (parte): parte is string => Boolean(parte),
+  );
+  return {
+    instrucciones: [...arriba, base.instrucciones].join("\n\n"),
+    contexto: [`ETAPA DEL CHAT: ${etapa}`, base.contexto].join("\n"),
+  };
+}
+
+/** Separa la marca de foto del texto: { foto, texto }. */
+export function separarMarcaDeFoto(respuesta: string): { foto: boolean; texto: string } {
+  const limpio = respuesta.trim();
+  if (!limpio.toUpperCase().startsWith(MARCA_DE_FOTO)) return { foto: false, texto: limpio };
+  return { foto: true, texto: limpio.slice(MARCA_DE_FOTO.length).trim() };
+}
