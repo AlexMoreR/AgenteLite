@@ -3,11 +3,13 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { cn } from "@/lib/utils";
 
 import type { DatosDelPanel } from "../servicios/panel";
+import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
 import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
+import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
 
 const hora = (fecha: Date) => fecha.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "short", timeStyle: "short" });
 
@@ -26,6 +28,7 @@ function Numero({ titulo, valor }: { titulo: string; valor: number }) {
  * La pantalla del agente de seguimientos: interruptor, a quién le escribiría ahora (con el texto), lo enviado hoy con la
  * respuesta de la clienta y los números. Solo lee; lo único que cambia algo es el interruptor.
  * Regla de diseño: cero texto explicativo, solo título, botones, interruptor, etiquetas cortas y datos.
+ * Las listas son de una columna (celular primero): cada clienta es un Item, sin tablas que se corten de lado.
  */
 export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: DatosDelPanel; vistaPrevia: boolean }) {
   return (
@@ -34,10 +37,13 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         <CardHeader>
           <CardTitle>Agente de seguimientos</CardTitle>
         </CardHeader>
-        <CardContent className="text-sm">
+        <CardContent className="space-y-4 text-sm">
           <InterruptorDelAgenteDeSeguimiento activo={datos.activo} />
+          <InstruccionesDelAgenteDeSeguimiento instrucciones={datos.instrucciones} />
         </CardContent>
       </Card>
+
+      <TiemposDelAgenteDeSeguimiento tiempos={datos.tiempos} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Numero titulo="Enviados (7 días)" valor={datos.ultimos7Dias.enviados} />
@@ -50,7 +56,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         <CardHeader className="flex-row items-center justify-between gap-2">
           <CardTitle>Próximos a escribir ({datos.totalProximos})</CardTitle>
           {!vistaPrevia && datos.proximos.length > 0 ? (
-            <Link href="/cliente/agente-de-seguimiento?vista=texto" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+            <Link href="/cliente/agente-de-seguimiento?vista=texto" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 px-3")}>
               Ver el texto que mandaría
             </Link>
           ) : null}
@@ -59,34 +65,27 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
           {datos.proximos.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sin pendientes</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Clienta</TableHead>
-                  <TableHead>Toque</TableHead>
-                  <TableHead>Asesora</TableHead>
-                  <TableHead>Sin contestar desde</TableHead>
-                  <TableHead>Lo que mandaría</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {datos.proximos.map((proximo) => (
-                  <TableRow key={proximo.conversationId}>
-                    <TableCell className="font-medium">{proximo.cliente}</TableCell>
-                    <TableCell>
+            <ItemGroup className="gap-2">
+              {datos.proximos.map((proximo) => (
+                <Item key={proximo.conversationId} variant="outline" size="sm">
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="max-w-full flex-wrap">
+                      <span className="break-words font-medium">{proximo.cliente}</span>
+                      {proximo.etapa ? <Badge variant="outline">Etapa {proximo.etapa}</Badge> : null}
                       <Badge variant="secondary">{proximo.toque}</Badge>
-                    </TableCell>
-                    <TableCell>{proximo.asesora ?? "Sin asesora"}</TableCell>
-                    <TableCell>{hora(proximo.silencioDesde)}</TableCell>
-                    <TableCell className="max-w-md whitespace-pre-wrap text-muted-foreground">
+                    </ItemTitle>
+                    <ItemDescription className="line-clamp-none break-words">
+                      {proximo.asesora ?? "Sin asesora"} · {hora(proximo.silencioDesde)}
+                    </ItemDescription>
+                    <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">
                       {proximo.texto
                         ? `${proximo.conFoto ? "Foto del producto con su precio: " : ""}${proximo.texto}`
                         : (proximo.sinTexto ?? "—")}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
           )}
         </CardContent>
       </Card>
@@ -101,31 +100,24 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
           {datos.enviadosHoy.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sin envíos hoy</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Clienta</TableHead>
-                  <TableHead>Toque</TableHead>
-                  <TableHead>Lo que se le mandó</TableHead>
-                  <TableHead>Su respuesta</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {datos.enviadosHoy.map((envio) => (
-                  <TableRow key={envio.id}>
-                    <TableCell className="font-medium">
-                      {envio.cliente}
-                      <div className="text-xs font-normal text-muted-foreground">{hora(envio.enviadoEn)}</div>
-                    </TableCell>
-                    <TableCell>
+            <ItemGroup className="gap-2">
+              {datos.enviadosHoy.map((envio) => (
+                <Item key={envio.id} variant="outline" size="sm">
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="max-w-full flex-wrap">
+                      <span className="break-words font-medium">{envio.cliente}</span>
+                      {envio.etapa ? <Badge variant="outline">Etapa {envio.etapa}</Badge> : null}
                       <Badge variant="secondary">{envio.toque}</Badge>
-                    </TableCell>
-                    <TableCell className="max-w-md whitespace-pre-wrap text-muted-foreground">{envio.texto ?? "—"}</TableCell>
-                    <TableCell className="max-w-xs whitespace-pre-wrap">{envio.respuesta ?? <span className="text-muted-foreground">Sin respuesta</span>}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </ItemTitle>
+                    <ItemDescription className="line-clamp-none break-words">{hora(envio.enviadoEn)}</ItemDescription>
+                    <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">{envio.texto ?? "—"}</ItemDescription>
+                    <ItemDescription className={cn("line-clamp-none whitespace-pre-wrap break-words", envio.respuesta ? "text-foreground" : null)}>
+                      {envio.respuesta ?? "Sin respuesta"}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
           )}
         </CardContent>
       </Card>

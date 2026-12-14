@@ -1,0 +1,10 @@
+{
+  "hash": "6a347d8aadce7f457cbed0131b99b02c67cd02b50a9f4c034b4b25d1236c98ac",
+  "escenarios": [
+    "la IA acierta a la primera",
+    "la IA falla y acierta al reintento",
+    "la IA siempre falla: sale el texto agendado",
+    "paso 3 con texto agendado",
+    "la IA no contesta"
+  ]
+}

@@ -85,6 +85,11 @@ import {
   esHerramientaDeInstruccionesDeSeguimiento,
 } from "@/lib/mcp/instrucciones-de-seguimiento";
 import {
+  HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO,
+  ejecutarHerramientaMcpAgenteDeSeguimiento,
+  esHerramientaDelAgenteDeSeguimiento,
+} from "@/lib/mcp/agente-de-seguimiento";
+import {
   HERRAMIENTAS_MCP_RESPUESTA_A_SEGUIMIENTOS,
   ejecutarHerramientaMcpRespuestaASeguimientos,
   esHerramientaDeRespuestaASeguimientos,
@@ -1234,6 +1239,7 @@ export const HERRAMIENTAS_MCP = [
   ...HERRAMIENTAS_MCP_COACH,
   ...HERRAMIENTAS_MCP_CEREBRO,
   ...HERRAMIENTAS_MCP_INSTRUCCIONES_DE_SEGUIMIENTO,
+  ...HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO,
   ...HERRAMIENTAS_MCP_RESPUESTA_A_SEGUIMIENTOS,
   ...HERRAMIENTAS_MCP_ASIGNACION,
 ];
@@ -1292,6 +1298,9 @@ export async function ejecutarHerramientaMcp(nombre: string, args: Argumentos, c
   }
   if (esHerramientaDeInstruccionesDeSeguimiento(nombre)) {
     return ejecutarHerramientaMcpInstruccionesDeSeguimiento(nombre, args, contexto);
+  }
+  if (esHerramientaDelAgenteDeSeguimiento(nombre)) {
+    return ejecutarHerramientaMcpAgenteDeSeguimiento(nombre, args, contexto);
   }
   if (esHerramientaDeRespuestaASeguimientos(nombre)) {
     return ejecutarHerramientaMcpRespuestaASeguimientos(nombre, args, contexto);
