@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 import { ETIQUETA_DEL_RESULTADO, RANGOS, RESULTADOS, type ClaveDeRango, type Resultado } from "../dominio/medicion";
@@ -72,26 +71,18 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
           </div>
 
           {datos.tasas.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Etapa</TableHead>
-                  <TableHead className="text-right">Clientas</TableHead>
-                  <TableHead className="text-right">Recuperó</TableHead>
-                  <TableHead className="text-right">Compró</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {datos.tasas.map((tasa) => (
-                  <TableRow key={tasa.etapa}>
-                    <TableCell className="font-medium">{etapaLegible(tasa.etapa)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{tasa.clientas}</TableCell>
-                    <TableCell className="text-right tabular-nums">{tasa.tasaRecuperacion}%</TableCell>
-                    <TableCell className="text-right tabular-nums">{tasa.tasaVenta}%</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <ItemGroup className="gap-2">
+              {datos.tasas.map((tasa) => (
+                <Item key={tasa.etapa} variant="muted" size="xs" className="flex-wrap">
+                  <ItemTitle>{etapaLegible(tasa.etapa)}</ItemTitle>
+                  <ItemContent className="min-w-0 flex-row flex-wrap justify-end gap-x-3 text-sm tabular-nums">
+                    <span>{tasa.clientas} clientas</span>
+                    <span>{tasa.tasaRecuperacion}% recuperó</span>
+                    <span>{tasa.tasaVenta}% compró</span>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
           ) : null}
 
           {filas.length === 0 ? (
