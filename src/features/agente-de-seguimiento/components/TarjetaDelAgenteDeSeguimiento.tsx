@@ -1,0 +1,86 @@
+"use client";
+
+import { ClockIcon, MoreHorizontalIcon, NotebookPenIcon } from "lucide-react";
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+
+import type { TiemposPorEtapa } from "../dominio/tiempos";
+import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
+import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
+import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
+
+type Modal = "instrucciones" | "tiempos" | null;
+
+/**
+ * La tarjeta del agente: el interruptor y los tres puntos con "Instrucciones" y "Tiempos", cada uno en su modal
+ * (pedido de Alex del 14-dic-2026: antes eran dos tarjetas sueltas en la pantalla).
+ * El menú es Base UI: las opciones usan onClick (onSelect se ignora).
+ */
+export function TarjetaDelAgenteDeSeguimiento({
+  activo,
+  instrucciones,
+  tiempos,
+}: {
+  activo: boolean;
+  instrucciones: string;
+  tiempos: TiemposPorEtapa;
+}) {
+  const [abierto, setAbierto] = useState<Modal>(null);
+  const cerrarSi = (abrir: boolean) => {
+    if (!abrir) setAbierto(null);
+  };
+
+  return (
+    <Card size="sm">
+      <CardContent className="flex items-center gap-2 text-sm">
+        <div className="min-w-0 flex-1">
+          <InterruptorDelAgenteDeSeguimiento activo={activo} />
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11">
+                <MoreHorizontalIcon />
+                <span className="sr-only">Opciones del agente</span>
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => setAbierto("instrucciones")}>
+              <NotebookPenIcon />
+              Instrucciones
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setAbierto("tiempos")}>
+              <ClockIcon />
+              Tiempos
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </CardContent>
+
+      <Dialog open={abierto === "instrucciones"} onOpenChange={cerrarSi}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Instrucciones</DialogTitle>
+          </DialogHeader>
+          <InstruccionesDelAgenteDeSeguimiento instrucciones={instrucciones} />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={abierto === "tiempos"} onOpenChange={cerrarSi}>
+        <DialogContent className="flex! max-h-[88vh] flex-col sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tiempos</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto">
+            <TiemposDelAgenteDeSeguimiento tiempos={tiempos} />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
