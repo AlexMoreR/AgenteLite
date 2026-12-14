@@ -25,6 +25,7 @@ function Numero({ titulo, valor }: { titulo: string; valor: number }) {
 /**
  * La pantalla del agente de seguimientos: interruptor, a quién le escribiría ahora (con el texto), lo enviado hoy con la
  * respuesta de la clienta y los números. Solo lee; lo único que cambia algo es el interruptor.
+ * Regla de diseño: cero texto explicativo, solo título, botones, interruptor, etiquetas cortas y datos.
  */
 export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: DatosDelPanel; vistaPrevia: boolean }) {
   return (
@@ -33,12 +34,8 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         <CardHeader>
           <CardTitle>Agente de seguimientos</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2 text-sm text-muted-foreground">
+        <CardContent className="text-sm">
           <InterruptorDelAgenteDeSeguimiento activo={datos.activo} />
-          <p>
-            Cada hora, en horario laboral (lunes a sábado, 8 a. m. a 7 p. m.), lee el chat completo de las clientas que dejaron de contestar y les
-            escribe un mensaje nuevo: a la hora, al día 1, al día 3 y al día 7. Máximo uno al día. Nunca a quien ya compró, dijo que no o está en Perdido.
-          </p>
         </CardContent>
       </Card>
 
@@ -60,7 +57,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         </CardHeader>
         <CardContent>
           {datos.proximos.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nadie por ahora.</p>
+            <p className="text-sm text-muted-foreground">Sin pendientes</p>
           ) : (
             <Table>
               <TableHeader>
@@ -84,7 +81,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                     <TableCell className="max-w-md whitespace-pre-wrap text-muted-foreground">
                       {proximo.texto
                         ? `${proximo.conFoto ? "Foto del producto con su precio: " : ""}${proximo.texto}`
-                        : (proximo.sinTexto ?? (vistaPrevia ? "Se calcula al llegar su turno." : "—"))}
+                        : (proximo.sinTexto ?? "—")}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -102,7 +99,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         </CardHeader>
         <CardContent>
           {datos.enviadosHoy.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Hoy no ha salido ninguno.</p>
+            <p className="text-sm text-muted-foreground">Sin envíos hoy</p>
           ) : (
             <Table>
               <TableHeader>
