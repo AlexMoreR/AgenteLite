@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { PanelDelAgenteDeSeguimiento } from "@/features/agente-de-seguimiento/components/PanelDelAgenteDeSeguimiento";
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
-import { leerPanel } from "@/features/agente-de-seguimiento/servicios/panel";
+import { leerAjustesDelPanel, leerPanel } from "@/features/agente-de-seguimiento/servicios/panel";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
 
@@ -27,14 +27,15 @@ export default async function AgenteDeSeguimientoPage({ searchParams }: PageProp
   if (!esJefeDelNegocio(access)) redirect("/cliente/crm/mi-dia");
   const vistaPrevia = (await searchParams).vista === "texto";
 
-  const [activo, panel] = await Promise.all([
+  const [activo, panel, ajustes] = await Promise.all([
     agenteDeSeguimientoActivo(access.workspaceId),
     leerPanel(access.workspaceId, { vistaPrevia }),
+    leerAjustesDelPanel(access.workspaceId),
   ]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5">
-      <PanelDelAgenteDeSeguimiento datos={{ ...panel, activo }} vistaPrevia={vistaPrevia} />
+      <PanelDelAgenteDeSeguimiento datos={{ ...panel, ...ajustes, activo }} vistaPrevia={vistaPrevia} />
     </div>
   );
 }

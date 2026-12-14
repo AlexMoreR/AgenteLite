@@ -4,7 +4,6 @@ import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
 import { cancelPendingFollowsByContact } from "@/features/seguimientos/services/follows";
 import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
-import { elClienteRespondioLaBienvenida } from "@/features/seguimientos/services/sin-respuesta-a-la-bienvenida";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { revisarAntiBloqueo, marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
 import { recordConversationActivity } from "@/lib/conversation-activity";
@@ -14,34 +13,36 @@ import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import { prisma } from "@/lib/prisma";
 
 import {
+  AVISO_DE_COTIZACION_ENFRIADA,
+  avisaALaAsesora,
   debePasarAPerdido,
   enHorarioLaboral,
-  esVueltaDeLaHora,
+  esVueltaDeEscribir,
   inicioDelDiaEnBogota,
-  mandaLaFoto,
   respuestaConInteres,
   textoDelAvisoCaliente,
 } from "../dominio/calendario";
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
+import { leerTiemposDelAgente } from "./ajustes";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 
 /**
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
  *
  * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
- *  - cada hora, solo en horario laboral, busca a las clientas que dejaron de contestar (1 hora, día 1, 3 y 7),
+ *  - cada 5 minutos, solo en horario laboral, busca a las clientas que dejaron de contestar según los tiempos de su etapa,
  *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
  *    lo manda (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
- *  - pasado el día 7 sin respuesta, el lead pasa a Perdido.
+ *  - pasados los días de "Perdido" sin respuesta, el lead pasa a Perdido.
  * Todo lo que intenta queda en `SeguimientoDelAgente` (una fila por chat, toque y silencio: nunca sale dos veces).
  */
 
 export const ORIGEN_DEL_MENSAJE = "agente-de-seguimiento";
 const PREFIJO_INTERRUPTOR = "agente-area:seguimiento:";
-/** Tope de envíos por vuelta: lo que sobra sale en la vuelta siguiente (los primeros minutos de la hora). */
+/** Tope de envíos por vuelta: lo que sobra sale en la vuelta siguiente (5 minutos después). */
 const ENVIOS_POR_VUELTA = 20;
-const DIAS_PARA_RESPONDER = 9;
+const DIAS_PARA_RESPONDER = 62; // cubre "Perdido a los X días" (hasta 60)
 const MS_DIA = 86_400_000;
 
 export type ResultadoDeLaVuelta = {
@@ -68,7 +69,7 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   const resultado: ResultadoDeLaVuelta = { negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0 };
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
-  const tocaEscribir = esVueltaDeLaHora(ahora) && enHorarioLaboral(ahora);
+  const tocaEscribir = esVueltaDeEscribir(ahora) && enHorarioLaboral(ahora);
   const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
   for (const workspaceId of negocios) {
     try {
@@ -253,7 +254,29 @@ async function escribirUno(
     return cerrar("FALLIDO", { texto: plan.texto, motivo: `no salió: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300) });
   }
   await marcarEnvioAutomatico({ workspaceId, lineaId: c.channelId, ahora }).catch(() => null);
-  return cerrar("ENVIADO", { texto: plan.texto });
+  const estado = await cerrar("ENVIADO", { texto: plan.texto });
+  // Etapa 3 (cotización enfriada): además se avisa a la asesora dueña del lead para que le mande un audio.
+  if (c.etapaDelChat !== null && avisaALaAsesora(c.etapaDelChat)) await avisarCotizacionEnfriada(workspaceId, c);
+  return estado;
+}
+
+async function avisarCotizacionEnfriada(workspaceId: string, c: CandidatoDeSeguimiento): Promise<void> {
+  await recordConversationActivity({
+    workspaceId,
+    conversationId: c.conversationId,
+    channelId: c.channelId,
+    contactId: c.contactId,
+    kind: "note",
+    actorUserId: null,
+    text: `Agente de seguimientos: ${AVISO_DE_COTIZACION_ENFRIADA}.`,
+  }).catch(() => null);
+  await avisarAsesorPorWhatsApp({
+    workspaceId,
+    conversationId: c.conversationId,
+    motivo: AVISO_DE_COTIZACION_ENFRIADA,
+    cliente: c.contactoNombre?.trim() || c.telefono || "Clienta",
+    telefonoDelCliente: c.telefono ?? "",
+  }).catch(() => 0);
 }
 
 const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
@@ -263,17 +286,20 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
  * { motivo } = no se manda nada.
  */
 export async function armarElMensaje(workspaceId: string, c: CandidatoDeSeguimiento): Promise<PlanDelMensaje | { motivo: string }> {
-  const toque = c.toque;
-  if (toque !== null && mandaLaFoto(toque, await elClienteRespondioLaBienvenida({ workspaceId, conversationId: c.conversationId }))) {
-    const foto = await fotoDelProducto(workspaceId, c.conversationId);
-    if (foto) {
-      const texto = `*${foto.nombre}*${foto.precio ? ` - ${foto.precio}` : ""}\nTe dejo la foto por si quieres verla.`;
-      if (revisarAntesDeEnviar(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
-      return { motivo: "la puerta de envío rechazó el texto de la foto: no se manda nada" };
-    }
-  }
-  const redactado = await redactarSeguimientoDelAgente({ workspaceId, conversationId: c.conversationId });
+  // La IA lee el chat completo y decide: texto, o la foto del producto con su precio del catálogo.
+  const foto = await fotoDelProducto(workspaceId, c.conversationId);
+  const redactado = await redactarSeguimientoDelAgente({
+    workspaceId,
+    conversationId: c.conversationId,
+    etapa: c.etapaDelChat ?? 2,
+    puedeMandarFoto: foto !== null,
+  });
   if (!redactado.enviar) return { motivo: redactado.motivo };
+  if (redactado.foto && foto) {
+    const texto = `*${foto.nombre}*${foto.precio ? ` - ${foto.precio}` : ""}\n${redactado.texto}`;
+    if (revisarAntesDeEnviar(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
+    return { motivo: "la puerta de envío rechazó el texto de la foto: no se manda nada" };
+  }
   return { tipo: "texto", texto: redactado.texto };
 }
 
@@ -403,12 +429,17 @@ async function marcarVentas(workspaceId: string, ahora: Date): Promise<void> {
 ------------------------------------------------------------------------------------------------ */
 
 async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number> {
-  const desde = new Date(ahora.getTime() - 20 * MS_DIA);
-  const filas = await prisma.seguimientoDelAgente.findMany({
-    where: { workspaceId, estado: "ENVIADO", toque: 7, respondioEn: null, creadoEn: { gte: desde } },
-    take: 100,
-    select: { conversationId: true, toque: true, creadoEn: true, respondioEn: true },
+  // "Pasa a Perdido a los X días" (los de la pantalla): se mira el toque enviado más nuevo de cada chat que no contestó.
+  const { perdidoDias } = await leerTiemposDelAgente(workspaceId);
+  const desde = new Date(ahora.getTime() - (perdidoDias + 20) * MS_DIA);
+  const enviados = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
+    orderBy: { creadoEn: "desc" },
+    take: 300,
+    select: { conversationId: true, inicioDelSilencio: true, creadoEn: true, respondioEn: true },
   });
+  const vistos = new Set<string>();
+  const filas = enviados.filter((fila) => (vistos.has(fila.conversationId) ? false : Boolean(vistos.add(fila.conversationId))));
   let perdidos = 0;
   for (const fila of filas) {
     const chat = await prisma.conversation.findFirst({
@@ -417,8 +448,8 @@ async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number>
     });
     if (!chat) continue;
     const quiereDecir = debePasarAPerdido({
-      toqueEnviado: fila.toque,
-      enviadoEn: fila.creadoEn,
+      inicioDelSilencio: fila.inicioDelSilencio,
+      perdidoDias,
       respondioEn: fila.respondioEn,
       etapa: chat.contact.crmStage,
       ahora,
@@ -446,7 +477,7 @@ async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number>
       etapaAnterior: chat.contact.crmStage,
       etapaNueva: "PERDIDO",
       origen: "AUTOMATICO",
-      nota: "agente de seguimientos: sin respuesta después del día 7",
+      nota: `agente de seguimientos: sin respuesta después de ${perdidoDias} días`,
     }).catch(() => null);
     await recordConversationActivity({
       workspaceId,
@@ -455,7 +486,7 @@ async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number>
       contactId: chat.contactId,
       kind: "stage_changed",
       actorUserId: null,
-      text: "Perdido: no contestó los seguimientos (el del día 7 salió hace más de 24 horas). Motivo: Sin respuesta.",
+      text: `Perdido: no contestó los seguimientos en ${perdidoDias} días. Motivo: Sin respuesta.`,
     }).catch(() => null);
     await cancelPendingFollowsByContact({ workspaceId, contactId: chat.contactId, reason: "Perdido por no responder los seguimientos" }).catch(() => null);
     perdidos += 1;

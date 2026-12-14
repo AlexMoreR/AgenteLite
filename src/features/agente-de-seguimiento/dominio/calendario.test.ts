@@ -3,44 +3,81 @@ import { test } from "node:test";
 
 import {
   armarNumeros,
+  avisaALaAsesora,
   debePasarAPerdido,
   enHorarioLaboral,
-  esVueltaDeLaHora,
+  esVueltaDeEscribir,
   inicioDelDiaEnBogota,
-  mandaLaFoto,
   respuestaConInteres,
+  silencioMasCortoEnMinutos,
   textoDelAvisoCaliente,
-  toqueDelCalendario,
+  toquePorEtapa,
   yaSalioUnoHoy,
 } from "./calendario";
+import { TIEMPOS_INICIALES, codigoDelToque } from "./tiempos";
 
 // 2026-12-11 es viernes. 15:00 UTC = 10:00 en Bogotá.
 const AHORA = new Date("2026-12-11T15:00:00.000Z");
+const haceMin = (m: number) => new Date(AHORA.getTime() - m * 60_000);
 const haceHoras = (h: number) => new Date(AHORA.getTime() - h * 3_600_000);
 const haceDias = (d: number) => new Date(AHORA.getTime() - d * 86_400_000);
+const T = TIEMPOS_INICIALES;
+const codigo = (etapa: 1 | 2 | 3, posicion: number) => codigoDelToque(etapa, posicion);
 
-test("toque: menos de una hora de silencio no toca nada", () => {
-  assert.equal(toqueDelCalendario(haceHoras(0.5), AHORA), null);
-  assert.equal(toqueDelCalendario(null, AHORA), null);
+test("etapa 1: 15 min, 1 h, 1 día y 3 días; antes de 15 min no toca nada", () => {
+  assert.equal(toquePorEtapa(1, T, haceMin(10), AHORA), null);
+  assert.equal(toquePorEtapa(1, T, null, AHORA), null);
+  assert.equal(toquePorEtapa(1, T, haceMin(16), AHORA)?.codigo, codigo(1, 1));
+  assert.equal(toquePorEtapa(1, T, haceMin(61), AHORA)?.codigo, codigo(1, 2));
+  assert.equal(toquePorEtapa(1, T, haceDias(1.2), AHORA)?.codigo, codigo(1, 3));
+  assert.equal(toquePorEtapa(1, T, haceDias(3.1), AHORA)?.codigo, codigo(1, 4));
 });
 
-test("toque: a la hora toca el de 1 hora (0) y no se repite", () => {
-  assert.equal(toqueDelCalendario(haceHoras(1.2), AHORA), 0);
-  assert.equal(toqueDelCalendario(haceHoras(5), AHORA), 0);
-  assert.equal(toqueDelCalendario(haceHoras(5), AHORA, [0]), null);
+test("etapas 2 y 3: empiezan a la hora (no a los 15 min) y siguen 1 día y 3 días", () => {
+  for (const etapa of [2, 3] as const) {
+    assert.equal(toquePorEtapa(etapa, T, haceMin(30), AHORA), null);
+    assert.equal(toquePorEtapa(etapa, T, haceMin(70), AHORA)?.codigo, codigo(etapa, 1));
+    assert.equal(toquePorEtapa(etapa, T, haceDias(1.5), AHORA)?.codigo, codigo(etapa, 2));
+    assert.equal(toquePorEtapa(etapa, T, haceDias(3.5), AHORA)?.codigo, codigo(etapa, 3));
+  }
 });
 
-test("toque: días 1, 3 y 7; con atraso sale solo el más avanzado y nunca una ráfaga", () => {
-  assert.equal(toqueDelCalendario(haceDias(1.5), AHORA, [0]), 1);
-  assert.equal(toqueDelCalendario(haceDias(3.2), AHORA, [0, 1]), 3);
-  assert.equal(toqueDelCalendario(haceDias(3.2), AHORA, []), 3);
-  assert.equal(toqueDelCalendario(haceDias(7.5), AHORA, [0, 1, 3]), 7);
-  assert.equal(toqueDelCalendario(haceDias(7.5), AHORA, [0, 1, 3, 7]), null);
+test("un toque no se repite, con atraso sale solo el más avanzado y no se vuelve atrás", () => {
+  assert.equal(toquePorEtapa(1, T, haceMin(20), AHORA, [codigo(1, 1)]), null);
+  assert.equal(toquePorEtapa(2, T, haceDias(3.2), AHORA, [])?.codigo, codigo(2, 3));
+  assert.equal(toquePorEtapa(2, T, haceDias(3.2), AHORA, [codigo(2, 1), codigo(2, 2)])?.codigo, codigo(2, 3));
+  assert.equal(toquePorEtapa(2, T, haceDias(3.2), AHORA, [codigo(2, 3)]), null);
+  assert.equal(toquePorEtapa(1, T, haceDias(1.5), AHORA, [codigo(1, 4)]), null);
 });
 
-test("toque: no se vuelve atrás y pasado el día 10 no toca ninguno", () => {
-  assert.equal(toqueDelCalendario(haceDias(4), AHORA, [3]), null);
-  assert.equal(toqueDelCalendario(haceDias(11.5), AHORA, []), null);
+test("si el chat cambia de etapa, lo ya visto se compara por tiempo (no por posición)", () => {
+  // En la etapa 1 ya salió el de 1 día (posición 3); en la 2 el de 1 día es la posición 2 y no se repite.
+  assert.equal(toquePorEtapa(2, T, haceDias(1.5), AHORA, [codigo(1, 3)]), null);
+  // El de 3 días de la etapa 2 sí toca después.
+  assert.equal(toquePorEtapa(2, T, haceDias(3.5), AHORA, [codigo(1, 3)])?.codigo, codigo(2, 3));
+});
+
+test("los códigos viejos (0, 1, 3, 7) no estorban", () => {
+  assert.equal(toquePorEtapa(2, T, haceMin(70), AHORA, [0, 1, 3, 7])?.codigo, codigo(2, 1));
+});
+
+test("al llegar a Perdido ya no toca ningún toque", () => {
+  assert.equal(toquePorEtapa(2, T, haceDias(6.9), AHORA)?.codigo, codigo(2, 3));
+  assert.equal(toquePorEtapa(2, T, haceDias(7.1), AHORA), null);
+});
+
+test("tiempos cambiados: un solo tiempo, o un perdido más largo", () => {
+  const propios = { etapas: { 1: [{ valor: 2, unidad: "h" as const }], 2: T.etapas[2], 3: T.etapas[3] }, perdidoDias: 10 };
+  assert.equal(toquePorEtapa(1, propios, haceMin(61), AHORA), null);
+  assert.equal(toquePorEtapa(1, propios, haceHoras(2.1), AHORA)?.codigo, codigo(1, 1));
+  assert.equal(toquePorEtapa(2, propios, haceDias(8), AHORA)?.codigo, codigo(2, 3));
+  assert.equal(silencioMasCortoEnMinutos(T), 15);
+});
+
+test("solo la etapa 3 avisa a la asesora", () => {
+  assert.equal(avisaALaAsesora(3), true);
+  assert.equal(avisaALaAsesora(2), false);
+  assert.equal(avisaALaAsesora(1), false);
 });
 
 test("horario laboral: lunes a sábado de 8 a. m. a 7 p. m. de Bogotá", () => {
@@ -52,11 +89,10 @@ test("horario laboral: lunes a sábado de 8 a. m. a 7 p. m. de Bogotá", () => {
   assert.equal(enHorarioLaboral(new Date("2026-12-12T16:00:00.000Z")), true); // sábado 11:00
 });
 
-test("la vuelta de la hora son los primeros minutos", () => {
-  assert.equal(esVueltaDeLaHora(new Date("2026-12-11T15:00:00.000Z")), true);
-  assert.equal(esVueltaDeLaHora(new Date("2026-12-11T15:04:59.000Z")), true);
-  assert.equal(esVueltaDeLaHora(new Date("2026-12-11T15:05:00.000Z")), false);
-  assert.equal(esVueltaDeLaHora(new Date("2026-12-11T15:30:00.000Z")), false);
+test("escribe cada 5 minutos", () => {
+  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:00:00.000Z")), true);
+  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:15:30.000Z")), true);
+  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:07:00.000Z")), false);
 });
 
 test("máximo uno al día: cuenta el día de Bogotá, no el de UTC", () => {
@@ -66,19 +102,12 @@ test("máximo uno al día: cuenta el día de Bogotá, no el de UTC", () => {
   assert.equal(yaSalioUnoHoy([], AHORA), false);
 });
 
-test("la foto del producto solo en el de 1 hora y solo si no contestó la bienvenida", () => {
-  assert.equal(mandaLaFoto(0, false), true);
-  assert.equal(mandaLaFoto(0, true), false);
-  assert.equal(mandaLaFoto(0, null), false);
-  assert.equal(mandaLaFoto(1, false), false);
-});
-
-test("perdido: solo el día 7 sin respuesta, 24 h después, y no si ya compró", () => {
-  const base = { toqueEnviado: 7, enviadoEn: haceHoras(25), respondioEn: null, etapa: "CALIFICADO", ahora: AHORA };
+test("perdido: a los X días de silencio sin respuesta, y no si ya compró", () => {
+  const base = { inicioDelSilencio: haceDias(7.2), perdidoDias: 7, respondioEn: null, etapa: "CALIFICADO", ahora: AHORA };
   assert.equal(debePasarAPerdido(base), true);
-  assert.equal(debePasarAPerdido({ ...base, enviadoEn: haceHoras(23) }), false);
+  assert.equal(debePasarAPerdido({ ...base, inicioDelSilencio: haceDias(6.5) }), false);
+  assert.equal(debePasarAPerdido({ ...base, perdidoDias: 10 }), false);
   assert.equal(debePasarAPerdido({ ...base, respondioEn: haceHoras(2) }), false);
-  assert.equal(debePasarAPerdido({ ...base, toqueEnviado: 3 }), false);
   assert.equal(debePasarAPerdido({ ...base, etapa: "GANADO" }), false);
   assert.equal(debePasarAPerdido({ ...base, etapa: "PERDIDO" }), false);
 });
