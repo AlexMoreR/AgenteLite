@@ -12,7 +12,16 @@ import { GraficaDeSeguimientos } from "./GraficaDeSeguimientos";
 
 const RUTA = "/cliente/agente-de-seguimiento";
 
-const etapaLegible = (etapa: string | null) => (etapa ? etapa.charAt(0) + etapa.slice(1).toLowerCase().replace(/_/g, " ") : "—");
+const ETAPAS: Record<string, string> = {
+  NUEVO: "Nuevo",
+  CALIFICADO: "Calificado",
+  PROPUESTA: "Propuesta",
+  NEGOCIACION: "Negociación",
+  GANADO: "Ganado",
+  PERDIDO: "Perdido",
+};
+
+const etapaLegible = (etapa: string | null) => (etapa ? (ETAPAS[etapa] ?? etapa.charAt(0) + etapa.slice(1).toLowerCase().replace(/_/g, " ")) : "—");
 
 const enlaceDelChat = (conversationId: string) => `/cliente/chats?source=agent&chatKey=${encodeURIComponent(`agent:${conversationId}`)}&assigned=all`;
 
@@ -94,10 +103,10 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
                       <span className="truncate">{fila.cliente}</span>
                       <Badge variant="secondary">{etapaLegible(fila.etapa)}</Badge>
                     </ItemTitle>
-                    <ItemDescription className="break-words">
+                    <ItemDescription className="line-clamp-none break-words">
                       {fila.producto ?? "—"} · {fila.seguimientos} {fila.seguimientos === 1 ? "seguimiento" : "seguimientos"}
                     </ItemDescription>
-                    <ItemDescription className="break-words">{fila.mensaje ?? "—"}</ItemDescription>
+                    <ItemDescription className="line-clamp-none break-words">{fila.mensaje ?? "—"}</ItemDescription>
                   </ItemContent>
                   <ItemActions>
                     <Link href={enlaceDelChat(fila.conversationId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 px-3")}>

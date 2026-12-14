@@ -2,7 +2,7 @@
 
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 
 import type { PuntoDelDia } from "../dominio/medicion";
 
@@ -24,8 +24,9 @@ export function GraficaDeSeguimientos({ puntos }: { puntos: PuntoDelDia[] }) {
         <XAxis dataKey="etiqueta" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
         <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} domain={[0, "auto"]} />
         <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="paraSeguimiento" fill="var(--color-paraSeguimiento)" radius={2} />
-        <Bar dataKey="recuperados" fill="var(--color-recuperados)" radius={2} />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Bar dataKey="paraSeguimiento" fill="var(--color-paraSeguimiento)" radius={2} isAnimationActive={false} />
+        <Bar dataKey="recuperados" fill="var(--color-recuperados)" radius={2} isAnimationActive={false} />
       </BarChart>
     </ChartContainer>
   );
