@@ -9,7 +9,7 @@
 // PRUEBAS_POSTGRES_OBLIGATORIO=1 (GitHub Actions) no tener Docker es un error.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { apagar, levantar } from "./levantar-postgres-de-pruebas.mjs";
 
@@ -45,12 +45,47 @@ if (entorno.PRUEBAS_POSTGRES_URL) {
   }
 }
 
+// Tope por prueba: una que se queda colgada no deja a `npm test` sin terminar. Pasado el tope se corta TODO su árbol de
+// procesos y cuenta como fallada (queda en la lista). PRUEBAS_TOPE_MINUTOS cambia el tope (por defecto 20).
+const topeMinutos = Number(process.env.PRUEBAS_TOPE_MINUTOS) > 0 ? Number(process.env.PRUEBAS_TOPE_MINUTOS) : 20;
+const enWindows = process.platform === "win32";
+
+function cortarArbol(pid) {
+  if (enWindows) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+  else {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      /* ya terminó */
+    }
+  }
+}
+
+function correrUna(nombre) {
+  return new Promise((resolver) => {
+    const hijo = spawn(npm, ["run", nombre], { cwd: raiz, stdio: "inherit", env: entorno, shell: enWindows, detached: !enWindows });
+    let seCorto = false;
+    const reloj = setTimeout(() => {
+      seCorto = true;
+      console.error(`\nTOPE: npm run ${nombre} pasó de ${topeMinutos} min sin terminar: se corta y cuenta como fallada.`);
+      cortarArbol(hijo.pid);
+    }, topeMinutos * 60_000);
+    hijo.on("error", () => {
+      clearTimeout(reloj);
+      resolver(false);
+    });
+    hijo.on("close", (codigo) => {
+      clearTimeout(reloj);
+      resolver(codigo === 0 && !seCorto);
+    });
+  });
+}
+
 const fallaron = [];
 try {
   for (const nombre of pruebas) {
     console.log(`\n=== npm run ${nombre} ===`);
-    const resultado = spawnSync(npm, ["run", nombre], { cwd: raiz, stdio: "inherit", env: entorno, shell: process.platform === "win32" });
-    if (resultado.status !== 0) fallaron.push(nombre);
+    if (!(await correrUna(nombre))) fallaron.push(nombre);
   }
 } finally {
   apagar();
