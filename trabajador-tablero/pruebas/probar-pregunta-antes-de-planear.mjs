@@ -12,7 +12,7 @@ import { completarConfig } from "../lib/config.mjs";
 import { procesar } from "../lib/bucle.mjs";
 import { planear } from "../lib/etapas.mjs";
 import { crearCrm } from "../lib/crm.mjs";
-import { dificultadDeLaTarea, modeloDelPaso, modelosVigentes } from "../lib/modelos.mjs";
+import { dificultadDeLaTarea, modeloDelPaso, modeloParaPlanear, modelosVigentes } from "../lib/modelos.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "pregunta-previa-"));
@@ -272,7 +272,10 @@ try {
     // Tarjeta sencilla: el modelo es el de planearSencillo vigente (la regla de Opus del código, modelos.mjs, no se toca) y la
     // respuesta del dueño no lo sube a «difícil».
     assert.equal(dificultadDeLaTarea(conFalla("Subir el abono [faltaba-plata]", { respuestaDelDueno: respuesta })).dificil, false);
-    assert.equal(argumentos[argumentos.indexOf("--model") + 1], modelosVigentes(configDe(REPO_SIN_MANUALES)).planearSencillo, "planearSencillo");
+    // 11-dic-2026: el título habla de dinero («abono», «plata»): la regla nueva de planear (modeloParaPlanear) lo manda a Opus, no a Sonnet.
+    const regla = modeloParaPlanear(configDe(REPO_SIN_MANUALES), conFalla("Subir el abono [faltaba-plata]"));
+    assert.equal(regla.nivel, "opus", "toca dinero");
+    assert.equal(argumentos[argumentos.indexOf("--model") + 1], modelosVigentes(configDe(REPO_SIN_MANUALES)).planear, "planear (Opus)");
     assert.equal(argumentos[argumentos.indexOf("--model") + 1], modeloDelPaso(configDe(REPO_SIN_MANUALES), "planear", conFalla("Subir el abono [faltaba-plata]")));
   });
 

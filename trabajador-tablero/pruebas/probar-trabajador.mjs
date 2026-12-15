@@ -85,6 +85,12 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const reglas = cargar("src/features/tableros-inteligentes/services/reglas-trabajador.ts");
 const reglasDeRiesgo = cargar("src/features/tableros-inteligentes/services/reglas-riesgo.ts");
 
+// Las esperas de verdad entre reintentos (10 s entre consultas del CI y entre intentos del arranque) sumaban ~1 min por cada
+// prueba de subida deshecha: con 13 así, este archivo pasaba de 20 min y `npm test` lo cortaba. Aquí se acortan a 50 ms; las
+// pruebas que miran los reintentos los cuentan, no los miden en segundos.
+process.env.TRABAJADOR_CI_ESPERA_MS = "50";
+process.env.TRABAJADOR_ARRANQUE_ESPERA_MS = "50";
+
 const sinMedirAqui = { medir: () => ({ cpu: 10, memoria: 20 }), parar: () => undefined };
 
 // 28-nov-2026: las pruebas de antes esperan hasta 3 reparaciones; con el tope de intentos reales subido siguen valiendo.
@@ -3313,6 +3319,9 @@ const servidor = http.createServer(async (pedido, respuesta) => {
   }
   return contestar(200, { ok: true, estado: tarjeta.estado });
 });
+// Los git y procesos hijos de las pruebas bloquean el bucle de eventos: si el servidor cierra una conexión ociosa (5 s por
+// defecto) justo mientras tanto, el fetch del Coordinador reusa un socket muerto y falla con "fetch failed". Sin tope de ocio.
+servidor.keepAliveTimeout = 0;
 await new Promise((resolver) => servidor.listen(0, "127.0.0.1", resolver));
 const PUERTO = servidor.address().port;
 
@@ -3376,9 +3385,12 @@ const vueltaQueNoArranca = async (otraConfig, { base, commit }) => {
   const tiempo = { ahora: () => ahora, dormir: async (ms) => void (ahora += ms) };
   versionFalsa = base;
   process.env.SSH_FALSO_ACTUALIZAR_LOG ??= `bajando imagen\nlisto: version ${commit}`;
+  // Reloj falso: el paso entre preguntas a /api/version pasa de 10 s a 2 min (7 preguntas en vez de 90 de verdad por prueba).
+  process.env.TRABAJADOR_VERSION_PASO_MS = "120000";
   try {
     return await vuelta(otraConfig, tiempo);
   } finally {
+    delete process.env.TRABAJADOR_VERSION_PASO_MS;
     versionFalsa = null;
     delete process.env.SSH_FALSO_ACTUALIZAR_LOG;
   }
@@ -3544,7 +3556,7 @@ try {
       return { id, antes, resultado, t: tarjetas.get(id), pedidas: arranqueFalso.pedidas, log: g(REPO, "log", "--format=%s", "-1", "origin/main") };
     } finally {
       arranqueFalso = null;
-      delete process.env.TRABAJADOR_ARRANQUE_ESPERA_MS;
+      process.env.TRABAJADOR_ARRANQUE_ESPERA_MS = "50";
     }
   };
 
@@ -4361,7 +4373,7 @@ process.exit(real.status ?? 1);
     let ahora = Date.now();
     const tiempo = { ahora: () => ahora, dormir: async (ms) => void (ahora += ms) };
     versionFalsa = base;
-    Object.assign(process.env, { SSH_FALSO_ACTUALIZAR_LOG: `bajando imagen\nlisto: version ${commit}`, ...entorno });
+    Object.assign(process.env, { SSH_FALSO_ACTUALIZAR_LOG: `bajando imagen\nlisto: version ${commit}`, TRABAJADOR_VERSION_PASO_MS: "120000", ...entorno });
     const sshAntes = leerLog(LOGS.ssh).length;
     let deshecha;
     try {
@@ -4371,7 +4383,7 @@ process.exit(real.status ?? 1);
       );
     } finally {
       versionFalsa = null;
-      for (const clave of ["SSH_FALSO_ACTUALIZAR_LOG", "SSH_FALSO_ARRANQUE_FALLA", "SSH_FALSO_LOGS_ARRANQUE"]) delete process.env[clave];
+      for (const clave of ["SSH_FALSO_ACTUALIZAR_LOG", "SSH_FALSO_ARRANQUE_FALLA", "SSH_FALSO_LOGS_ARRANQUE", "TRABAJADOR_VERSION_PASO_MS"]) delete process.env[clave];
     }
     assert.match(execFileSync("git", ["--git-dir", REMOTO, "log", "-1", "--format=%s", "main"], { encoding: "utf8" }), /^revert: deshacer /, "se deshizo");
     assert.equal(deshecha.reversion?.ok, true, deshecha.message);
@@ -5401,7 +5413,8 @@ process.exit(real.status ?? 1);
     assert.equal(tarea.etapa, "planeando");
     assert.equal(tarea.lugar, "aizen1");
     assert.equal(tarea.motor, "claude");
-    assert.ok(["opus", "sonnet"].includes(tarea.modelo), `modelo ${tarea.modelo}`);
+    // Una tarea chica se planea con Haiku (modelos.planearChica, haikuSiEsChica): el modelo puede ser opus, sonnet o haiku.
+    assert.match(String(tarea.modelo), /opus|sonnet|haiku/, `modelo ${tarea.modelo}`);
     assert.equal(tarea.reparacion, 0);
     assert.ok(Number.isFinite(Date.parse(tarea.inicioEn)));
     assert.equal(estado.esperandoPc, true);
