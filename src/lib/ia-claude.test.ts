@@ -51,6 +51,17 @@ test("modeloClaude: pide ese modelo (la revisión semanal del agente de seguimie
   assert.equal(haiku.modelo, "claude-haiku-5-5");
 });
 
+test("sinPensar: a Haiku le apaga el pensamiento; a Sonnet no se lo manda; sin pedirlo, no se toca", async () => {
+  claveDelNegocio = "sk-ant-negocio";
+  simular(() => claudeOk("ok"));
+  await modulo.llamarIA({ ...pedido, sinPensar: true });
+  assert.deepEqual(llamadas[0].cuerpo.thinking, { type: "disabled" });
+  await modulo.llamarIA({ ...pedido, sinPensar: true, modeloClaude: "claude-sonnet-5-5" });
+  assert.equal(llamadas[1].cuerpo.thinking, undefined);
+  await modulo.llamarIA(pedido);
+  assert.equal(llamadas[2].cuerpo.thinking, undefined);
+});
+
 test("orden: clave del negocio -> ANTHROPIC_API_KEY -> OpenAI", async () => {
   process.env.ANTHROPIC_API_KEY = "sk-ant-servidor";
   process.env.OPENAI_API_KEY = "sk-openai";
