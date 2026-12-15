@@ -21,6 +21,8 @@ import {
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
+  MINUTOS_PARA_EL_PRIMERO_DE_NOCHE,
+  saleFueraDeHorario,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
   respuestaConInteres,
@@ -123,8 +125,8 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
   const tocaEscribir = esVueltaDeEscribir(ahora);
-  // Fuera del horario solo se les escribe a los números de prueba (dominio/calendario.ts); a las clientas, nunca.
-  const soloPrueba = !enHorarioLaboral(ahora);
+  // Fuera del horario solo sale el de los 15 minutos (fresco) y lo de los números de prueba (dominio/calendario.ts).
+  const fueraDeHorario = !enHorarioLaboral(ahora);
   const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
   for (const workspaceId of negocios) {
     try {
@@ -135,7 +137,7 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
         resultado.perdidos += await pasarAPerdidos(workspaceId, ahora);
       }
       if (tocaEscribir) {
-        const envios = await escribirLosToques(workspaceId, ahora, soloPrueba);
+        const envios = await escribirLosToques(workspaceId, ahora, fueraDeHorario);
         resultado.enviados += envios.enviados;
         resultado.bloqueados += envios.bloqueados;
         resultado.fallidos += envios.fallidos;
@@ -177,11 +179,11 @@ type PlanDelMensaje = { tipo: "texto"; texto: string } | { tipo: "foto"; imageUr
 async function escribirLosToques(
   workspaceId: string,
   ahora: Date,
-  soloPrueba = false,
+  fueraDeHorario = false,
 ): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
-  // Fuera del horario no se busca nada si no hay un chat abierto de un número de prueba (no se gasta IA de noche).
-  if (soloPrueba && !(await hayChatDePrueba(workspaceId))) return cuenta;
+  // Fuera del horario no se busca nada si no hay a quién podría tocarle (no se gasta IA de noche).
+  if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
   const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
   // La pantalla lee esto guardado en vez de clasificar los chats al abrirse; si falla, el envío sigue igual.
   await guardarPendientes(workspaceId, todos, ahora).catch((error) =>
@@ -189,7 +191,7 @@ async function escribirLosToques(
   );
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(
-    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!soloPrueba || esNumeroDePrueba(c.telefono))),
+    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!fueraDeHorario || saleFueraDeHorario(c, ahora))),
   );
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
@@ -234,14 +236,22 @@ async function escribirLosToques(
   return cuenta;
 }
 
-/** ¿Hay un chat abierto con movimiento en la última semana de alguno de los números de prueba? */
-async function hayChatDePrueba(workspaceId: string): Promise<boolean> {
+/**
+ * ¿Hay a quién podría tocarle algo fuera del horario? Un chat con movimiento en la última hora y algo (el de los 15
+ * minutos solo sale fresco) o un chat abierto de un número de prueba.
+ */
+async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Promise<boolean> {
   const chat = await prisma.conversation.findFirst({
     where: {
       workspaceId,
       status: { in: ["OPEN", "PENDING"] },
-      lastMessageAt: { gte: new Date(Date.now() - 7 * MS_DIA) },
-      contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
+      OR: [
+        { lastMessageAt: { gte: new Date(ahora.getTime() - (MINUTOS_PARA_EL_PRIMERO_DE_NOCHE + 10) * 60_000) } },
+        {
+          lastMessageAt: { gte: new Date(ahora.getTime() - 7 * MS_DIA) },
+          contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
+        },
+      ],
     },
     select: { id: true },
   });
@@ -263,13 +273,15 @@ async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahor
   // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
   // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
   if (esNumeroDePrueba(c.telefono)) return false;
+  // El de los 15 minutos sale a cualquier hora: se salta solo el horario del anti-bloqueo, el resto de sus frenos sigue.
+  const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c, ahora);
 
   const revision = await revisarAntiBloqueo({
     workspaceId,
     conversationId: c.conversationId,
     contactId: c.contactId,
     channelId: c.channelId,
-    medidas: { dueno: false, tope: true },
+    medidas: { dueno: false, tope: true, sinHorario },
     ahora,
   }).catch(() => ({ enviar: true as const, conversationId: c.conversationId }));
   if (!revision.enviar) return true;

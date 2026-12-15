@@ -11,6 +11,7 @@ import {
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
+  saleFueraDeHorario,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
   primerDiaDeEnvios,
@@ -210,4 +211,16 @@ test("números de prueba: el 305 712 7409 y el 319 689 2277, con o sin 57; una c
   assert.equal(esNumeroDePrueba("573102855199"), false);
   assert.equal(esNumeroDePrueba(null), false);
   assert.equal(esNumeroDePrueba("2277"), false);
+});
+
+test("fuera del horario: el de los 15 minutos sale si está fresco; los demás toques y los vencidos de la tarde, no", () => {
+  const ahora = new Date("2026-12-15T02:30:00Z"); // lunes 9:30 p. m. en Colombia
+  const hace = (minutos: number) => new Date(ahora.getTime() - minutos * 60_000);
+  const clienta = "573102855199";
+  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(16), telefono: clienta }, ahora), true);
+  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(60), telefono: clienta }, ahora), true);
+  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(180), telefono: clienta }, ahora), false);
+  assert.equal(saleFueraDeHorario({ toque: 12, inicioDelSilencio: hace(16), telefono: clienta }, ahora), false);
+  assert.equal(saleFueraDeHorario({ toque: 21, inicioDelSilencio: hace(65), telefono: clienta }, ahora), false);
+  assert.equal(saleFueraDeHorario({ toque: 13, inicioDelSilencio: hace(3000), telefono: "573057127409" }, ahora), true);
 });
