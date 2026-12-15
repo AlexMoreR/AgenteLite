@@ -14,10 +14,6 @@
 #   sh respaldo.sh reloj   el servicio: mira la hora cada minuto (no termina nunca)
 #   sh respaldo.sh tick    mira la hora una vez y respalda si toca (lo usa el reloj y la prueba)
 #   sh respaldo.sh ahora   respalda ya, sin mirar la hora (para probar a mano)
-#   sh respaldo.sh antes-de-migrar   copia justo antes de migrar (lo llama docker/entrypoint.sh; sale
-#                          con error si algo falla): antes-de-migrar-AAAA-MM-DD-HHMM.dump en RESPALDO_DIR
-#                          y, si el remoto de Drive esta configurado, tambien en Drive. No borra nada.
-#                          Usa RESPALDO_DATABASE_URL o, si falta, DATABASE_URL.
 #
 # Configuracion (variables de entorno; las claves NUNCA van en este archivo):
 #   RESPALDO_DATABASE_URL   conexion a la base (ideal: el usuario de solo lectura del README)
@@ -211,62 +207,6 @@ respaldar() {
   return 0
 }
 
-# Respaldo de seguridad justo antes de migrar (lo llama docker/entrypoint.sh cuando hay migraciones
-# pendientes). Solo lee la base. Devuelve 1 si algo falla: el arranque no migra. No borra copias.
-antes_de_migrar() {
-  t=$(ahora)
-  stamp=$(date -u -d "@$((t - COLOMBIA))" '+%Y-%m-%d-%H%M')
-  FECHA=$(fecha_colombia "$t")
-  nombre="antes-de-migrar-$stamp.dump"
-  archivo="$RESPALDO_DIR/$nombre"
-  parcial="$archivo.parcial"
-  errores="$RESPALDO_DIR/.errores-migrar.txt"
-  : >"$errores"
-  conexion="${RESPALDO_DATABASE_URL:-${DATABASE_URL:-}}"
-
-  log "empieza el respaldo $nombre (hay migraciones pendientes)"
-  if [ -z "$conexion" ]; then
-    log "FALLO: falta RESPALDO_DATABASE_URL o DATABASE_URL"
-    return 1
-  fi
-
-  rm -f "$parcial"
-  if ! PGOPTIONS="-c default_transaction_read_only=on" timeout "$LIMITE_SEGUNDOS" pg_dump --format=custom --compress=9 \
-    --lock-timeout=120000 --dbname="$conexion" --file="$parcial" 2>"$errores"; then
-    rm -f "$parcial"
-    log "FALLO al copiar: $(errores_de "$errores")"
-    return 1
-  fi
-  if [ ! -s "$parcial" ]; then
-    rm -f "$parcial"
-    log "FALLO al revisar: la copia quedo vacia"
-    return 1
-  fi
-  if ! pg_restore --list "$parcial" >/dev/null 2>"$errores"; then
-    rm -f "$parcial"
-    log "FALLO al revisar: la copia no se puede abrir con pg_restore: $(errores_de "$errores")"
-    return 1
-  fi
-  mv -f "$parcial" "$archivo"
-  log "copia lista: $archivo ($(wc -c <"$archivo" | tr -d ' ') bytes)"
-
-  # Si el remoto de Drive esta configurado, tambien se sube; si ahi falla, tampoco se migra.
-  if rclone listremotes 2>/dev/null | grep -qx "$RESPALDO_REMOTO:"; then
-    destino="$RESPALDO_REMOTO:$RESPALDO_CARPETA_DRIVE"
-    if ! timeout "$LIMITE_SEGUNDOS" rclone copyto "$archivo" "$destino/$nombre" 2>"$errores"; then
-      log "FALLO al subir a Drive: $(errores_de "$errores")"
-      return 1
-    fi
-    log "subida a $destino/$nombre"
-  else
-    log "Drive no esta configurado: la copia queda solo en $RESPALDO_DIR"
-  fi
-
-  rm -f "$errores"
-  log "respaldo $nombre terminado"
-  return 0
-}
-
 # Respalda si son las RESPALDO_HORA de Colombia y esta noche todavia no se intento. Se anota el
 # intento antes de empezar: si falla, avisa una vez y no reintenta cada minuto. Se anota en el disco
 # (por si el servicio se reinicia) y en memoria (por si el disco esta lleno y no se puede escribir).
@@ -298,9 +238,8 @@ case "${1:-reloj}" in
     ;;
   tick) tick ;;
   ahora) respaldar ;;
-  antes-de-migrar) antes_de_migrar ;;
   *)
-    echo "uso: sh respaldo.sh [reloj|tick|ahora|antes-de-migrar]" >&2
+    echo "uso: sh respaldo.sh [reloj|tick|ahora]" >&2
     exit 2
     ;;
 esac
