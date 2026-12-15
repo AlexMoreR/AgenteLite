@@ -23,6 +23,7 @@ import {
   textoDelAvisoCaliente,
 } from "../dominio/calendario";
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
+import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { leerTiemposDelAgente } from "./ajustes";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
@@ -118,9 +119,8 @@ async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ en
   await guardarPendientes(workspaceId, todos, ahora).catch((error) =>
     console.warn("[agente-de-seguimiento] no se pudieron guardar los pendientes", { workspaceId, error: error instanceof Error ? error.message : String(error) }),
   );
-  const pendientes = todos
-    .filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono)
-    .sort((a, b) => b.inicioDelSilencio.getTime() - a.inicioDelSilencio.getTime());
+  // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
+  const pendientes = ordenarPorPrioridad(todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono));
   if (pendientes.length === 0) return cuenta;
 
   const canales = await prisma.whatsAppChannel.findMany({

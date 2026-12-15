@@ -5,12 +5,17 @@ import {
   limpiarInstrucciones,
 } from "@/features/agente-de-seguimiento/dominio/instrucciones";
 import {
+  armarTiempos,
+  erroresDeLosEditables,
   erroresDeLosTiempos,
   mismosTiempos,
   normalizarTiempos,
+  separarTiempos,
   textoDeLosTiempos,
   TIEMPOS_INICIALES,
   leerTiemposCrudos,
+  type Tiempo,
+  type TiemposEditables,
   type TiemposPorEtapa,
 } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import {
@@ -25,12 +30,19 @@ import { prisma } from "@/lib/prisma";
 
 /*
   AGENTE DE SEGUIMIENTOS V2 POR MCP (pedido del dueño, 13-dic-2026): ver y cambiar por voz las instrucciones del agente y
-  sus tiempos (una sola lista para las 3 etapas desde el 14-dic). Mismas reglas que las instrucciones de los seguimientos con IA: leer antes de cambiar (sin la
+  sus tiempos (desde el 14-dic: el primer seguimiento según el grupo, 15 min solo bienvenida / 1 h conversando, y después una lista igual para todas). Mismas reglas que las instrucciones de los seguimientos con IA: leer antes de cambiar (sin la
   versión leída no se guarda), cambiar primero muestra el antes y el después sin guardar y solo guarda con confirmado=true,
   queda activo al instante y se deshace en un paso (volver). Solo dueño o administrador.
 */
 
 type Contexto = { workspaceId: string; userId: string };
+
+const TIEMPO_DEL_ESQUEMA = {
+  type: "object",
+  properties: { valor: { type: "number" }, unidad: { type: "string", enum: ["min", "h", "d"] } },
+  required: ["valor", "unidad"],
+  additionalProperties: false,
+} as const;
 type Argumentos = Record<string, unknown>;
 
 const SOLO_LECTURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
@@ -89,8 +101,9 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     name: "ver_tiempos_del_agente_de_seguimientos",
     title: "Ver los tiempos del agente de seguimientos",
     description:
-      "Los tiempos de silencio de la clienta con los que el agente le escribe (una sola lista, igual en las 3 etapas: 1 solo bienvenida, " +
-      "2 conversó y se calló, 3 cotización enfriada) y a cuántos días pasa a Perdido, con la versión actual. Leer SIEMPRE antes de cambiar.",
+      "Los tiempos de silencio de la clienta con los que el agente le escribe: el primer seguimiento según el grupo (solo bienvenida, " +
+      "o venía conversando con la asesora, que también vale para cotización), después una lista igual para todas, y a cuántos días pasa a " +
+      "Perdido, con la versión actual. Leer SIEMPRE antes de cambiar.",
     inputSchema: SIN_ARGUMENTOS,
     annotations: SOLO_LECTURA,
   },
@@ -98,21 +111,22 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     name: "cambiar_tiempos_del_agente_de_seguimientos",
     title: "Cambiar los tiempos del agente de seguimientos",
     description:
-      "Cambia la lista de tiempos (tiempos, cada uno con valor y unidad min, h o d), que es UNA sola y vale igual para las 3 etapas, y/o los días de " +
-      "Perdido (perdido_dias); lo demás no se toca. Sin confirmado=true NO guarda: devuelve los tiempos actuales y los nuevos. Con confirmado=true y version_leida (la de " +
+      "Cambia el primer seguimiento de las que solo recibieron la bienvenida (primero_bienvenida), el de las que venían conversando o tenían " +
+      "cotización (primero_conversando), la lista de después igual para todas (despues; cada tiempo con valor y unidad min, h o d) y/o los días de " +
+      "Perdido (perdido_dias); lo que no se pasa no se toca. Sin confirmado=true NO guarda: devuelve los tiempos actuales y los nuevos. Con confirmado=true y version_leida (la de " +
       "ver_tiempos_del_agente_de_seguimientos) guarda y queda activo al instante. Usar confirmado=true solo si la persona dijo que sí. Solo dueño o administrador.",
     inputSchema: {
       type: "object",
       properties: {
-        tiempos: {
+        primero_bienvenida: { ...TIEMPO_DEL_ESQUEMA, description: "El primer seguimiento si la clienta solo recibió la bienvenida (de fábrica, 15 min)." },
+        primero_conversando: {
+          ...TIEMPO_DEL_ESQUEMA,
+          description: "El primer seguimiento si venía conversando con la asesora o tenía cotización (de fábrica, 1 h).",
+        },
+        despues: {
           type: "array",
-          description: "La lista completa nueva (la misma para las 3 etapas).",
-          items: {
-            type: "object",
-            properties: { valor: { type: "number" }, unidad: { type: "string", enum: ["min", "h", "d"] } },
-            required: ["valor", "unidad"],
-            additionalProperties: false,
-          },
+          description: "La lista completa de después (igual para todas), más larga que los dos primeros. De fábrica: 1 día y 3 días.",
+          items: TIEMPO_DEL_ESQUEMA,
         },
         perdido_dias: { type: "number", description: "A los cuántos días de silencio pasa a Perdido." },
         version_leida: { type: "number", description: "La versión que devolvió ver_tiempos_del_agente_de_seguimientos." },
@@ -258,7 +272,7 @@ async function verTiempos(contexto: Contexto) {
     actualizado_por: guardado.actualizadoPor,
     es_el_de_fabrica: guardado.version === 0,
     tiempos: textoDeLosTiempos(normalizarTiempos(guardado.valor)),
-    detalle: { etapas: guardado.valor.etapas, perdido_dias: guardado.valor.perdidoDias },
+    detalle: detalleDeLosTiempos(guardado.valor),
     de_fabrica: textoDeLosTiempos(TIEMPOS_INICIALES),
     ojo: [
       "Los tiempos son de silencio de la clienta (desde su último mensaje). El agente escribe de lunes a sábado, de 8 a. m. a 7 p. m., y máximo un mensaje por clienta al día.",
@@ -267,19 +281,40 @@ async function verTiempos(contexto: Contexto) {
   };
 }
 
+function detalleDeLosTiempos(tiempos: TiemposPorEtapa) {
+  const editables = separarTiempos(tiempos);
+  return {
+    primero_bienvenida: editables?.primeroBienvenida ?? null,
+    primero_conversando: editables?.primeroConversando ?? null,
+    despues: editables?.despues ?? [],
+    perdido_dias: tiempos.perdidoDias,
+  };
+}
+
+function tiempoDelArgumento(valor: unknown, nombre: string): Tiempo {
+  const leido = leerTiemposCrudos({ etapas: { 1: [valor], 2: [valor], 3: [valor] }, perdidoDias: 1 });
+  if (!leido) throw new Error(`${nombre} tiene que ser { valor: número entero, unidad: min, h o d }.`);
+  return leido.etapas[1][0];
+}
+
 function tiemposNuevos(args: Argumentos, actual: TiemposPorEtapa): TiemposPorEtapa {
-  const hayTiempos = args.tiempos !== undefined;
   const perdido = numeroODefecto(args.perdido_dias);
-  if (!hayTiempos && perdido === null) throw new Error("No hay nada que cambiar: pasa tiempos, o perdido_dias.");
-  let siguiente: TiemposPorEtapa = { etapas: { ...actual.etapas }, perdidoDias: actual.perdidoDias };
-  if (hayTiempos) {
-    const crudos = { etapas: { 1: args.tiempos, 2: args.tiempos, 3: args.tiempos }, perdidoDias: actual.perdidoDias };
-    const leidos = leerTiemposCrudos(crudos);
-    if (!leidos) throw new Error("tiempos tiene que ser una lista de { valor: número entero, unidad: min, h o d }.");
-    siguiente = leidos;
+  if (args.tiempos !== undefined) throw new Error("Ya no hay una sola lista: usa primero_bienvenida, primero_conversando y/o despues.");
+  if (args.primero_bienvenida === undefined && args.primero_conversando === undefined && args.despues === undefined && perdido === null) {
+    throw new Error("No hay nada que cambiar: pasa primero_bienvenida, primero_conversando, despues o perdido_dias.");
   }
-  if (perdido !== null) siguiente = { ...siguiente, perdidoDias: perdido };
-  return normalizarTiempos(siguiente);
+  const editables = separarTiempos(actual) ?? (separarTiempos(TIEMPOS_INICIALES) as TiemposEditables);
+  const siguiente: TiemposEditables = { ...editables };
+  if (args.primero_bienvenida !== undefined) siguiente.primeroBienvenida = tiempoDelArgumento(args.primero_bienvenida, "primero_bienvenida");
+  if (args.primero_conversando !== undefined) siguiente.primeroConversando = tiempoDelArgumento(args.primero_conversando, "primero_conversando");
+  if (args.despues !== undefined) {
+    if (!Array.isArray(args.despues)) throw new Error("despues tiene que ser una lista de { valor: número entero, unidad: min, h o d }.");
+    siguiente.despues = args.despues.map((t, i) => tiempoDelArgumento(t, `despues[${i}]`));
+  }
+  if (perdido !== null) siguiente.perdidoDias = perdido;
+  const errores = erroresDeLosEditables(siguiente);
+  if (errores.length) throw new Error(`${errores.join(" ")} No se guardó nada.`);
+  return armarTiempos(siguiente);
 }
 
 async function cambiarTiempos(args: Argumentos, contexto: Contexto) {
@@ -291,7 +326,12 @@ async function cambiarTiempos(args: Argumentos, contexto: Contexto) {
   if (mismosTiempos(actual.valor, nuevos)) throw new Error("Esos tiempos son iguales a los que ya están: no hay nada que cambiar.");
 
   const vista = {
-    cambia: [args.tiempos !== undefined ? "Tiempos" : null, numeroODefecto(args.perdido_dias) !== null ? "Perdido" : null].filter(Boolean),
+    cambia: [
+      args.primero_bienvenida !== undefined ? "Primer seguimiento (solo bienvenida)" : null,
+      args.primero_conversando !== undefined ? "Primer seguimiento (conversando)" : null,
+      args.despues !== undefined ? "Después" : null,
+      numeroODefecto(args.perdido_dias) !== null ? "Perdido" : null,
+    ].filter(Boolean),
     tiempos_actuales: textoDeLosTiempos(normalizarTiempos(actual.valor)),
     tiempos_nuevos: textoDeLosTiempos(nuevos),
   };

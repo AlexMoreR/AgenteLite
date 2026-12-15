@@ -40,6 +40,17 @@ test("clave del negocio: llama a Claude Haiku con x-api-key y anthropic-version"
   assert.equal(llamadas[0].cuerpo.system, "S");
 });
 
+test("modeloClaude: pide ese modelo (la revisión semanal del agente de seguimientos va con Sonnet); sin él, Haiku", async () => {
+  claveDelNegocio = "sk-ant-negocio";
+  simular(() => claudeOk("ok"));
+  const r = await modulo.llamarIA({ ...pedido, modeloClaude: "claude-sonnet-5-5" });
+  assert.equal(llamadas[0].cuerpo.model, "claude-sonnet-5-5");
+  assert.equal(r.modelo, "claude-sonnet-5-5");
+  const haiku = await modulo.llamarIA(pedido);
+  assert.equal(llamadas[1].cuerpo.model, "claude-haiku-5-5");
+  assert.equal(haiku.modelo, "claude-haiku-5-5");
+});
+
 test("orden: clave del negocio -> ANTHROPIC_API_KEY -> OpenAI", async () => {
   process.env.ANTHROPIC_API_KEY = "sk-ant-servidor";
   process.env.OPENAI_API_KEY = "sk-openai";
