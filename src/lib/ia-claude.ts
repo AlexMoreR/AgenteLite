@@ -40,6 +40,8 @@ export type PedidoIA = {
   /** Pide un objeto JSON (true: si no vuelve uno que se pueda leer es un error; "suave": se limpia si se puede y, si no, vuelve el texto tal cual). Se le indica al modelo y la respuesta vuelve ya limpia (sin cercas de código ni texto alrededor). */
   json?: boolean | "suave";
   temperatura?: number;
+  /** Qué modelo de Claude usar; sin esto, MODELO_CLAUDE (Haiku 5.5). P. ej. la revisión semanal del agente de seguimientos va con Sonnet. */
+  modeloClaude?: string;
   /** Qué modelo usar si se cae a OpenAI. */
   modeloOpenAI?: string;
   timeoutMs?: number;
@@ -251,6 +253,7 @@ export async function llamarClaudeConUso(clave: string, pedido: PedidoIA): Promi
 
 ${INSTRUCCION_JSON}` : pedido.sistema;
   const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
+  if (pedido.modeloClaude) cuerpo.model = pedido.modeloClaude;
   const datos = await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs });
   const texto = textoDeClaude(datos);
   const uso = { entrada: datos.usage?.input_tokens ?? 0, salida: datos.usage?.output_tokens ?? 0 };
@@ -324,7 +327,7 @@ export async function llamarIA(pedido: PedidoIA): Promise<RespuestaIA | null> {
   let fallo: unknown = null;
   if (claude) {
     try {
-      return { ...(await llamarClaudeConUso(claude.clave, pedido)), proveedor: "claude", modelo: MODELO_CLAUDE };
+      return { ...(await llamarClaudeConUso(claude.clave, pedido)), proveedor: "claude", modelo: pedido.modeloClaude ?? MODELO_CLAUDE };
     } catch (error) {
       fallo = error;
       if (openai) console.warn(`[ia] ${origen}: Claude falló, se intenta con OpenAI`);

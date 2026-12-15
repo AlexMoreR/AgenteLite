@@ -1,9 +1,16 @@
 /**
  * AGENTE DE SEGUIMIENTOS V2: los tiempos por etapa (código puro, sin base ni Next).
  *
- * UNA sola lista de tiempos (minutos, horas o días de silencio de la clienta) que vale igual para las 3 etapas, y un
- * "pasa a Perdido a los X días". Se guarda repetida en cada etapa para no tocar el motor ni el historial; al leer y al
- * guardar manda la lista de la etapa 1 (pedido de Alex del 14-dic-2026: "todas las etapas con la misma frecuencia"). Lo guarda `servicios/ajustes.ts` en AppSetting y se cambia desde la pantalla o por MCP.
+ * El PRIMER seguimiento depende del grupo del chat (decisión de Alexander del 14-dic-2026, "Decisiones de Magilus"): a los
+ * 15 min si la clienta solo recibió la bienvenida (etapa 1) y a la 1 h si venía conversando con la asesora (etapa 2, y también
+ * la 3, cotización, porque ahí también hubo charla). Los dos se cambian desde la pantalla. Después sigue UNA sola lista igual
+ * para todas (1 día, 3 días...) y "pasa a Perdido a los X días".
+ *
+ * Se guarda como una lista por etapa (el motor y el historial no cambian): etapa 1 = [primero de bienvenida, ...después] y
+ * etapas 2 y 3 = [primero de conversando, ...después], con `porGrupo: true`. Lo guardado antes de este cambio (una sola lista
+ * repetida en las 3 etapas, sin `porGrupo`) se lee así: el 1.º tiempo es el de bienvenida y, si el 2.º es de menos de un día,
+ * ese es el de conversando (15 min, 1 h, 1 día... -> 15 min / 1 h / después 1 día...). Lo guarda `servicios/ajustes.ts` en
+ * AppSetting y se cambia desde la pantalla o por MCP.
  */
 
 export type Etapa = 1 | 2 | 3;
@@ -11,7 +18,10 @@ export const ETAPAS: readonly Etapa[] = [1, 2, 3];
 
 export type Unidad = "min" | "h" | "d";
 export type Tiempo = { valor: number; unidad: Unidad };
-export type TiemposPorEtapa = { etapas: Record<Etapa, Tiempo[]>; perdidoDias: number };
+export type TiemposPorEtapa = { etapas: Record<Etapa, Tiempo[]>; perdidoDias: number; porGrupo?: true };
+
+/** Lo que se edita en la pantalla y por MCP. */
+export type TiemposEditables = { primeroBienvenida: Tiempo; primeroConversando: Tiempo; despues: Tiempo[]; perdidoDias: number };
 
 export const NOMBRE_DE_LA_ETAPA: Record<Etapa, string> = {
   1: "Etapa 1 · Solo bienvenida",
@@ -19,19 +29,37 @@ export const NOMBRE_DE_LA_ETAPA: Record<Etapa, string> = {
   3: "Etapa 3 · Cotización enfriada",
 };
 
-const LISTA_INICIAL: readonly Tiempo[] = [
-  { valor: 15, unidad: "min" },
-  { valor: 1, unidad: "h" },
-  { valor: 1, unidad: "d" },
-  { valor: 3, unidad: "d" },
-];
+const MINUTOS_DE_UN_DIA = 1_440;
 
-/** La misma lista en las 3 etapas. */
-export function conUnaSolaLista(lista: readonly Tiempo[], perdidoDias: number): TiemposPorEtapa {
-  return { etapas: { 1: [...lista], 2: [...lista], 3: [...lista] }, perdidoDias };
+/** Etapa 1 = [primero de bienvenida, ...después]; etapas 2 y 3 = [primero de conversando, ...después]. */
+export function armarTiempos(editables: TiemposEditables): TiemposPorEtapa {
+  const despues = ordenarTiempos(editables.despues);
+  const conversando = [editables.primeroConversando, ...despues];
+  return {
+    etapas: { 1: [editables.primeroBienvenida, ...despues], 2: [...conversando], 3: [...conversando] },
+    perdidoDias: editables.perdidoDias,
+    porGrupo: true,
+  };
 }
 
-export const TIEMPOS_INICIALES: TiemposPorEtapa = conUnaSolaLista(LISTA_INICIAL, 7);
+/** Lo contrario de armarTiempos; también lee lo guardado antes con una sola lista (ver arriba). Sin tiempos devuelve null. */
+export function separarTiempos(tiempos: TiemposPorEtapa): TiemposEditables | null {
+  if (tiempos.porGrupo) {
+    const [primeroBienvenida, ...despues] = tiempos.etapas[1] ?? [];
+    if (!primeroBienvenida) return null;
+    return { primeroBienvenida, primeroConversando: tiempos.etapas[2]?.[0] ?? primeroBienvenida, despues, perdidoDias: tiempos.perdidoDias };
+  }
+  const lista = ordenarTiempos(tiempos.etapas[1] ?? []);
+  if (!lista[0]) return null;
+  const segundoEsCorto = lista[1] !== undefined && enMinutos(lista[1]) < MINUTOS_DE_UN_DIA;
+  return {
+    primeroBienvenida: lista[0],
+    primeroConversando: segundoEsCorto ? lista[1] : lista[0],
+    despues: lista.slice(segundoEsCorto ? 2 : 1),
+    perdidoDias: tiempos.perdidoDias,
+  };
+}
+
 
 export const TIEMPOS_MAXIMOS_POR_ETAPA = 8;
 export const PERDIDO_DIAS_MAXIMOS = 60;
@@ -81,9 +109,10 @@ export function ordenarTiempos(lista: readonly Tiempo[]): Tiempo[] {
     });
 }
 
-/** Ordena la lista y la deja igual en las 3 etapas (manda la de la etapa 1, también con lo guardado antes por etapa). */
+/** Deja los tiempos en su forma de hoy (primero por grupo + una lista de después ordenada), también lo guardado antes. */
 export function normalizarTiempos(tiempos: TiemposPorEtapa): TiemposPorEtapa {
-  return conUnaSolaLista(ordenarTiempos(tiempos.etapas[1]), tiempos.perdidoDias);
+  const editables = separarTiempos(tiempos);
+  return editables ? armarTiempos(editables) : { etapas: { 1: [], 2: [], 3: [] }, perdidoDias: tiempos.perdidoDias, porGrupo: true };
 }
 
 const esTiempo = (valor: unknown): valor is Tiempo => {
@@ -91,28 +120,46 @@ const esTiempo = (valor: unknown): valor is Tiempo => {
   return !!t && typeof t === "object" && Number.isInteger(t.valor) && (t.valor as number) >= 1 && UNIDADES.includes(t.unidad as Unidad);
 };
 
-/** Lo que sale mal con unos tiempos; vacío = están bien. */
-export function erroresDeLosTiempos(tiempos: TiemposPorEtapa): string[] {
+/** Lo que sale mal con los tiempos editables; vacío = están bien. */
+export function erroresDeLosEditables(editables: TiemposEditables): string[] {
   const errores: string[] = [];
-  if (!Number.isInteger(tiempos.perdidoDias) || tiempos.perdidoDias < 1 || tiempos.perdidoDias > PERDIDO_DIAS_MAXIMOS) {
+  const perdido = editables.perdidoDias;
+  if (!Number.isInteger(perdido) || perdido < 1 || perdido > PERDIDO_DIAS_MAXIMOS) {
     errores.push(`Perdido: de 1 a ${PERDIDO_DIAS_MAXIMOS} días.`);
   }
-  const lista = tiempos.etapas[1];
-  if (!Array.isArray(lista) || lista.length === 0) {
-    errores.push("Pon al menos un tiempo.");
+  const todos = [editables.primeroBienvenida, editables.primeroConversando, ...editables.despues];
+  if (!todos.every((tiempo) => esTiempo(tiempo) && tiempo.valor <= 999)) {
+    errores.push("Cada tiempo es un número entero de 1 a 999 en minutos, horas o días.");
     return errores;
   }
-  if (lista.length > TIEMPOS_MAXIMOS_POR_ETAPA) errores.push(`Máximo ${TIEMPOS_MAXIMOS_POR_ETAPA} tiempos.`);
-  for (const tiempo of lista) {
-    if (!esTiempo(tiempo) || tiempo.valor > 999) {
-      errores.push("Cada tiempo es un número entero de 1 a 999 en minutos, horas o días.");
-      break;
-    }
-    if (enMinutos(tiempo) >= tiempos.perdidoDias * 1_440) {
-      errores.push(`${etiquetaDelTiempo(tiempo)} no cabe antes de Perdido (${tiempos.perdidoDias} días).`);
+  if (editables.despues.length + 1 > TIEMPOS_MAXIMOS_POR_ETAPA) errores.push(`Máximo ${TIEMPOS_MAXIMOS_POR_ETAPA} tiempos.`);
+  const primeroMasLargo = Math.max(enMinutos(editables.primeroBienvenida), enMinutos(editables.primeroConversando));
+  if (editables.despues.some((tiempo) => enMinutos(tiempo) <= primeroMasLargo)) {
+    errores.push("Los tiempos de después tienen que ser más largos que los dos primeros.");
+  }
+  if (Number.isInteger(perdido)) {
+    for (const tiempo of todos) {
+      if (enMinutos(tiempo) >= perdido * MINUTOS_DE_UN_DIA) {
+        errores.push(`${etiquetaDelTiempo(tiempo)} no cabe antes de Perdido (${perdido} días).`);
+        break;
+      }
     }
   }
   return errores;
+}
+
+/** Lo que sale mal con unos tiempos; vacío = están bien. */
+export function erroresDeLosTiempos(tiempos: TiemposPorEtapa): string[] {
+  const lista = tiempos.etapas[1];
+  if (!Array.isArray(lista) || lista.length === 0) {
+    const errores = ["Pon al menos un tiempo."];
+    if (!Number.isInteger(tiempos.perdidoDias) || tiempos.perdidoDias < 1 || tiempos.perdidoDias > PERDIDO_DIAS_MAXIMOS) {
+      errores.unshift(`Perdido: de 1 a ${PERDIDO_DIAS_MAXIMOS} días.`);
+    }
+    return errores;
+  }
+  const editables = separarTiempos(tiempos);
+  return editables ? erroresDeLosEditables(editables) : ["Pon al menos un tiempo."];
 }
 
 /** Lee lo guardado (JSON) o lo que llega de la pantalla. null = ilegible. */
@@ -126,17 +173,32 @@ export function leerTiemposCrudos(crudo: unknown): TiemposPorEtapa | null {
     etapas[etapa] = lista.map((t) => ({ valor: t.valor, unidad: t.unidad }));
   }
   if (typeof dato.perdidoDias !== "number") return null;
-  return { etapas, perdidoDias: dato.perdidoDias };
+  return { etapas, perdidoDias: dato.perdidoDias, ...((dato as { porGrupo?: unknown }).porGrupo === true ? { porGrupo: true as const } : {}) };
 }
 
 export function mismosTiempos(a: TiemposPorEtapa, b: TiemposPorEtapa): boolean {
   return JSON.stringify(normalizarTiempos(a)) === JSON.stringify(normalizarTiempos(b));
 }
 
-/** Para decirlo por voz: "Tiempos (iguales en las 3 etapas): 15 min, 1 h, 1 día, 3 días ...". */
+/** Para decirlo por voz: "Primer seguimiento: 15 min si solo recibió la bienvenida; 1 h si venía conversando ...". */
 export function textoDeLosTiempos(tiempos: TiemposPorEtapa): string {
+  const editables = separarTiempos(tiempos);
+  if (!editables) return `Sin tiempos\nPasa a Perdido a los ${tiempos.perdidoDias} días`;
   return [
-    `Tiempos (iguales en las 3 etapas): ${tiempos.etapas[1].map(etiquetaDelTiempo).join(", ")}`,
+    `Primer seguimiento: ${etiquetaDelTiempo(editables.primeroBienvenida)} si solo recibió la bienvenida; ` +
+      `${etiquetaDelTiempo(editables.primeroConversando)} si venía conversando con la asesora (también con cotización)`,
+    `Después (igual para todas): ${editables.despues.length ? editables.despues.map(etiquetaDelTiempo).join(", ") : "ninguno"}`,
     `Pasa a Perdido a los ${tiempos.perdidoDias} días`,
   ].join("\n");
 }
+
+/** Los de fábrica (versión 0). Al final del archivo: arma la lista con funciones y constantes de arriba. */
+export const TIEMPOS_INICIALES: TiemposPorEtapa = armarTiempos({
+  primeroBienvenida: { valor: 15, unidad: "min" },
+  primeroConversando: { valor: 1, unidad: "h" },
+  despues: [
+    { valor: 1, unidad: "d" },
+    { valor: 3, unidad: "d" },
+  ],
+  perdidoDias: 7,
+});
