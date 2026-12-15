@@ -27,6 +27,10 @@ import { esOrquestador, lanzarSesionDeLaNube, olvidarSinAcceso, sinAccesoALaNube
 import { rebaseSobre } from "../lib/git.mjs";
 import { debePartirAntes, ordenarCandidatas, partesSinAlcanceNuevo, tamanoDelPlan } from "../lib/reparto.mjs";
 
+// Una prueba nunca toca la carpeta de trabajo real del Coordinador (consumo-pendiente.jsonl, estado de la sesión de Claude):
+// con la de siempre, las filas de consumo reales hacían que llenar() esperara a un CRM que no contesta, y se colgaba.
+const carpetaVaciaDePrueba = () => fs.mkdtempSync(path.join(os.tmpdir(), "reparto-trabajo-"));
+
 let pruebas = 0;
 async function prueba(nombre, fn) {
   await fn();
@@ -284,7 +288,7 @@ await prueba("subir: rebaseSobre junta solo los dos lados de un .md; si choca c�
 });
 
 await prueba("escoger: el planificador manda en `excluir` todas las libres menos la elegida (la más cerca de HECHO y más chica)", async () => {
-  const config = completarConfig({ urlCrm: "https://app.aizenbot.com", claveTrabajador: "aizen_trab_x", repos: { aizencrm: { ruta: ".", subirSolo: false } }, maxParalelo: 2 });
+  const config = completarConfig({ urlCrm: "https://app.aizenbot.com", claveTrabajador: "aizen_trab_x", carpetaTrabajo: carpetaVaciaDePrueba(), repos: { aizencrm: { ruta: ".", subirSolo: false } }, maxParalelo: 2 });
   const pedidos = [];
   const crm = {
     candidatas: async () => ({
@@ -341,6 +345,7 @@ await prueba("agentes: el planificador no toma una segunda tarjeta del mismo age
     const config = completarConfig({
       urlCrm: "https://app.aizenbot.com",
       claveTrabajador: "aizen_trab_x",
+      carpetaTrabajo: carpetaVaciaDePrueba(),
       maxParalelo: 3,
       nube: { activa: false },
       repos: { aizencrm: { ruta: ".", subirSolo: false }, gestion: { ruta: ".", agente: { maxEnParalelo: maxGestion } } },
