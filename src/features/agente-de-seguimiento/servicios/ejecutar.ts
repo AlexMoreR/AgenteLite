@@ -260,6 +260,9 @@ async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahor
     ahora,
   });
   if (apagado && (apagado.motivo.codigo === "cliente_confirmo" || apagado.motivo.codigo === "interruptor")) return true;
+  // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
+  // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
+  if (esNumeroDePrueba(c.telefono)) return false;
 
   const revision = await revisarAntiBloqueo({
     workspaceId,
