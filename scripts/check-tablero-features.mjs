@@ -187,7 +187,7 @@ class ErrorDelTrabajador extends Error {
 const trabajadorFalso = { ErrorDelTrabajador };
 const enVivo = cargar("src/features/tableros-inteligentes/services/coordinador-en-vivo.ts", {
   "@/lib/prisma": { prisma: prismaFalso },
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "./trabajador": trabajadorFalso,
   "@/features/tableros-inteligentes/services/trabajador": trabajadorFalso,
   "./tableros": { linkDeLaTarjeta: (id) => `https://app.aizenbot.com/cliente/tablero-ia?tarjeta=${id}` },
@@ -338,7 +338,7 @@ const dbFeatures = {
 const enviadosPorWhatsApp = [];
 const preparar = cargar("src/features/tableros-inteligentes/services/preparar-features.ts", {
   "@/lib/prisma": { prisma: dbFeatures },
-  "@prisma/client": { Prisma: { DbNull } },
+  "@prisma/client": { Prisma: { DbNull, sql: (...partes) => partes } },
   "@/lib/evolution": { sendEvolutionTextMessageWithReconnect: async (datos) => void enviadosPorWhatsApp.push(datos) },
   "./tableros": {
     QUIEN_TRABAJADOR: "trabajador:",

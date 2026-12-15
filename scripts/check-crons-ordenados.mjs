@@ -256,8 +256,11 @@ await prueba("route.ts envuelve 25 o más trabajos en conCandado, con nombres ú
   );
   assert.ok(importados.length >= 35, `${importados.length} servicios importados`);
   // El del cerebro son dos llamadas dentro de un mismo candado: se sacan antes de mirar.
-  const sinCerebro = reloj.replace(/conCandado\("cerebro", async \(\) => \{[\s\S]*?\}\);/, "");
-  assert.notEqual(sinCerebro, reloj, "el cerebro va dentro de su candado");
+  // Igual los candados sin latido del tablero: liberar y revisar las sesiones muertas, dos llamadas en un candado.
+  const sinLatido = reloj.replace(/conCandado\(.tablero-candados-sin-latido., async \(\) => \{[\s\S]*?\}\);/, "");
+  assert.notEqual(sinLatido, reloj, "los candados sin latido van dentro de su candado");
+  const sinCerebro = sinLatido.replace(/conCandado\("cerebro", async \(\) => \{[\s\S]*?\}\);/, "");
+  assert.notEqual(sinCerebro, sinLatido, "el cerebro va dentro de su candado");
   for (const servicio of importados) {
     assert.doesNotMatch(sinCerebro, new RegExp(`await ${servicio}\\(`), `${servicio} se llama sin candado`);
   }

@@ -11,6 +11,10 @@ import path from "node:path";
 import { abrirBaseDePruebas } from "./lib/base-de-pruebas.mjs";
 import { cargar, RAIZ } from "./supervisor-cargar.mjs";
 
+// El servidor de producción corre en UTC. PGlite lee los `timestamp` sin zona con la hora del PC, y este PC está en
+// Colombia (UTC-5): la fecha leída volvía 5 h corrida y la condición `actualizadoEn = $5` nunca coincidía (movidas: 0).
+process.env.TZ = "UTC";
+
 const f = cargar("src/features/tableros-inteligentes/services/reglas-features.ts");
 
 let pruebas = 0;
