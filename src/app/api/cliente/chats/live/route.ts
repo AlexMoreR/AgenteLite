@@ -549,6 +549,8 @@ async function manejarGet(request: Request, t: MedidorServerTiming) {
       // lo que solo arma el servidor en la carga inicial no existe en el uso real.
       cierrePendiente: tieneCierrePendiente(conversation.contact.metadata),
       channelId: channel?.id ?? null,
+      // Solo el nombre de la linea (Ventas 1, Admin...), para el encabezado del chat.
+      channelName: channel?.name?.trim() || null,
       canImportHistory: Boolean(channel?.evolutionInstanceName),
       /*
         QUIEN TIENE EL CHAT. Se cargaba y no se devolvia.

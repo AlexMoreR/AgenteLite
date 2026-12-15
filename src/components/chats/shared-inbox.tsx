@@ -3149,6 +3149,19 @@ export function SharedInbox({
     return matchesSelection(computed) ? computed : null;
   }, [computedRenderedConversation, selectedConversationKey]);
 
+  /*
+    La linea del chat abierto (Ventas 1, Ventas 2, Admin) para el encabezado: viendo "Todas" no se
+    sabia de que linea era (Alex, 14-dic-2026). Del chat abierto (/live o el servidor) y, si no vino,
+    de su fila en la lista.
+  */
+  const nombreDeLaLinea =
+    renderedConversation?.channelName?.trim() ||
+    conversationItems.find((item) => item.id === selectedConversationKey)?.channelName?.trim() ||
+    (selectedConversation && conversationIdMatchesKey(selectedConversationKey, selectedConversation.id)
+      ? selectedConversation.channelName?.trim()
+      : null) ||
+    null;
+
   // Medicion: toque en la fila (conversation-list) hasta que se pintan los mensajes del chat.
   // "cache" = salio de la cache del navegador; "servidor" = hubo que esperar a /live.
   useEffect(() => {
@@ -4988,6 +5001,7 @@ export function SharedInbox({
         chatSignature={chatSignature}
         backHref={backHrefActual}
         sinVolver={enVentana}
+        nombreDeLaLinea={nombreDeLaLinea}
         composer={effectiveComposer}
         composerHiddenFields={composerHiddenFields}
         hasSettledConversation={hasSettledConversation}

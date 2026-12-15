@@ -40,6 +40,7 @@ import {
   Workflow,
   FolderOpen,
   X,
+  MessageCircle,
   UserRound,
 } from "lucide-react";
 
@@ -331,6 +332,8 @@ type ConversationPanelProps = {
   backHref: string;
   /** En la ventana del Kanban no hay lista a la que volver: la flecha no sale. */
   sinVolver?: boolean;
+  /** La linea del chat (Ventas 1, Ventas 2, Admin), al lado de la asesora en el encabezado. */
+  nombreDeLaLinea?: string | null;
   composer: SharedInboxProps["composer"];
   composerHiddenFields: Array<{ name: string; value: string }>;
   hasSettledConversation: boolean;
@@ -495,6 +498,7 @@ const CLAVE_BARRA_VISIBLE = "chat:barra-de-acciones";
 export const ConversationPanel = memo(function ConversationPanel({
   backHref,
   sinVolver = false,
+  nombreDeLaLinea = null,
   composer,
   composerHiddenFields,
   hasSettledConversation,
@@ -2348,6 +2352,15 @@ export const ConversationPanel = memo(function ConversationPanel({
                                 renderedConversation.assignedTo?.email ||
                                 "Sin asignar"}
                             </span>
+                          </span>
+                        </>
+                      ) : null}
+                      {nombreDeLaLinea ? (
+                        <>
+                          <span aria-hidden className="shrink-0">·</span>
+                          <span className="flex shrink-0 items-center gap-1" title="Línea de WhatsApp">
+                            <MessageCircle className="size-3.5 shrink-0" />
+                            <span className="text-foreground/80">{nombreDeLaLinea}</span>
                           </span>
                         </>
                       ) : null}
