@@ -9,6 +9,7 @@ import {
   debePasarAPerdido,
   enHorarioLaboral,
   enviosPorVuelta,
+  esNumeroDePrueba,
   esVueltaDeEscribir,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -200,4 +201,13 @@ test("tope del primer día: 5 por vuelta el primer día laboral después de pren
   assert.equal(primerDiaDeEnvios(new Date("2026-12-15T15:00:00Z")).toISOString(), "2026-12-15T05:00:00.000Z");
   // Sin fecha (prendido antes de esto): el tope de siempre.
   assert.equal(enviosPorVuelta(null, new Date("2026-12-15T13:00:00Z")), ENVIOS_POR_VUELTA);
+});
+
+test("números de prueba: el 305 712 7409 y el 319 689 2277, con o sin 57; una clienta no", () => {
+  assert.equal(esNumeroDePrueba("573057127409"), true);
+  assert.equal(esNumeroDePrueba("3057127409"), true);
+  assert.equal(esNumeroDePrueba("+57 319 689 2277"), true);
+  assert.equal(esNumeroDePrueba("573102855199"), false);
+  assert.equal(esNumeroDePrueba(null), false);
+  assert.equal(esNumeroDePrueba("2277"), false);
 });
