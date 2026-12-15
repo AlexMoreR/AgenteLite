@@ -287,11 +287,13 @@ async function pedirPropuestas(
   revision: RevisionDelSeguimiento,
   /** Solo el agente de seguimientos: la IA puede empezar con [FOTO]; aquí se quita la marca y se anota si la pidió. */
   fotos?: boolean[],
+  /** Solo el agente de seguimientos: el motivo corto de cada llamada fallida (para mostrarlo en su pantalla). */
+  fallas?: string[],
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
   for (let intento = 0; intento < INTENTOS_MAXIMOS; intento += 1) {
-    const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes);
+    const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes, fallas);
     if (!respuesta) break;
     let texto = limpiarRespuesta(respuesta);
     if (fotos) {
@@ -329,7 +331,7 @@ function limpiarRespuesta(texto: string): string {
 
 type MensajeDelModelo = { role: "user" | "assistant"; content: string };
 
-async function pedirAlModelo(workspaceId: string, sistema: string, mensajes: MensajeDelModelo[]): Promise<string | null> {
+async function pedirAlModelo(workspaceId: string, sistema: string, mensajes: MensajeDelModelo[], fallas?: string[]): Promise<string | null> {
   try {
     const respuesta = await llamarIA({
       workspaceId,
@@ -343,7 +345,10 @@ async function pedirAlModelo(workspaceId: string, sistema: string, mensajes: Men
     });
     return respuesta?.texto.trim() || null;
   } catch (error) {
-    console.warn("[seguimiento-que-escucha] fallo la llamada", error instanceof Error ? error.message : String(error));
+    const causa = error instanceof Error ? error.message : String(error);
+    console.warn("[seguimiento-que-escucha] fallo la llamada", causa);
+    // El mensaje de ErrorDeIA ya viene corto y sin datos sensibles (proveedor, estado y causa; nunca la clave).
+    fallas?.push(causa.slice(0, 240));
     return null;
   }
 }
@@ -510,6 +515,25 @@ export type SeguimientoDelAgente =
   | { enviar: false; motivo: string };
 
 /**
+ * Por qué no salió nada, en palabras que se entiendan en la pantalla del agente (14-dic-2026): si la IA no contestó
+ * (sin saldo, caída) o qué reglas rompió el último texto que escribió.
+ */
+function motivoDelRechazo(
+  propuestas: readonly string[],
+  descartados: ReadonlyArray<{ texto: string; problemas: string[] }>,
+  fallas: readonly string[] = [],
+): string {
+  if (propuestas.length === 0) {
+    return fallas.length ? `la IA no contestó (${fallas[fallas.length - 1]}): no se manda nada` : "la IA no devolvió texto: no se manda nada";
+  }
+  const ultimo = descartados.filter((d) => propuestas.includes(d.texto)).at(-1) ?? descartados.at(-1);
+  const problemas = (ultimo?.problemas ?? []).slice(0, 3).join("; ");
+  return problemas
+    ? `el revisor rechazó los ${propuestas.length} textos de la IA. El último: ${problemas}. No se manda nada`
+    : "el revisor no aprobó ningún texto: no se manda nada";
+}
+
+/**
  * Lo mismo que `redactarSeguimientoQueEscucha`, pero para el agente de seguimientos: lee el chat completo,
  * usa las instrucciones de seguimientos y el revisor de siempre, SIN texto de respaldo. Solo sale un texto
  * que el revisor aprobó y que no se parece a ninguno ya enviado; si no hay ninguno, no sale nada (nunca el
@@ -569,9 +593,10 @@ export async function redactarSeguimientoDelAgente(input: {
       textoAgendado: "",
     };
     const fotos: boolean[] = [];
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos);
+    const fallas: string[] = [];
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas);
     const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
-    if (!elegido.enviar) return { enviar: false, motivo: "el revisor no aprobó ningún texto: no se manda nada" };
+    if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
       return { enviar: false, motivo: "solo había un texto genérico: no se manda nada" };
     }

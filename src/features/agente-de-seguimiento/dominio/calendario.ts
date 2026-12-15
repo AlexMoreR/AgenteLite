@@ -16,6 +16,18 @@ const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 /** Lunes a sábado, de 8 a. m. a 7 p. m. (hora de Bogotá). Fuera de ahí el agente no escribe. */
 export const HORARIO_LABORAL = { desdeHora: 8, hastaHora: 19, diasDeLaSemana: [1, 2, 3, 4, 5, 6] } as const;
 
+/**
+ * Números de prueba de Alexander (14-dic-2026): el agente les escribe a cualquier hora y cualquier día, para probar los
+ * tiempos sin esperar al horario. Con las clientas el horario sigue igual. Son números del negocio, no de clientas.
+ */
+export const NUMEROS_DE_PRUEBA: readonly string[] = ["573196892277", "573057127409"];
+
+export function esNumeroDePrueba(telefono: string | null | undefined): boolean {
+  const digitos = (telefono ?? "").replace(/\D/g, "");
+  if (digitos.length < 10) return false;
+  return NUMEROS_DE_PRUEBA.some((numero) => numero.slice(-10) === digitos.slice(-10));
+}
+
 /** El agente mira a quién escribirle cada 5 minutos (el primer tiempo de la etapa 1 es de 15 minutos). */
 export const MINUTOS_ENTRE_VUELTAS = 5;
 
