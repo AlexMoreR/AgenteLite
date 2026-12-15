@@ -224,7 +224,7 @@ const falso = {
 
 const mocks = {
   "@/lib/prisma": { prisma: falso },
-  "@prisma/client": { Prisma: { DbNull } },
+  "@prisma/client": { Prisma: { DbNull, sql: (...partes) => partes } },
 };
 
 const tableros = cargar("src/features/tableros-inteligentes/services/tableros.ts", mocks);

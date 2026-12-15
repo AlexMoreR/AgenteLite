@@ -16,7 +16,7 @@ const duda = (horas, extra = {}) => ({ pregunta: "¿Azul o rojo?", categoria: "d
 const tarjeta = (numero, dudas = []) => ({ id: `id${numero}`, numero, estado: "PLAN_APROBADO", resultado: { dudasQueSiguen: dudas }, actualizadoEn: new Date(ahora - 1000) });
 
 const mocks = {
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "@/lib/prisma": {
     prisma: {
       tarjetaTablero: {
