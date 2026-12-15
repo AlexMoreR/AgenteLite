@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, MessageCircle, Pencil, Phone, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -31,6 +30,7 @@ import {
   motivoOtroConDetalle,
 } from "../domain/crm-config";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ChatEnVentanaDialog } from "@/features/crm/components/ChatEnVentanaDialog";
 import { toast } from "sonner";
 import { KanbanConfigMenu } from "./KanbanConfigMenu";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -222,6 +222,12 @@ function KanbanDetailModal({
   }, [record.id]);
 
   const nextContact = history?.find((item) => item.nextContactAt)?.nextContactAt ?? null;
+  // "Abrir chat" ya no lleva a Chats: abre la conversación encima del tablero (ChatEnVentanaDialog).
+  const [chatAbierto, setChatAbierto] = React.useState(false);
+
+  if (chatAbierto && record.chatKey) {
+    return <ChatEnVentanaDialog chatKey={record.chatKey} nombre={record.name} onClose={onClose} />;
+  }
 
   return (
     <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -255,15 +261,10 @@ function KanbanDetailModal({
               movió la etapa y por qué) y llamarla desde el celular. */}
           <div className="flex items-center gap-2">
             {record.chatKey ? (
-              <Link
-                href={`/cliente/chats?chatKey=${encodeURIComponent(record.chatKey)}`}
-                className="flex-1"
-              >
-                <Button size="sm" className="w-full gap-1.5">
-                  <MessageCircle className="h-4 w-4" />
-                  Abrir chat
-                </Button>
-              </Link>
+              <Button size="sm" className="flex-1 gap-1.5" onClick={() => setChatAbierto(true)}>
+                <MessageCircle className="h-4 w-4" />
+                Abrir chat
+              </Button>
             ) : null}
             {/* Con el numero tapado (modo monitoreo) no hay a quien llamar. */}
             {record.number.includes("*") ? null : (

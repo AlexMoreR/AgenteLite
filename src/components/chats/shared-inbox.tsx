@@ -109,6 +109,7 @@ import {
 import { esperaPorClave, type EsperaDeChats } from "@/features/chats/domain/espera-de-chats";
 import { leerEspera, leerOrdenDeBandeja } from "@/features/chats/domain/filtros-de-bandeja";
 import { ConversationPanel, type EnvioTerminado } from "./chat-conversation-panel";
+import { useChatEnVentana } from "./chat-en-ventana";
 import {
   contarNuevosAlFinal,
   debeBajarAlFinal,
@@ -2216,6 +2217,8 @@ export function SharedInbox({
   // En movil la lista y el chat son dos vistas y esta bandera decide cual se ve. Sale del chat
   // abierto (misma fuente unica), no del servidor: hay chat abierto => se ve el chat.
   const mobileConversationActive = Boolean(selectedConversationKey);
+  // Abierto desde el Kanban (chat-en-ventana.ts): solo la conversación, sin la lista ni volver.
+  const enVentana = useChatEnVentana();
 
   useEffect(() => {
     if (selectedConversation && !selectedConversation.isPreview) {
@@ -4873,10 +4876,14 @@ export function SharedInbox({
     <>
     <div
       className={`chat-inbox-grid flex h-full min-h-0 flex-1 flex-col gap-0 overflow-clip md:grid ${
-        hasSidebar ? "md:grid-cols-[250px_360px_minmax(0,1fr)]" : "md:grid-cols-[380px_minmax(0,1fr)]"
+        enVentana
+          ? "md:grid-cols-[minmax(0,1fr)]"
+          : hasSidebar
+            ? "md:grid-cols-[250px_360px_minmax(0,1fr)]"
+            : "md:grid-cols-[380px_minmax(0,1fr)]"
       }`}
     >
-      {hasSidebar ? (
+      {hasSidebar && !enVentana ? (
         <div className="hidden chat-inbox-sidebar min-h-0 overflow-hidden rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#171717] p-0 text-white shadow-[0_28px_70px_-42px_rgba(15,23,42,0.42)] md:flex md:h-full">
           <div className="flex min-h-0 w-full flex-col">
             <div className="border-b border-white/8 px-4 py-4">
@@ -4934,6 +4941,7 @@ export function SharedInbox({
         </div>
       ) : null}
 
+      {enVentana ? null : (
       <AppSidebar
         conversationItems={filasConEspera}
         selectedConversationId={selectedConversationId}
@@ -4964,6 +4972,7 @@ export function SharedInbox({
         listaAtenuada={vistaEnCurso}
         versionDeVista={versionDeVista}
       />
+      )}
 
       <ConversationPanel
         // Clave del panel = clave EFECTIVA del chat (pendiente o de la URL). Antes usaba
@@ -4978,6 +4987,7 @@ export function SharedInbox({
         onEnvioTerminado={handleEnvioTerminado}
         chatSignature={chatSignature}
         backHref={backHrefActual}
+        sinVolver={enVentana}
         composer={effectiveComposer}
         composerHiddenFields={composerHiddenFields}
         hasSettledConversation={hasSettledConversation}

@@ -329,6 +329,8 @@ const CHAT_MESSAGES_BACKGROUND_OVERLAY_STYLE = {
 
 type ConversationPanelProps = {
   backHref: string;
+  /** En la ventana del Kanban no hay lista a la que volver: la flecha no sale. */
+  sinVolver?: boolean;
   composer: SharedInboxProps["composer"];
   composerHiddenFields: Array<{ name: string; value: string }>;
   hasSettledConversation: boolean;
@@ -492,6 +494,7 @@ const CLAVE_BARRA_VISIBLE = "chat:barra-de-acciones";
 
 export const ConversationPanel = memo(function ConversationPanel({
   backHref,
+  sinVolver = false,
   composer,
   composerHiddenFields,
   hasSettledConversation,
@@ -2235,6 +2238,7 @@ export const ConversationPanel = memo(function ConversationPanel({
             ) : (
             <div className="flex min-w-0 items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
+                {sinVolver ? null : (
                 <Link
                   href={backHref}
                   prefetch={false}
@@ -2256,6 +2260,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                 >
                   <ArrowLeft className="h-6 w-6" />
                 </Link>
+                )}
                 <div
                   className={`flex min-w-0 items-center gap-3 transition-opacity duration-200 ease-out ${
                     hasSettledConversation ? "opacity-100" : "opacity-80"
