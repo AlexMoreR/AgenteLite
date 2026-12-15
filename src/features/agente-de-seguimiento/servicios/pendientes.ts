@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
+import { ordenarPorPrioridad } from "../dominio/prioridad";
 import type { Etapa } from "../dominio/tiempos";
 import type { CandidatoDeSeguimiento } from "./candidatos";
 
@@ -51,21 +52,23 @@ export type PendienteGuardado = {
 export async function leerPendientes(workspaceId: string, limite: number): Promise<{ total: number; filas: PendienteGuardado[] }> {
   const [total, filas] = await Promise.all([
     prisma.seguimientoPendiente.count({ where: { workspaceId } }),
+    // Todas (es una tabla chica, una fila por chat) para mostrarlas en el orden en que saldrían: el de la cola.
     prisma.seguimientoPendiente.findMany({
       where: { workspaceId },
-      orderBy: { inicioDelSilencio: "desc" },
-      take: limite,
       select: { conversationId: true, cliente: true, asesoraNombre: true, producto: true, etapa: true, toque: true, inicioDelSilencio: true },
     }),
   ]);
+  const enOrden = ordenarPorPrioridad(
+    filas.map((f) => ({ ...f, etapaDelChat: f.etapa === 1 || f.etapa === 2 || f.etapa === 3 ? (f.etapa as Etapa) : null })),
+  ).slice(0, limite);
   return {
     total,
-    filas: filas.map((f) => ({
+    filas: enOrden.map((f) => ({
       conversationId: f.conversationId,
       cliente: f.cliente,
       asesora: f.asesoraNombre,
       producto: f.producto,
-      etapa: f.etapa === 1 || f.etapa === 2 || f.etapa === 3 ? f.etapa : null,
+      etapa: f.etapaDelChat,
       toque: f.toque,
       inicioDelSilencio: f.inicioDelSilencio,
     })),

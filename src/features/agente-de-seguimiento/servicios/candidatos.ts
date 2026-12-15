@@ -18,7 +18,7 @@ import {
   type OpcionesDeEscritura,
   type ResumenDelSeguimiento,
 } from "../dominio/reglas";
-import { silencioMasCortoEnMinutos, toquePorEtapa } from "../dominio/calendario";
+import { prendidoEnDelInterruptor, silencioMasCortoEnMinutos, toquePorEtapa } from "../dominio/calendario";
 import { ETAPAS, type Etapa, type TiemposPorEtapa, TIEMPOS_INICIALES } from "../dominio/tiempos";
 import { leerTiemposDelAgente } from "./ajustes";
 import { etapaDeLaConversacion } from "./etapa";
@@ -43,9 +43,15 @@ export async function agenteDeSeguimientoActivo(workspaceId: string): Promise<bo
   }
 }
 
-export async function guardarInterruptor(workspaceId: string, activo: boolean): Promise<void> {
+/** Guarda el interruptor. Al prenderlo anota `prendidoEn` (el primer día sale poco por vuelta); si ya estaba prendido, la conserva. */
+export async function guardarInterruptor(workspaceId: string, activo: boolean, ahora: Date = new Date()): Promise<void> {
   const key = claveInterruptor(workspaceId);
-  const value = JSON.stringify({ activo });
+  let value = JSON.stringify({ activo: false });
+  if (activo) {
+    const fila = await prisma.appSetting.findUnique({ where: { key } });
+    const prendidoEn = interpretarInterruptor(fila?.value) ? prendidoEnDelInterruptor(fila?.value) : ahora;
+    value = JSON.stringify(prendidoEn ? { activo: true, prendidoEn: prendidoEn.toISOString() } : { activo: true });
+  }
   await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
 

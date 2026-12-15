@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  ENVIOS_POR_VUELTA,
+  ENVIOS_POR_VUELTA_EL_PRIMER_DIA,
   armarNumeros,
   avisaALaAsesora,
   debePasarAPerdido,
   enHorarioLaboral,
+  enviosPorVuelta,
   esVueltaDeEscribir,
   inicioDelDiaEnBogota,
+  prendidoEnDelInterruptor,
+  primerDiaDeEnvios,
   respuestaConInteres,
   silencioMasCortoEnMinutos,
   textoDelAvisoCaliente,
@@ -176,4 +181,23 @@ test("tiempos de fábrica: el primero según el grupo (15 min bienvenida, 1 h co
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(etapa, 2));
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 3));
   }
+});
+
+test("tope del primer día: 5 por vuelta el primer día laboral después de prenderlo, 20 desde el siguiente", () => {
+  // Lunes 14-dic-2026, 7:16 p. m. de Bogotá (00:16 UTC del martes): ya cerró, el primer día es el martes 15.
+  const prendido = new Date("2026-12-15T00:16:00Z");
+  assert.equal(prendidoEnDelInterruptor(JSON.stringify({ activo: true, prendidoEn: prendido.toISOString() }))?.getTime(), prendido.getTime());
+  assert.equal(prendidoEnDelInterruptor(JSON.stringify({ activo: true })), null);
+  assert.equal(prendidoEnDelInterruptor(JSON.stringify({ activo: false, prendidoEn: prendido.toISOString() })), null);
+  assert.equal(prendidoEnDelInterruptor("basura"), null);
+  assert.equal(primerDiaDeEnvios(prendido).toISOString(), "2026-12-15T05:00:00.000Z");
+  assert.equal(enviosPorVuelta(prendido, new Date("2026-12-15T13:00:00Z")), ENVIOS_POR_VUELTA_EL_PRIMER_DIA); // martes 8 a. m.
+  assert.equal(enviosPorVuelta(prendido, new Date("2026-12-15T23:59:00Z")), ENVIOS_POR_VUELTA_EL_PRIMER_DIA);
+  assert.equal(enviosPorVuelta(prendido, new Date("2026-12-16T13:00:00Z")), ENVIOS_POR_VUELTA); // miércoles
+  // Prendido un sábado a las 8 p. m.: el domingo no escribe, el primer día es el lunes.
+  assert.equal(primerDiaDeEnvios(new Date("2026-12-20T01:00:00Z")).toISOString(), "2026-12-21T05:00:00.000Z");
+  // Prendido un martes a las 10 a. m.: ese mismo martes.
+  assert.equal(primerDiaDeEnvios(new Date("2026-12-15T15:00:00Z")).toISOString(), "2026-12-15T05:00:00.000Z");
+  // Sin fecha (prendido antes de esto): el tope de siempre.
+  assert.equal(enviosPorVuelta(null, new Date("2026-12-15T13:00:00Z")), ENVIOS_POR_VUELTA);
 });

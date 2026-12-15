@@ -2,7 +2,9 @@
 //   Parte 1: el redactor de los seguimientos de siempre (follows y reloj del V3) pide a la IA EXACTAMENTE lo mismo y
 //            devuelve EXACTAMENTE lo mismo que antes del agente V2. La huella de referencia sale de correr esta misma
 //            prueba sobre el código de main anterior a #30 (scripts/fixtures/seguimientos-sin-agente.json).
-//   Parte 2: la vuelta del agente con el interruptor apagado no lee chats, no llama a la IA, no manda nada y no escribe.
+//   Parte 2: la vuelta del agente con el interruptor apagado no manda nada, no redacta, no avisa y no toca chats. Desde el
+//            14-dic-2026 (pedido de Alex) cada 15 minutos calcula "Próximos a escribir" de los negocios que ya tocaron el
+//            agente (buscarCandidatos + guardarPendientes): es lo único que hace, para ver la lista antes de prenderlo.
 //   Parte 3: el cron de follows solo cambió un comentario en lo que toca al agente.
 // Correr: npm run test:agente-apagado   (REGENERAR=1 imprime la huella nueva en vez de compararla)
 import assert from "node:assert/strict";
@@ -147,6 +149,7 @@ function cargarEjecutar(prisma) {
     "@/lib/historial-etapa": { registrarCambioDeEtapa: espia("historial") },
     "./candidatos": { BUSQUEDA_COMPLETA: {}, buscarCandidatos: espia("candidatos") },
     "./ajustes": { leerTiemposDelAgente: espia("ajustes.tiempos") },
+    "./pendientes": { guardarPendientes: espia("pendientes.guardar", 0) },
   });
 }
 
@@ -159,16 +162,24 @@ const APAGADOS = {
   "filas con 'false'": [{ key: "agente-area:seguimiento:ws-1", value: "false" }],
   "filas vacías o raras": [{ key: "agente-area:seguimiento:ws-1", value: "" }, { key: "agente-area:seguimiento:ws-2", value: "quizas" }, { key: "agente-area:seguimiento:ws-3", value: null }],
 };
+const SOLO_LA_LISTA = new Set(["candidatos", "pendientes.guardar"]);
 for (const [nombre, filas] of Object.entries(APAGADOS)) {
-  await prueba(`agente apagado (${nombre}): la vuelta no lee chats, no usa la IA y no manda nada, a ninguna hora`, async () => {
+  await prueba(`agente apagado (${nombre}): la vuelta no manda nada, no redacta ni avisa; solo arma "Próximos a escribir"`, async () => {
     for (const hora of HORAS) {
       filasDelInterruptor = filas;
       lecturas.length = 0;
       llamadas.length = 0;
       const resultado = await ejecutar.correrAgenteDeSeguimiento(hora);
-      assert.deepEqual(resultado, { negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0 });
-      assert.deepEqual(lecturas, ["appSetting.findMany"], "solo lee el interruptor");
-      assert.deepEqual(llamadas, [], "ni WhatsApp, ni IA, ni avisos, ni nada más");
+      const tocaLista = hora.getUTCMinutes() % 15 === 0 && filas.length > 0;
+      const negocios = new Set(filas.map((f) => f.key.slice("agente-area:seguimiento:".length))).size;
+      assert.deepEqual(resultado, {
+        negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0,
+        vistasPrevias: tocaLista ? negocios : 0,
+      });
+      assert.ok(lecturas.every((l) => l === "appSetting.findMany"), `solo lee AppSetting: ${lecturas}`);
+      assert.ok(llamadas.every((l) => SOLO_LA_LISTA.has(l)), `ni WhatsApp, ni redactor, ni avisos: ${llamadas}`);
+      assert.equal(llamadas.filter((l) => l === "pendientes.guardar").length, tocaLista ? negocios : 0);
+      if (!tocaLista) assert.deepEqual(llamadas, [], "fuera de la vuelta de la lista no hace nada");
     }
   });
 }

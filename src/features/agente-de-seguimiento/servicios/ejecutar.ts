@@ -17,8 +17,10 @@ import {
   avisaALaAsesora,
   debePasarAPerdido,
   enHorarioLaboral,
+  enviosPorVuelta,
   esVueltaDeEscribir,
   inicioDelDiaEnBogota,
+  prendidoEnDelInterruptor,
   respuestaConInteres,
   textoDelAvisoCaliente,
 } from "../dominio/calendario";
@@ -46,8 +48,10 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
 
 export const ORIGEN_DEL_MENSAJE = "agente-de-seguimiento";
 const PREFIJO_INTERRUPTOR = "agente-area:seguimiento:";
-/** Tope de envíos por vuelta: lo que sobra sale en la vuelta siguiente (5 minutos después). */
-const ENVIOS_POR_VUELTA = 20;
+const PREFIJO_TIEMPOS = "agente-seguimiento:tiempos:";
+const PREFIJO_INSTRUCCIONES = "agente-seguimiento:instrucciones:";
+/** Con el agente apagado, cada cuántos minutos se vuelve a calcular "Próximos a escribir" (solo la lista: no manda nada). */
+const MINUTOS_ENTRE_VISTAS_PREVIAS = 15;
 const DIAS_PARA_RESPONDER = 62; // cubre "Perdido a los X días" (hasta 60)
 const MS_DIA = 86_400_000;
 
@@ -59,6 +63,8 @@ export type ResultadoDeLaVuelta = {
   respondieron: number;
   calientes: number;
   perdidos: number;
+  /** Negocios con el agente apagado a los que se les recalculó "Próximos a escribir". */
+  vistasPrevias: number;
 };
 
 function esChoqueDeUnico(error: unknown): boolean {
@@ -71,8 +77,47 @@ async function negociosConElAgentePrendido(): Promise<string[]> {
   return filas.filter((fila) => interpretarInterruptor(fila.value)).map((fila) => fila.key.slice(PREFIJO_INTERRUPTOR.length));
 }
 
+/**
+ * Los negocios con el agente APAGADO pero que ya lo tocaron (movieron el interruptor o guardaron tiempos o instrucciones):
+ * para ellos se calcula la lista "Próximos a escribir" antes de prenderlo. Un negocio que nunca abrió el agente no gasta IA.
+ */
+async function negociosParaVistaPrevia(prendidos: readonly string[]): Promise<string[]> {
+  const filas = await prisma.appSetting.findMany({
+    where: {
+      OR: [
+        { key: { startsWith: PREFIJO_INTERRUPTOR } },
+        { key: { startsWith: PREFIJO_TIEMPOS } },
+        { key: { startsWith: PREFIJO_INSTRUCCIONES } },
+      ],
+    },
+    select: { key: true },
+  });
+  const negocios = new Set<string>();
+  for (const { key } of filas) {
+    for (const prefijo of [PREFIJO_INTERRUPTOR, PREFIJO_TIEMPOS, PREFIJO_INSTRUCCIONES]) {
+      if (key.startsWith(prefijo)) negocios.add(key.slice(prefijo.length));
+    }
+  }
+  return [...negocios].filter((workspaceId) => workspaceId && !prendidos.includes(workspaceId));
+}
+
+/** Con el agente apagado: solo guarda a quién le escribiría (la pantalla lo muestra). No manda nada ni toca chats. */
+async function guardarVistaPrevia(workspaceId: string, ahora: Date): Promise<number> {
+  const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
+  return guardarPendientes(workspaceId, todos, ahora);
+}
+
 export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promise<ResultadoDeLaVuelta> {
-  const resultado: ResultadoDeLaVuelta = { negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0 };
+  const resultado: ResultadoDeLaVuelta = {
+    negocios: 0,
+    enviados: 0,
+    bloqueados: 0,
+    fallidos: 0,
+    respondieron: 0,
+    calientes: 0,
+    perdidos: 0,
+    vistasPrevias: 0,
+  };
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
   const tocaEscribir = esVueltaDeEscribir(ahora) && enHorarioLaboral(ahora);
@@ -96,6 +141,19 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
         workspaceId,
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+  if (ahora.getUTCMinutes() % MINUTOS_ENTRE_VISTAS_PREVIAS === 0) {
+    for (const workspaceId of await negociosParaVistaPrevia(negocios)) {
+      try {
+        await guardarVistaPrevia(workspaceId, ahora);
+        resultado.vistasPrevias += 1;
+      } catch (error) {
+        console.warn("[agente-de-seguimiento] no se pudo calcular la vista previa", {
+          workspaceId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
   return resultado;
@@ -122,6 +180,9 @@ async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ en
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono));
   if (pendientes.length === 0) return cuenta;
+  // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
+  const interruptor = await prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } }).catch(() => null);
+  const tope = enviosPorVuelta(prendidoEnDelInterruptor(interruptor?.value), ahora);
 
   const canales = await prisma.whatsAppChannel.findMany({
     where: { id: { in: [...new Set(pendientes.map((c) => c.channelId as string))] }, workspaceId, purpose: "SALES" },
@@ -135,7 +196,7 @@ async function escribirLosToques(workspaceId: string, ahora: Date): Promise<{ en
   const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
 
   for (const candidato of pendientes) {
-    if (cuenta.enviados >= ENVIOS_POR_VUELTA) break;
+    if (cuenta.enviados >= tope) break;
     if (yaRecibieronHoy.has(candidato.conversationId)) continue; // máximo uno por clienta al día
     const instancia = instanciaDe.get(candidato.channelId as string);
     if (!instancia) continue; // solo líneas de ventas conectadas

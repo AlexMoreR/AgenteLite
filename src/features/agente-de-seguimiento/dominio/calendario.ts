@@ -41,6 +41,41 @@ export function inicioDelDiaEnBogota(fecha: Date): Date {
   return new Date(local - (((local % MS_DIA) + MS_DIA) % MS_DIA) - DESFASE_BOGOTA_MS);
 }
 
+/** Tope de envíos por vuelta (cada 5 minutos): lo que sobra sale en la vuelta siguiente. */
+export const ENVIOS_POR_VUELTA = 20;
+/** El primer día que escribe después de prenderlo, para no mandar de golpe todo lo que estaba esperando. */
+export const ENVIOS_POR_VUELTA_EL_PRIMER_DIA = 5;
+
+/** Cuándo se prendió (la fila del interruptor guarda `prendidoEn`); null si no lo dice (prendido antes del 14-dic-2026). */
+export function prendidoEnDelInterruptor(valor: string | null | undefined): Date | null {
+  try {
+    const leido = JSON.parse(valor ?? "") as { activo?: unknown; prendidoEn?: unknown } | null;
+    if (!leido || typeof leido !== "object" || leido.activo !== true || typeof leido.prendidoEn !== "string") return null;
+    const fecha = new Date(leido.prendidoEn);
+    return Number.isFinite(fecha.getTime()) ? fecha : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Medianoche (Bogotá, en UTC) del primer día laboral en que puede escribir después de prenderlo. */
+export function primerDiaDeEnvios(prendidoEn: Date): Date {
+  let dia = inicioDelDiaEnBogota(prendidoEn);
+  for (let i = 0; i < 8; i += 1) {
+    const diaDeLaSemana = enBogota(dia).getUTCDay();
+    const cierre = dia.getTime() + HORARIO_LABORAL.hastaHora * MS_HORA;
+    if ((HORARIO_LABORAL.diasDeLaSemana as readonly number[]).includes(diaDeLaSemana) && prendidoEn.getTime() < cierre) return dia;
+    dia = new Date(dia.getTime() + MS_DIA);
+  }
+  return dia;
+}
+
+/** El tope de esta vuelta: 5 el primer día laboral después de prenderlo, 20 desde el siguiente. */
+export function enviosPorVuelta(prendidoEn: Date | null, ahora: Date): number {
+  if (!prendidoEn) return ENVIOS_POR_VUELTA;
+  return inicioDelDiaEnBogota(ahora).getTime() <= primerDiaDeEnvios(prendidoEn).getTime() ? ENVIOS_POR_VUELTA_EL_PRIMER_DIA : ENVIOS_POR_VUELTA;
+}
+
 /** El silencio más corto que le toca a alguna etapa: antes de eso no hace falta ni clasificar el chat. */
 export function silencioMasCortoEnMinutos(tiempos: TiemposPorEtapa): number {
   return Math.min(...([1, 2, 3] as const).flatMap((etapa) => tiempos.etapas[etapa].map(enMinutos)));
