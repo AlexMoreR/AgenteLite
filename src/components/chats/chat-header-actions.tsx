@@ -57,6 +57,13 @@ const VIDA_DEL_CANDADO_LOCAL_MS = 60_000;
 const candadoLocal = new Map<string, { valor: string | null; en: number }>();
 const candadoEnVuelo = new Set<string>();
 const oyentesDelCandado = new Set<() => void>();
+/*
+  El boton del candado "No reasignar" va oculto (Alex, 14-dic-2026: "dejalo oculto, no es necesario
+  ahi"). La regla sigue entera en el servidor: un candado que ya estaba prendido vence solo a las
+  24 h. Volver a mostrarlo es poner esto en true.
+*/
+const MOSTRAR_EL_CANDADO = false;
+
 function avisarCandado() {
   for (const oyente of oyentesDelCandado) oyente();
 }
@@ -227,7 +234,7 @@ export function ChatHeaderActions({
         ) : null}
         <InterruptorDeIA conversationId={conversationId} automationPaused={automationPaused} source={source} />
         {source === "agent" ? <InterruptorDeSeguimientos key={conversationId} conversationId={conversationId} /> : null}
-        {conCandado ? (
+        {MOSTRAR_EL_CANDADO && conCandado ? (
           <BotonDelCandado
             conversationId={conversationId}
             stage={stage}
@@ -296,7 +303,7 @@ export function BarraDeAccionesEnSilueta() {
       <Skeleton className="h-[1.15rem] w-8 rounded-full" />
       <span className="mx-0.5 h-5 w-px bg-border" />
       <Skeleton className={`${ALTO_DE_LA_BARRA} w-8 rounded-lg`} />
-      <Skeleton className={SILUETA_DEL_CANDADO} />
+      {MOSTRAR_EL_CANDADO ? <Skeleton className={SILUETA_DEL_CANDADO} /> : null}
       <div className={CLASES_SALIDAS_FIJAS}>
         <FlechitaHayMas />
         <span className="mx-0.5 h-5 w-px bg-border" />
@@ -363,7 +370,7 @@ export function BarraDeAccionesDelChat({
       {source === "agent" ? <InterruptorDeSeguimientos key={conversationId} conversationId={conversationId} conEtiqueta /> : null}
       <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <AssignChatControl conversationId={conversationId} assignee={assignee} source={source} compacto />
-      {source === "agent" && noReasignarAt !== undefined ? (
+      {MOSTRAR_EL_CANDADO && source === "agent" && noReasignarAt !== undefined ? (
         <BotonDelCandado
           conversationId={conversationId}
           stage={stage}

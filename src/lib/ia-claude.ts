@@ -37,6 +37,12 @@ export type PedidoIA = {
   mensajes?: MensajeIA[];
   imagenes?: string[];
   maxTokens?: number;
+  /**
+   * Sin pensar antes de contestar (14-dic-2026). Haiku 5.5 piensa por defecto y ese pensamiento sale del mismo
+   * `maxTokens`: con un tope chico se lo gasta entero pensando y devuelve el texto vacío. Solo se manda a Haiku (los
+   * Sonnet/Opus nuevos rechazan apagarlo).
+   */
+  sinPensar?: true;
   /** Pide un objeto JSON (true: si no vuelve uno que se pueda leer es un error; "suave": se limpia si se puede y, si no, vuelve el texto tal cual). Se le indica al modelo y la respuesta vuelve ya limpia (sin cercas de código ni texto alrededor). */
   json?: boolean | "suave";
   temperatura?: number;
@@ -254,8 +260,10 @@ export async function llamarClaudeConUso(clave: string, pedido: PedidoIA): Promi
 ${INSTRUCCION_JSON}` : pedido.sistema;
   const cuerpo: Record<string, unknown> = { max_tokens: pedido.maxTokens ?? 1024, system: sistema, messages: mensajes };
   if (pedido.modeloClaude) cuerpo.model = pedido.modeloClaude;
+  if (pedido.sinPensar && String(cuerpo.model ?? MODELO_CLAUDE).includes("haiku")) cuerpo.thinking = { type: "disabled" };
   const datos = await pedirAClaude(clave, cuerpo, { origen, timeoutMs: pedido.timeoutMs });
   const texto = textoDeClaude(datos);
+  if (!texto && datos.stop_reason) console.warn(`[ia] ${origen}: claude no devolvió texto (stop_reason ${datos.stop_reason})`);
   const uso = { entrada: datos.usage?.input_tokens ?? 0, salida: datos.usage?.output_tokens ?? 0 };
   if (!pedido.json) return { texto, ...uso };
   const json = extraerJson(texto);

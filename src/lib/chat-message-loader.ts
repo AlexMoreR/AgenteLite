@@ -283,6 +283,8 @@ export async function loadAgentConversationDetail(input: {
             // El id hace falta para saber por que numero sale una llamada hecha desde este chat.
             id: true,
             evolutionInstanceName: true,
+            // El nombre (Ventas 1, Admin...) va al encabezado del chat. Nada de claves.
+            name: true,
             // Sin los datos del canal: ver el tipo LoadedAgentConversationDetail.
           },
         },

@@ -1265,6 +1265,7 @@ export default async function ClienteChatsPage({ searchParams }: PageProps) {
     avatarUrl?: string | null;
     contactId?: string | null;
     contactName?: string | null;
+    channelName?: string | null;
     automationPaused?: boolean;
     loadMoreHref?: string | null;
     loadMoreCursor?: string | null;
@@ -1373,6 +1374,8 @@ export default async function ClienteChatsPage({ searchParams }: PageProps) {
       avatarUrl: selectedUnified.avatarUrl ?? null,
       contactId: selectedContactId,
       contactName: selectedUnified.label,
+      // La linea del chat (Ventas 1, Ventas 2, Admin) para el encabezado.
+      channelName: selectedUnified.channelName ?? null,
       automationPaused: detail?.automationPaused ?? selectedAgentConversation?.automationPaused ?? false,
       cacheKey: selectedUnified.key,
       messages: hasRealMessages ? detailMessages! : previewMessages,
@@ -1431,6 +1434,8 @@ export default async function ClienteChatsPage({ searchParams }: PageProps) {
       avatarUrl: selectedUnified.avatarUrl ?? null,
       contactId: selectedUnified.contactId ?? null,
       contactName: selectedUnified.label,
+      // La linea del chat (Ventas 1, Ventas 2, Admin) para el encabezado.
+      channelName: selectedUnified.channelName ?? null,
       automationPaused: Boolean(officialChatsData.selectedConversation?.automationPaused),
       cacheKey: selectedUnified.key,
       messages: hasRealMessages ? detailMessages : previewMessages,

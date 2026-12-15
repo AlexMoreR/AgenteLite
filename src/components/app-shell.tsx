@@ -38,6 +38,7 @@ import type { AdminModuleKey } from "@/lib/admin-modules";
 import { cn } from "@/lib/utils";
 import { fijarDuenoDelGuardado } from "@/components/chats/guardado-local/dueno";
 import { useBuscadorAPantallaCompleta } from "@/components/chats/busqueda-de-chats-store";
+import { useChatEnVentana } from "@/components/chats/chat-en-ventana";
 
 type InitialUser = {
   name?: string | null;
@@ -267,6 +268,7 @@ export function AppShell({
   const isAgentWorkspacePath = pathname.startsWith("/cliente/agentes/");
   const isChatWorkspacePath = pathname.startsWith("/cliente/chats");
   const hasActiveChatConversation = Boolean(isChatWorkspacePath && searchParams.get("chatKey")?.trim());
+  const chatEnVentana = useChatEnVentana();
 
   /*
     En Chats el breadcrumb esta apagado (en el celular competia por el ancho con la conversacion).
@@ -283,6 +285,25 @@ export function AppShell({
   */
   if (firstSegment === "reunion") {
     return <main className="min-h-dvh w-full">{children}</main>;
+  }
+
+  /*
+    El chat abierto en la ventana del Kanban (ver chat-en-ventana.ts): solo la conversación, sin el
+    menú ni el encabezado de la app. El altavoz va igual, para que los mensajes entren al instante;
+    el sonido y las notificaciones no, que ya los pone la pantalla de afuera (sonarían dos veces).
+  */
+  if (user && isChatWorkspacePath && chatEnVentana) {
+    return (
+      <>
+        <MobileKeyboardViewport />
+        {chatRealtimeWorkspaceId ? (
+          <ChatsOfficialRealtime enabled workspaceId={chatRealtimeWorkspaceId} userId={chatRealtimeUserId} />
+        ) : null}
+        <main className="flex h-[var(--app-viewport-height,100dvh)] w-full min-w-0 flex-col overflow-hidden">
+          {children}
+        </main>
+      </>
+    );
   }
 
   if (showTopMenu) {

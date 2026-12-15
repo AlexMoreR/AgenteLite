@@ -40,6 +40,7 @@ import {
   Workflow,
   FolderOpen,
   X,
+  MessageCircle,
   UserRound,
 } from "lucide-react";
 
@@ -329,6 +330,10 @@ const CHAT_MESSAGES_BACKGROUND_OVERLAY_STYLE = {
 
 type ConversationPanelProps = {
   backHref: string;
+  /** En la ventana del Kanban no hay lista a la que volver: la flecha no sale. */
+  sinVolver?: boolean;
+  /** La linea del chat (Ventas 1, Ventas 2, Admin), al lado de la asesora en el encabezado. */
+  nombreDeLaLinea?: string | null;
   composer: SharedInboxProps["composer"];
   composerHiddenFields: Array<{ name: string; value: string }>;
   hasSettledConversation: boolean;
@@ -492,6 +497,8 @@ const CLAVE_BARRA_VISIBLE = "chat:barra-de-acciones";
 
 export const ConversationPanel = memo(function ConversationPanel({
   backHref,
+  sinVolver = false,
+  nombreDeLaLinea = null,
   composer,
   composerHiddenFields,
   hasSettledConversation,
@@ -2235,6 +2242,7 @@ export const ConversationPanel = memo(function ConversationPanel({
             ) : (
             <div className="flex min-w-0 items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
+                {sinVolver ? null : (
                 <Link
                   href={backHref}
                   prefetch={false}
@@ -2256,6 +2264,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                 >
                   <ArrowLeft className="h-6 w-6" />
                 </Link>
+                )}
                 <div
                   className={`flex min-w-0 items-center gap-3 transition-opacity duration-200 ease-out ${
                     hasSettledConversation ? "opacity-100" : "opacity-80"
@@ -2343,6 +2352,15 @@ export const ConversationPanel = memo(function ConversationPanel({
                                 renderedConversation.assignedTo?.email ||
                                 "Sin asignar"}
                             </span>
+                          </span>
+                        </>
+                      ) : null}
+                      {nombreDeLaLinea ? (
+                        <>
+                          <span aria-hidden className="shrink-0">·</span>
+                          <span className="flex shrink-0 items-center gap-1" title="Línea de WhatsApp">
+                            <MessageCircle className="size-3.5 shrink-0" />
+                            <span className="text-foreground/80">{nombreDeLaLinea}</span>
                           </span>
                         </>
                       ) : null}

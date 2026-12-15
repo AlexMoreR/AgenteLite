@@ -28,6 +28,26 @@ export function esNumeroDePrueba(telefono: string | null | undefined): boolean {
   return NUMEROS_DE_PRUEBA.some((numero) => numero.slice(-10) === digitos.slice(-10));
 }
 
+/**
+ * El seguimiento de los 15 minutos (el primero de las que solo recibieron la bienvenida) sale a cualquier hora (Alex,
+ * 14-dic-2026): si la clienta escribe de noche, a los 15 minutos le llega igual. Los demás, solo en horario. Fuera del
+ * horario solo sale si está fresco: hasta una hora después del último mensaje de la clienta. Uno que se venció en la
+ * tarde no sale a las 9 p. m.: espera al horario como los demás.
+ */
+export const MINUTOS_PARA_EL_PRIMERO_DE_NOCHE = 60;
+
+export function esElPrimeroDeLaBienvenida(toque: number | null): boolean {
+  return toque === codigoDelToque(1, 1);
+}
+
+/** ¿Este toque puede salir fuera del horario? Los números de prueba siempre; el de los 15 minutos, si está fresco. */
+export function saleFueraDeHorario(c: { toque: number | null; inicioDelSilencio: Date; telefono: string | null }, ahora: Date): boolean {
+  if (esNumeroDePrueba(c.telefono)) return true;
+  if (!esElPrimeroDeLaBienvenida(c.toque)) return false;
+  const minutos = (ahora.getTime() - c.inicioDelSilencio.getTime()) / 60_000;
+  return minutos >= 0 && minutos <= MINUTOS_PARA_EL_PRIMERO_DE_NOCHE;
+}
+
 /** El agente mira a quién escribirle cada 5 minutos (el primer tiempo de la etapa 1 es de 15 minutos). */
 export const MINUTOS_ENTRE_VUELTAS = 5;
 

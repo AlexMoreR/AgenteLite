@@ -340,6 +340,8 @@ async function pedirAlModelo(workspaceId: string, sistema: string, mensajes: Men
       mensajes: mensajes.map((m) => ({ rol: m.role, texto: m.content })),
       temperatura: 0.5,
       maxTokens: 400,
+      // Con 400 de tope, Haiku 5.5 se lo gastaba pensando y devolvía el texto vacío (todo salía rechazado).
+      sinPensar: true,
       modeloOpenAI: MODELO,
       timeoutMs: PLAZO_MS,
     });

@@ -234,7 +234,7 @@ export async function revisarAntiBloqueo(input: {
    * `etapa`: con `dueno` en false, igual se frena si la etapa está cerrada (los toques que salen a
    * propósito con el chat en manos de la asesora: "Tras asesora: …").
    */
-  medidas: { dueno: boolean; tope: boolean; etapa?: boolean };
+  medidas: { dueno: boolean; tope: boolean; etapa?: boolean; sinHorario?: boolean };
   /** Solo el reloj del V3: desde cuándo está callado el chat (para la espera de la apertura). */
   silencioDesde?: Date | null;
   ahora?: Date;
@@ -248,8 +248,8 @@ export async function revisarAntiBloqueo(input: {
     return { enviar: true, conversationId: input.conversationId ?? null };
   }
 
-  // 2. Horario.
-  if (config.horario.activo) {
+  // 2. Horario. `sinHorario`: el seguimiento de los 15 minutos del agente de seguimientos sale a cualquier hora.
+  if (config.horario.activo && !input.medidas.sinHorario) {
     if (input.silencioDesde) {
       const desde = esperaDeHorarioV3({
         ahora,
