@@ -79,6 +79,19 @@ export function MedicionDelAgente({ datos, rango, pestana }: { datos: DatosDeLaM
             ))}
           </div>
 
+          {datos.formatos.some((formato) => formato.formato === "Flujo" && formato.enviados > 0) ? (
+            <ItemGroup className="gap-2">
+              {datos.formatos.map((formato) => (
+                <Item key={formato.formato} variant="muted" size="xs" className="flex-wrap">
+                  <ItemTitle>{formato.formato}</ItemTitle>
+                  <ItemContent className="min-w-0 text-right text-sm tabular-nums">
+                    {formato.enviados} enviados · {formato.porcentajeQueRespondio}% respondió · {formato.ventas} ventas
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          ) : null}
+
           {datos.tasas.length > 0 ? (
             <ItemGroup className="gap-2">
               {datos.tasas.map((tasa) => (

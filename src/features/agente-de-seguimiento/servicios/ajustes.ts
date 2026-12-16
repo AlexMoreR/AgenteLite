@@ -7,6 +7,7 @@ import {
   type CambioGuardado,
   type Guardado,
 } from "../dominio/ajustes-versionados";
+import { FLUJOS_INICIALES, erroresDeLosFlujos, leerFlujosCrudos, mismosFlujos, type FlujosPorEtapa } from "../dominio/flujos";
 import { INSTRUCCIONES_DE_FABRICA, erroresDeLasInstrucciones, limpiarInstrucciones } from "../dominio/instrucciones";
 import {
   TIEMPOS_INICIALES,
@@ -50,6 +51,16 @@ export const AJUSTE_TIEMPOS: Definicion<TiemposPorEtapa> = {
   leerValor: leerTiemposCrudos,
   errores: erroresDeLosTiempos,
   iguales: mismosTiempos,
+};
+
+export const AJUSTE_FLUJOS: Definicion<FlujosPorEtapa> = {
+  nombre: "flujos",
+  clave: (workspaceId) => `agente-seguimiento:flujos:${workspaceId}`,
+  claveHistorial: (workspaceId) => `agente-seguimiento:flujos-historial:${workspaceId}`,
+  inicial: FLUJOS_INICIALES,
+  leerValor: leerFlujosCrudos,
+  errores: erroresDeLosFlujos,
+  iguales: mismosFlujos,
 };
 
 function leerGuardado<T>(definicion: Definicion<T>, crudo: string | null | undefined): Guardado<T> | null {
@@ -214,3 +225,6 @@ export async function leerTiemposDelAgente(workspaceId: string): Promise<Tiempos
   const tiempos = normalizarTiempos(await leerAjusteParaUsar(workspaceId, AJUSTE_TIEMPOS));
   return erroresDeLosTiempos(tiempos).length ? TIEMPOS_INICIALES : tiempos;
 }
+
+/** Los flujos conectados a cada etapa, siempre válidos (si lo guardado no sirve, los de fábrica). */
+export const leerFlujosDelAgente = (workspaceId: string) => leerAjusteParaUsar(workspaceId, AJUSTE_FLUJOS);

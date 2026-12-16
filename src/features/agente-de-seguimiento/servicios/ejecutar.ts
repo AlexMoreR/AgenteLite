@@ -1,3 +1,4 @@
+import type { FlowStep } from "@/lib/agent-product-flow";
 import { avisarAsesorPorWhatsApp } from "@/features/agente-v3/servicios/avisos";
 import { MOTIVO_SIN_RESPUESTA } from "@/features/crm/domain/descarte-tras-seguimientos";
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
@@ -31,7 +32,10 @@ import {
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
 import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
+import type { Etapa } from "../dominio/tiempos";
+import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
 import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./resolver-el-chat";
@@ -174,7 +178,11 @@ async function sigueEncendido(workspaceId: string): Promise<boolean> {
    Escribir
 ------------------------------------------------------------------------------------------------ */
 
-type PlanDelMensaje = { tipo: "texto"; texto: string } | { tipo: "foto"; imageUrl: string; texto: string };
+type PlanDelMensaje =
+  | { tipo: "texto"; texto: string }
+  | { tipo: "foto"; imageUrl: string; texto: string }
+  /** Un flujo del CRM (fotos y videos); `texto` es la pregunta corta que va después ("" = ninguna). */
+  | { tipo: "flujo"; flujo: FlujoPosible; pasos: FlowStep[]; texto: string };
 
 async function escribirLosToques(
   workspaceId: string,
@@ -331,8 +339,13 @@ async function escribirUno(
     if (esChoqueDeUnico(error)) return "SALTADO";
     throw error;
   }
-  const cerrar = async (estado: "ENVIADO" | "BLOQUEADO" | "FALLIDO", datos: { texto?: string | null; motivo?: string | null } = {}) => {
-    await prisma.seguimientoDelAgente.update({ where: { id: filaId }, data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null } }).catch(() => null);
+  const cerrar = async (
+    estado: "ENVIADO" | "BLOQUEADO" | "FALLIDO",
+    datos: { texto?: string | null; motivo?: string | null; flujo?: string | null } = {},
+  ) => {
+    await prisma.seguimientoDelAgente
+      .update({ where: { id: filaId }, data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null, flujo: datos.flujo ?? null } })
+      .catch(() => null);
     return estado;
   };
 
@@ -343,46 +356,65 @@ async function escribirUno(
   const escribio = await prisma.message.count({
     where: { conversationId: c.conversationId, direction: "INBOUND", createdAt: { gt: c.inicioDelSilencio }, type: { not: "SYSTEM" } },
   });
-  if (escribio > 0) return cerrar("BLOQUEADO", { texto: plan.texto, motivo: "la clienta escribió mientras se redactaba" });
+  if (escribio > 0) return cerrar("BLOQUEADO", { texto: plan.texto || null, motivo: "la clienta escribió mientras se redactaba" });
 
-  try {
-    const enviado =
-      plan.tipo === "foto"
-        ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: c.telefono as string, imageUrl: plan.imageUrl, caption: plan.texto })
-        : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: c.telefono as string, text: plan.texto });
-    const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
-    const datos = {
-      workspaceId,
-      conversationId: c.conversationId,
-      channelId: c.channelId as string,
-      contactId: c.contactId,
-      direction: "OUTBOUND" as const,
-      type: plan.tipo === "foto" ? ("IMAGE" as const) : ("TEXT" as const),
-      status: "SENT" as const,
-      content: plan.texto,
-      ...(plan.tipo === "foto" ? { mediaUrl: plan.imageUrl } : {}),
-      sentAt: new Date(),
-      rawPayload: { source: ORIGEN_DEL_MENSAJE, toque, evolution: enviado } as never,
-    };
-    // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
-    if (externalId) {
-      await prisma.message.upsert({
-        where: { channelId_externalId: { channelId: c.channelId as string, externalId } },
-        create: { ...datos, externalId },
-        update: { ...datos, externalId },
+  // Un flujo (fotos y videos del CRM): sale primero, y después la pregunta corta si la hay. Cuenta como el mensaje del día.
+  let flujoMandado: string | null = null;
+  let avisoDelFlujo: string | null = null;
+  if (plan.tipo === "flujo") {
+    const resultado = await mandarElFlujo(
+      plan.pasos,
+      { workspaceId, conversationId: c.conversationId, channelId: c.channelId as string, contactId: c.contactId, instancia, telefono: c.telefono as string },
+      plan.flujo.nombre,
+    );
+    if (resultado.enviados === 0) return cerrar("FALLIDO", { texto: plan.texto || null, motivo: resultado.error ?? "no salió el flujo" });
+    flujoMandado = plan.flujo.nombre;
+    avisoDelFlujo = resultado.error;
+  }
+
+  if (plan.tipo !== "flujo" || plan.texto) {
+    try {
+      const enviado =
+        plan.tipo === "foto"
+          ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: c.telefono as string, imageUrl: plan.imageUrl, caption: plan.texto })
+          : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: c.telefono as string, text: plan.texto });
+      const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
+      const datos = {
+        workspaceId,
+        conversationId: c.conversationId,
+        channelId: c.channelId as string,
+        contactId: c.contactId,
+        direction: "OUTBOUND" as const,
+        type: plan.tipo === "foto" ? ("IMAGE" as const) : ("TEXT" as const),
+        status: "SENT" as const,
+        content: plan.texto,
+        ...(plan.tipo === "foto" ? { mediaUrl: plan.imageUrl } : {}),
+        sentAt: new Date(),
+        rawPayload: { source: ORIGEN_DEL_MENSAJE, toque, evolution: enviado } as never,
+      };
+      // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
+      if (externalId) {
+        await prisma.message.upsert({
+          where: { channelId_externalId: { channelId: c.channelId as string, externalId } },
+          create: { ...datos, externalId },
+          update: { ...datos, externalId },
+        });
+      } else {
+        await prisma.message.create({ data: datos });
+      }
+    } catch (error) {
+      console.error("[agente-de-seguimiento] no se pudo enviar", {
+        conversationId: c.conversationId,
+        error: error instanceof Error ? error.message : String(error),
       });
-    } else {
-      await prisma.message.create({ data: datos });
+      const motivo = `no salió: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300);
+      // El flujo ya le llegó a la clienta: el toque cuenta como enviado y la pregunta que faltó queda anotada.
+      if (!flujoMandado) return cerrar("FALLIDO", { texto: plan.texto, motivo });
+      avisoDelFlujo = `salió el flujo pero no la pregunta (${motivo})`.slice(0, 300);
     }
-  } catch (error) {
-    console.error("[agente-de-seguimiento] no se pudo enviar", {
-      conversationId: c.conversationId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return cerrar("FALLIDO", { texto: plan.texto, motivo: `no salió: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300) });
   }
   await marcarEnvioAutomatico({ workspaceId, lineaId: c.channelId, ahora }).catch(() => null);
-  const estado = await cerrar("ENVIADO", { texto: plan.texto });
+  const estado = await cerrar("ENVIADO", { texto: plan.texto || null, flujo: flujoMandado, motivo: avisoDelFlujo });
   // Etapa 3 (cotización enfriada): además se avisa a la asesora dueña del lead para que le mande un audio.
   if (c.etapaDelChat !== null && avisaALaAsesora(c.etapaDelChat)) await avisarCotizacionEnfriada(workspaceId, c);
   // Sale de la bandeja hasta que la clienta responda o toque el siguiente (salvo venta, etapa 3 o asesora en 24 h).
@@ -427,19 +459,47 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
 export async function armarElMensaje(workspaceId: string, c: Pick<CandidatoDeSeguimiento, "conversationId" | "etapaDelChat">): Promise<PlanDelMensaje | { motivo: string }> {
   // La IA lee el chat completo y decide: texto, o la foto del producto con su precio del catálogo.
   const foto = await fotoDelProducto(workspaceId, c.conversationId);
+  const etapa = c.etapaDelChat ?? 2;
+  const flujos = await flujosParaElChat(workspaceId, c.conversationId, etapa);
   const redactado = await redactarSeguimientoDelAgente({
     workspaceId,
     conversationId: c.conversationId,
-    etapa: c.etapaDelChat ?? 2,
+    etapa,
     puedeMandarFoto: foto !== null,
+    flujosPosibles: flujos.map((f) => ({ id: f.id, nombre: f.nombre })),
   });
   if (!redactado.enviar) return { motivo: redactado.motivo };
+  // La IA eligió un flujo (solo vale uno de los posibles): sale el flujo y, si la hay, su pregunta corta ya revisada.
+  const elegido = redactado.flujo ? flujos.find((f) => f.id === redactado.flujo?.id) : undefined;
+  if (elegido) return { tipo: "flujo", flujo: { id: elegido.id, nombre: elegido.nombre }, pasos: elegido.pasos, texto: redactado.texto };
+  if (redactado.texto === "") return { motivo: "la IA no escribió texto: no se manda nada" };
   if (redactado.foto && foto) {
     const texto = `*${foto.nombre}*${foto.precio ? ` - ${foto.precio}` : ""}\n${redactado.texto}`;
     if (revisarAntesDeEnviar(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
     return { motivo: "la puerta de envío rechazó el texto de la foto: no se manda nada" };
   }
   return { tipo: "texto", texto: redactado.texto };
+}
+
+/**
+ * Los flujos que la IA puede mandar en este chat: los conectados a su etapa, que existen en el CRM, tienen pasos y no se le han
+ * mandado ya (ni el agente ni una asesora). Nunca lanza: si algo falla, no hay flujos y sale texto, como antes.
+ */
+async function flujosParaElChat(workspaceId: string, conversationId: string, etapa: Etapa): Promise<Array<FlujoPosible & { pasos: FlowStep[] }>> {
+  try {
+    const conectados = await leerFlujosDelAgente(workspaceId);
+    if ((conectados[etapa] ?? []).length === 0) return [];
+    const [disponibles, yaEnviados] = await Promise.all([leerFlujosDelCrm(workspaceId), flujosYaEnviados(workspaceId, conversationId)]);
+    const posibles = flujosPosibles({ etapa, conectados, disponibles, yaEnviados });
+    const conPasos = await Promise.all(posibles.map(async (p) => ({ ...p, pasos: await pasosDelFlujo(workspaceId, p.id) })));
+    return conPasos.filter((p) => p.pasos.length > 0);
+  } catch (error) {
+    console.warn("[agente-de-seguimiento] no se pudieron leer los flujos; sale texto", {
+      conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
 }
 
 /** La foto y el precio del producto del chat, del catálogo. null si el chat no tiene producto activo con foto. */

@@ -31,7 +31,13 @@ function Numero({ titulo, valor }: { titulo: string; valor: number }) {
 export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: DatosDelPanel; vistaPrevia: boolean }) {
   return (
     <div className="space-y-4">
-      <TarjetaDelAgenteDeSeguimiento activo={datos.activo} instrucciones={datos.instrucciones} tiempos={datos.tiempos} />
+      <TarjetaDelAgenteDeSeguimiento
+        activo={datos.activo}
+        instrucciones={datos.instrucciones}
+        tiempos={datos.tiempos}
+        flujos={datos.flujos}
+        flujosDisponibles={datos.flujosDisponibles}
+      />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Numero titulo="Enviados (7 días)" valor={datos.ultimos7Dias.enviados} />
@@ -61,6 +67,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                       <span className="break-words font-medium">{proximo.cliente}</span>
                       <Badge variant="outline">Etapa {proximo.etapa ?? "—"}</Badge>
                       <Badge variant="secondary">{proximo.toque}</Badge>
+                      {proximo.flujo ? <Badge variant="secondary">Flujo: {proximo.flujo}</Badge> : null}
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">
                       {proximo.asesora ?? "Sin asesora"} · {hora(proximo.silencioDesde)}
@@ -68,7 +75,9 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                     <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">
                       {proximo.texto
                         ? `${proximo.conFoto ? "Foto del producto con su precio: " : ""}${proximo.texto}`
-                        : (proximo.sinTexto ?? "—")}
+                        : proximo.flujo
+                          ? "—"
+                          : (proximo.sinTexto ?? "—")}
                     </ItemDescription>
                   </ItemContent>
                 </Item>
@@ -96,6 +105,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                       <span className="break-words font-medium">{envio.cliente}</span>
                       {envio.etapa ? <Badge variant="outline">Etapa {envio.etapa}</Badge> : null}
                       <Badge variant="secondary">{envio.toque}</Badge>
+                      {envio.flujo ? <Badge variant="secondary">Flujo: {envio.flujo}</Badge> : null}
                     </ItemTitle>
                     <ItemDescription className="line-clamp-none break-words">{hora(envio.enviadoEn)}</ItemDescription>
                     <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">{envio.texto ?? "—"}</ItemDescription>
