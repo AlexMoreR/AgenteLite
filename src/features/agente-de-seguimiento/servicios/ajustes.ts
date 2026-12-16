@@ -114,6 +114,16 @@ export async function leerAjusteParaUsar<T>(workspaceId: string, definicion: Def
   }
 }
 
+/** La versión vigente del ajuste, para guardarla en cada envío. Nunca lanza: roto o sin base = null (no se sabe). */
+export async function leerVersionDelAjuste<T>(workspaceId: string, definicion: Definicion<T>): Promise<number | null> {
+  try {
+    const fila = await prisma.appSetting.findUnique({ where: { key: definicion.clave(workspaceId) } });
+    return leerGuardado(definicion, fila?.value)?.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function leerHistorialDelAjuste<T>(workspaceId: string, definicion: Definicion<T>): Promise<CambioGuardado<T>[]> {
   const fila = await prisma.appSetting.findUnique({ where: { key: definicion.claveHistorial(workspaceId) } });
   return leerHistorialGuardado(definicion, fila?.value);

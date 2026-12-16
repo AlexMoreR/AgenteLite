@@ -23,6 +23,7 @@ import { instruccionesParaElPedido } from "@/features/seguimientos/dominio/instr
 import { armarPedidoDelAgente, separarMarcaDeFoto } from "@/features/agente-de-seguimiento/dominio/pedido-del-agente";
 import type { Etapa } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import { leerInstruccionesDelAgente } from "@/features/agente-de-seguimiento/servicios/ajustes";
+import { leerLeccionesDelAgente } from "@/features/agente-de-seguimiento/servicios/lecciones";
 import { leerInstruccionesParaRedactar } from "@/features/seguimientos/services/instrucciones-de-seguimiento";
 
 /**
@@ -554,13 +555,15 @@ export async function redactarSeguimientoDelAgente(input: {
     const chat = await leerConversacion(input.workspaceId, input.conversationId);
     if (!chat) return { enviar: false, motivo: "conversación no encontrada" };
 
-    const [producto, libro, yaEnviados, instrucciones, instruccionesDelAgente] = await Promise.all([
+    const [producto, libro, yaEnviados, instrucciones, instruccionesDelAgente, lecciones] = await Promise.all([
       leerProducto(input.workspaceId, chat.productoId),
       leerLibro(input.workspaceId).catch(() => null),
       seguimientosYaEnviados(input.conversationId),
       leerInstruccionesParaRedactar(input.workspaceId),
       // Lo que Alexander le escribió al agente: se lee antes de CADA mensaje.
       leerInstruccionesDelAgente(input.workspaceId),
+      // Lo que aprendió la revisión semanal (#44); sin lecciones el pedido queda igual que antes.
+      leerLeccionesDelAgente(input.workspaceId),
     ]);
     const comoHablamos = quitarTemaDeEnvioYPago(libro?.comoHablamos).trim();
     const descripcion = quitarTemaDeEnvioYPago(producto?.descripcion).trim();
@@ -584,6 +587,7 @@ export async function redactarSeguimientoDelAgente(input: {
       personalizadas: instruccionesParaElPedido(instrucciones, chat.productoId, paso),
       etapa: input.etapa,
       instruccionesDelAgente,
+      lecciones,
       puedeMandarFoto: input.puedeMandarFoto,
     });
     const revision: RevisionDelSeguimiento = {

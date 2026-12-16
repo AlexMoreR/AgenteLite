@@ -8,6 +8,7 @@ import { procesarTandasDeCampanas } from "@/features/campanas/services/campaigns
 import { purgeOldWebhookEventLogs } from "@/lib/webhook-log-retention";
 import { ejecutarSeguimientosV3 } from "@/features/agente-v3/servicios/seguimientos";
 import { correrAgenteDeSeguimiento } from "@/features/agente-de-seguimiento/servicios/ejecutar";
+import { correrRevisionSemanal } from "@/features/agente-de-seguimiento/servicios/revision-semanal";
 import { avisarClientesEsperando } from "@/features/agente-v3/servicios/cliente-esperando";
 import { rescatarMensajesSinDecidir } from "@/features/agente-v3/servicios/rescate-de-mensajes";
 import { revisarListoParaPagar } from "@/features/listo-para-pagar/servicios/listo-para-pagar";
@@ -109,6 +110,21 @@ async function handleCron(request: Request) {
     agenteDeSeguimiento = (await conCandado("agente-de-seguimiento", correrAgenteDeSeguimiento)) ?? null;
   } catch (error) {
     console.error("[cron/follows] agente de seguimiento error", error);
+  }
+
+  /*
+    Revisión semanal del agente de seguimientos (#44): los lunes (hora de Colombia), en los negocios con el agente PRENDIDO, Claude Sonnet
+    compara la versión actual de las instrucciones contra la anterior y anota las lecciones. No escribe a ninguna clienta. Minuto 29,
+    en segundo plano y best-effort.
+  */
+  if (new Date().getMinutes() === 29) {
+    after(async () => {
+      try {
+        await conCandado("agente-de-seguimiento-revision-semanal", correrRevisionSemanal);
+      } catch (error) {
+        console.error("[cron/follows] revisión semanal del agente de seguimiento error", error);
+      }
+    });
   }
 
   /*
