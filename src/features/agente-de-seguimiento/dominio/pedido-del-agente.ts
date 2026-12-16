@@ -8,6 +8,7 @@
 import { armarPedidoDeSeguimiento } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 
 import { bloqueDeInstrucciones } from "./instrucciones";
+import { bloqueDeLecciones, type Leccion } from "./lecciones";
 import type { Etapa } from "./tiempos";
 
 type EntradaDelPedido = Parameters<typeof armarPedidoDeSeguimiento>[0];
@@ -23,11 +24,11 @@ const GUIA_DE_LA_ETAPA: Record<Etapa, string> = {
 const REGLA_DE_LA_FOTO = `Si lo mejor es mandar la foto del producto con su precio, empieza tu respuesta con ${MARCA_DE_FOTO} y sigue con una línea corta. El nombre, el precio y la foto los pone el sistema desde el catálogo: no los escribas tú.`;
 
 export function armarPedidoDelAgente(
-  entrada: EntradaDelPedido & { etapa: Etapa; instruccionesDelAgente: string | null | undefined; puedeMandarFoto: boolean },
+  entrada: EntradaDelPedido & { etapa: Etapa; instruccionesDelAgente: string | null | undefined; puedeMandarFoto: boolean; lecciones?: readonly Leccion[] | null },
 ): { instrucciones: string; contexto: string } {
-  const { etapa, instruccionesDelAgente, puedeMandarFoto, ...resto } = entrada;
+  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, ...resto } = entrada;
   const base = armarPedidoDeSeguimiento(resto);
-  const arriba = [bloqueDeInstrucciones(instruccionesDelAgente), GUIA_DE_LA_ETAPA[etapa], puedeMandarFoto ? REGLA_DE_LA_FOTO : null].filter(
+  const arriba = [bloqueDeInstrucciones(instruccionesDelAgente), bloqueDeLecciones(lecciones), GUIA_DE_LA_ETAPA[etapa], puedeMandarFoto ? REGLA_DE_LA_FOTO : null].filter(
     (parte): parte is string => Boolean(parte),
   );
   return {

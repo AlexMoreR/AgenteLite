@@ -31,7 +31,7 @@ import {
 import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
 import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
-import { leerTiemposDelAgente } from "./ajustes";
+import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
 import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./resolver-el-chat";
@@ -76,7 +76,7 @@ function esChoqueDeUnico(error: unknown): boolean {
 }
 
 /** Los negocios que tienen el agente PRENDIDO (sin fila o con otro valor = apagado). */
-async function negociosConElAgentePrendido(): Promise<string[]> {
+export async function negociosConElAgentePrendido(): Promise<string[]> {
   const filas = await prisma.appSetting.findMany({ where: { key: { startsWith: PREFIJO_INTERRUPTOR } }, select: { key: true, value: true } });
   return filas.filter((fila) => interpretarInterruptor(fila.value)).map((fila) => fila.key.slice(PREFIJO_INTERRUPTOR.length));
 }
@@ -302,6 +302,11 @@ async function escribirUno(
 
   // Se reserva la fila ANTES de redactar y de mandar: es lo que garantiza "una sola vez por silencio".
   let filaId: string;
+  // Con qué versión de las instrucciones y de los tiempos se escribe este toque (#44); null = no se pudo leer.
+  const [versionInstrucciones, versionTiempos] = await Promise.all([
+    leerVersionDelAjuste(workspaceId, AJUSTE_INSTRUCCIONES),
+    leerVersionDelAjuste(workspaceId, AJUSTE_TIEMPOS),
+  ]);
   try {
     const fila = await prisma.seguimientoDelAgente.create({
       data: {
@@ -316,6 +321,8 @@ async function escribirUno(
         etapa: c.etapa,
         producto: c.producto,
         estado: "PROPUESTO",
+        versionInstrucciones,
+        versionTiempos,
       },
       select: { id: true },
     });

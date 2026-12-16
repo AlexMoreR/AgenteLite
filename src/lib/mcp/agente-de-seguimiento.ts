@@ -26,6 +26,7 @@ import {
   leerHistorialDelAjuste,
   volverAjuste,
 } from "@/features/agente-de-seguimiento/servicios/ajustes";
+import { versionesDeInstrucciones } from "@/features/agente-de-seguimiento/servicios/versiones";
 import { prisma } from "@/lib/prisma";
 
 /*
@@ -84,7 +85,8 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
   {
     name: "historial_de_instrucciones_del_agente_de_seguimientos",
     title: "Historial de las instrucciones del agente de seguimientos",
-    description: "Cada cambio de las instrucciones del agente: versión, fecha, quién y resumen. La versión 0 es sin instrucciones.",
+    description:
+      "Cada cambio de las instrucciones del agente: versión, fecha, quién y resumen, y los números de esa versión: enviados, cuántos respondieron (y %), calientes y ventas. La versión 0 es sin instrucciones.",
     inputSchema: SIN_ARGUMENTOS,
     annotations: SOLO_LECTURA,
   },
@@ -237,14 +239,23 @@ async function cambiarInstrucciones(args: Argumentos, contexto: Contexto) {
 }
 
 async function historialDeInstrucciones(contexto: Contexto) {
-  const [actual, cambios] = await Promise.all([
+  const [actual, cambios, numeros] = await Promise.all([
     leerAjuste(contexto.workspaceId, AJUSTE_INSTRUCCIONES).catch(() => null),
     leerHistorialDelAjuste(contexto.workspaceId, AJUSTE_INSTRUCCIONES),
+    versionesDeInstrucciones(contexto.workspaceId).catch(() => []),
   ]);
+  const numerosDe = new Map(numeros.map((n) => [n.version, n]));
+  const conNumeros = (version: number) => {
+    const n = numerosDe.get(version);
+    return n
+      ? { enviados: n.enviados, respondieron: n.respondieron, porcentaje_que_respondio: n.porcentajeQueRespondio, calientes: n.calientes, ventas: n.ventas }
+      : { enviados: 0, respondieron: 0, porcentaje_que_respondio: 0, calientes: 0, ventas: 0 };
+  };
   return {
     version_actual: actual?.version ?? null,
-    cambios: cambios.map((c) => ({ version: c.version, anterior: c.anterior, fecha: c.fecha, quien: c.quien, resumen: c.resumen })),
-    nota: "La versión 0 es sin instrucciones. Para volver: volver_instrucciones_del_agente_de_seguimientos.",
+    cambios: cambios.map((c) => ({ version: c.version, anterior: c.anterior, fecha: c.fecha, quien: c.quien, resumen: c.resumen, ...conNumeros(c.version) })),
+    version_0: { resumen: "Sin instrucciones", ...conNumeros(0) },
+    nota: "La versión 0 es sin instrucciones. Los números son de los seguimientos enviados con cada versión. Para volver: volver_instrucciones_del_agente_de_seguimientos.",
   };
 }
 

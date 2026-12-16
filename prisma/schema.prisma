@@ -3037,6 +3037,9 @@ model SeguimientoDelAgente {
   avisoCalienteEn   DateTime?
   /// Si este toque resolvió el chat: la misma hora que quedó en Conversation.closedAt (ver dominio/resolver-el-chat.ts).
   resolvioElChatEn  DateTime?
+  /// La versión de las instrucciones y de los tiempos del agente con la que se escribió este toque (#44). null = anterior a guardarla.
+  versionInstrucciones Int?
+  versionTiempos       Int?
   creadoEn          DateTime  @default(now())
 
   @@unique([conversationId, toque, inicioDelSilencio])
