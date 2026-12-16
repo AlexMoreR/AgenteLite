@@ -3040,6 +3040,8 @@ model SeguimientoDelAgente {
   /// La versión de las instrucciones y de los tiempos del agente con la que se escribió este toque (#44). null = anterior a guardarla.
   versionInstrucciones Int?
   versionTiempos       Int?
+  /// El nombre del flujo (fotos y videos del CRM) que se mandó en este toque (#45). null = salió solo texto.
+  flujo                String?
   creadoEn          DateTime  @default(now())
 
   @@unique([conversationId, toque, inicioDelSilencio])

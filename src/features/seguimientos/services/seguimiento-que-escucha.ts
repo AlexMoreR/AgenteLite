@@ -20,6 +20,7 @@ import {
   type TextoElegido,
 } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { instruccionesParaElPedido } from "@/features/seguimientos/dominio/instrucciones-de-seguimiento";
+import { separarMarcaDeFlujo, type FlujoPosible } from "@/features/agente-de-seguimiento/dominio/flujos";
 import { armarPedidoDelAgente, separarMarcaDeFoto } from "@/features/agente-de-seguimiento/dominio/pedido-del-agente";
 import type { Etapa } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import { leerInstruccionesDelAgente } from "@/features/agente-de-seguimiento/servicios/ajustes";
@@ -290,6 +291,8 @@ async function pedirPropuestas(
   fotos?: boolean[],
   /** Solo el agente de seguimientos: el motivo corto de cada llamada fallida (para mostrarlo en su pantalla). */
   fallas?: string[],
+  /** Solo el agente de seguimientos (#45): los flujos que puede mandar; la IA empieza con [FLUJO: nombre]. */
+  flujos?: { posibles: readonly FlujoPosible[]; elegidos: Array<FlujoPosible | null>; soloFlujo: FlujoPosible | null },
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
@@ -297,13 +300,26 @@ async function pedirPropuestas(
     const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes, fallas);
     if (!respuesta) break;
     let texto = limpiarRespuesta(respuesta);
+    let flujo: FlujoPosible | null = null;
+    if (flujos) {
+      const separado = separarMarcaDeFlujo(texto, flujos.posibles);
+      flujo = separado.flujo;
+      texto = separado.texto;
+      // Solo el flujo, sin pregunta: no hay texto que revisar.
+      if (flujo && !texto) {
+        flujos.soloFlujo = flujo;
+        break;
+      }
+    }
     if (fotos) {
       const separado = separarMarcaDeFoto(texto);
       texto = separado.foto && !separado.texto ? TEXTO_DE_LA_FOTO : separado.texto;
-      if (texto) fotos.push(separado.foto);
+      // Con flujo no hay foto del producto: sale el flujo.
+      if (texto) fotos.push(flujo ? false : separado.foto);
     }
     if (!texto) break;
     propuestas.push(texto);
+    flujos?.elegidos.push(flujo);
     // La misma revision que elegirTexto le hace a la IA (negrita, pregunta corta, no pedir apartar).
     const problemas = revisarPropuestaDeLaIA(texto, revision);
     if (!problemas.length) break;
@@ -514,7 +530,16 @@ async function leerProducto(workspaceId: string, productoId: string | null) {
 ------------------------------------------------------------------------------------------------ */
 
 export type SeguimientoDelAgente =
-  | { enviar: true; texto: string; origen: "ia" | "proyecto" | "cierre"; productoId: string | null; foto: boolean }
+  | {
+      enviar: true;
+      /** Con flujo puede ir vacío: se manda solo el flujo, sin pregunta. */
+      texto: string;
+      origen: "ia" | "proyecto" | "cierre";
+      productoId: string | null;
+      foto: boolean;
+      /** El flujo (fotos y videos del CRM) que la IA eligió mandar; null = solo texto. */
+      flujo: FlujoPosible | null;
+    }
   | { enviar: false; motivo: string };
 
 /**
@@ -549,6 +574,8 @@ export async function redactarSeguimientoDelAgente(input: {
   etapa: Etapa;
   /** El chat tiene un producto activo con foto: la IA puede decidir mandarla con su precio. */
   puedeMandarFoto: boolean;
+  /** Los flujos conectados a la etapa que todavía no se le mandaron a este chat (#45). Sin lista = solo texto, como antes. */
+  flujosPosibles?: readonly FlujoPosible[];
 }): Promise<SeguimientoDelAgente> {
   try {
     if (!(await proveedorDeIA(input.workspaceId))) return { enviar: false, motivo: "sin clave de IA: no se manda nada" };
@@ -589,6 +616,7 @@ export async function redactarSeguimientoDelAgente(input: {
       instruccionesDelAgente,
       lecciones,
       puedeMandarFoto: input.puedeMandarFoto,
+      flujos: input.flujosPosibles,
     });
     const revision: RevisionDelSeguimiento = {
       conversacion: chat.lineas,
@@ -600,7 +628,14 @@ export async function redactarSeguimientoDelAgente(input: {
     };
     const fotos: boolean[] = [];
     const fallas: string[] = [];
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas);
+    const flujos = input.flujosPosibles?.length
+      ? { posibles: input.flujosPosibles, elegidos: [] as Array<FlujoPosible | null>, soloFlujo: null as FlujoPosible | null }
+      : undefined;
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos);
+    // El flujo solo, sin pregunta: no hay texto que pasar por el revisor (los candados del texto siguen para el texto).
+    if (flujos?.soloFlujo) {
+      return { enviar: true, texto: "", origen: "ia", productoId: chat.productoId, foto: false, flujo: flujos.soloFlujo };
+    }
     const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
     if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
@@ -609,8 +644,9 @@ export async function redactarSeguimientoDelAgente(input: {
     const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
     if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
     if (revisarAntesDeEnviar(elegido.texto, "").length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
-    const foto = input.puedeMandarFoto && fotos[propuestas.indexOf(elegido.texto)] === true;
-    return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto };
+    const indice = propuestas.indexOf(elegido.texto);
+    const foto = input.puedeMandarFoto && fotos[indice] === true;
+    return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto, flujo: flujos?.elegidos[indice] ?? null };
   } catch (error) {
     console.warn("[agente-de-seguimiento] falló el redactor; no se manda nada", {
       conversationId: input.conversationId,

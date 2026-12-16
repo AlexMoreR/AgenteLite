@@ -1,6 +1,7 @@
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { prisma } from "@/lib/prisma";
 
+import { tasasPorFormato, type TasaDeFormato } from "../dominio/flujos";
 import {
   armarResultados,
   armarSerie,
@@ -21,6 +22,8 @@ export type DatosDeLaMedicion = {
   resultados: FilaDeResultado[];
   conteo: Record<Resultado, number>;
   tasas: TasaDeEtapa[];
+  /** Flujo contra texto: cuántos respondieron de cada uno (#45). */
+  formatos: TasaDeFormato[];
 };
 
 const MAXIMO_DE_ENVIOS = 2000;
@@ -33,7 +36,7 @@ export async function leerMedicion(workspaceId: string, dias: number, ahora: Dat
     where: { workspaceId, fecha: { gte: fechas[0], lte: fechas[fechas.length - 1] } },
     orderBy: { creadoEn: "desc" },
     take: MAXIMO_DE_ENVIOS,
-    select: { fecha: true, conversationId: true, toque: true, etapa: true, producto: true, texto: true, estado: true, creadoEn: true, respondioEn: true, compro: true },
+    select: { fecha: true, conversationId: true, toque: true, etapa: true, producto: true, texto: true, flujo: true, estado: true, creadoEn: true, respondioEn: true, compro: true },
   });
   const serie = armarSerie(filas, fechas);
 
@@ -61,5 +64,11 @@ export async function leerMedicion(workspaceId: string, dias: number, ahora: Dat
     };
   });
   const resultados = armarResultados(envios);
-  return { serie, resultados, conteo: contarPorResultado(resultados), tasas: tasasPorEtapa(envios) };
+  return {
+    serie,
+    resultados,
+    conteo: contarPorResultado(resultados),
+    tasas: tasasPorEtapa(envios),
+    formatos: tasasPorFormato(enviadas),
+  };
 }

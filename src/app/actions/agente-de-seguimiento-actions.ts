@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { leerTiemposCrudos, normalizarTiempos } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import { limpiarInstrucciones } from "@/features/agente-de-seguimiento/dominio/instrucciones";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, guardarAjuste } from "@/features/agente-de-seguimiento/servicios/ajustes";
+import { leerFlujosCrudos } from "@/features/agente-de-seguimiento/dominio/flujos";
+import { AJUSTE_FLUJOS, AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, guardarAjuste } from "@/features/agente-de-seguimiento/servicios/ajustes";
 import { guardarInterruptor } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { getClientWorkspaceAccessForUser } from "@/lib/client-workspace-access";
 import { puedeSupervisar } from "@/lib/permisos-del-equipo";
@@ -56,6 +57,27 @@ export async function guardarInstruccionesDelAgenteAction(texto: string): Promis
       definicion: AJUSTE_INSTRUCCIONES,
       versionLeida: null,
       valorNuevo: limpiarInstrucciones(typeof texto === "string" ? texto : ""),
+      quien: quien.nombre,
+      resumen: "Cambio desde la pantalla",
+    });
+  } catch (error) {
+    if (!ES_IGUAL.test(error instanceof Error ? error.message : "")) return { ok: false, error: mensajeCorto(error) };
+  }
+  revalidatePath("/cliente/agente-de-seguimiento");
+  return { ok: true };
+}
+
+export async function guardarFlujosDelAgenteAction(flujos: unknown): Promise<ResultadoDeGuardar> {
+  const quien = await quienPuede();
+  if (!quien) return { ok: false, error: "Sin permiso." };
+  const leidos = leerFlujosCrudos(flujos);
+  if (!leidos) return { ok: false, error: "Los flujos no son válidos." };
+  try {
+    await guardarAjuste({
+      workspaceId: quien.workspaceId,
+      definicion: AJUSTE_FLUJOS,
+      versionLeida: null,
+      valorNuevo: leidos,
       quien: quien.nombre,
       resumen: "Cambio desde la pantalla",
     });

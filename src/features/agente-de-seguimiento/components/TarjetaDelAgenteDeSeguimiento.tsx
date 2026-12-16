@@ -1,6 +1,6 @@
 "use client";
 
-import { ClockIcon, MoreHorizontalIcon, NotebookPenIcon } from "lucide-react";
+import { ClockIcon, FilmIcon, MoreHorizontalIcon, NotebookPenIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -8,15 +8,17 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
+import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
 import type { TiemposPorEtapa } from "../dominio/tiempos";
+import { FlujosDelAgenteDeSeguimiento } from "./FlujosDelAgenteDeSeguimiento";
 import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
 import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
 import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
 
-type Modal = "instrucciones" | "tiempos" | null;
+type Modal = "instrucciones" | "tiempos" | "flujos" | null;
 
 /**
- * La tarjeta del agente: el interruptor y los tres puntos con "Instrucciones" y "Tiempos", cada uno en su modal
+ * La tarjeta del agente: el interruptor y los tres puntos con "Instrucciones", "Tiempos" y "Flujos", cada uno en su modal
  * (pedido de Alex del 14-dic-2026: antes eran dos tarjetas sueltas en la pantalla).
  * El menú es Base UI: las opciones usan onClick (onSelect se ignora).
  */
@@ -24,10 +26,14 @@ export function TarjetaDelAgenteDeSeguimiento({
   activo,
   instrucciones,
   tiempos,
+  flujos,
+  flujosDisponibles,
 }: {
   activo: boolean;
   instrucciones: string;
   tiempos: TiemposPorEtapa;
+  flujos: FlujosPorEtapa;
+  flujosDisponibles: FlujoDelCrm[];
 }) {
   const [abierto, setAbierto] = useState<Modal>(null);
   const cerrarSi = (abrir: boolean) => {
@@ -58,6 +64,10 @@ export function TarjetaDelAgenteDeSeguimiento({
               <ClockIcon />
               Tiempos
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setAbierto("flujos")}>
+              <FilmIcon />
+              Flujos
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </CardContent>
@@ -78,6 +88,17 @@ export function TarjetaDelAgenteDeSeguimiento({
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto">
             <TiemposDelAgenteDeSeguimiento tiempos={tiempos} />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={abierto === "flujos"} onOpenChange={cerrarSi}>
+        <DialogContent className="flex! max-h-[88vh] flex-col sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Flujos</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto">
+            <FlujosDelAgenteDeSeguimiento flujos={flujos} disponibles={flujosDisponibles} />
           </div>
         </DialogContent>
       </Dialog>

@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 
 import { armarNumeros, type Numeros } from "../dominio/calendario";
 import { descifrarToque, etiquetaDelToque, type Etapa, type TiemposPorEtapa } from "../dominio/tiempos";
-import { leerInstruccionesDelAgente, leerTiemposDelAgente } from "./ajustes";
+import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
+import { leerFlujosDelAgente, leerInstruccionesDelAgente, leerTiemposDelAgente } from "./ajustes";
+import { leerFlujosDelCrm } from "./flujos";
 import { armarElMensaje } from "./ejecutar";
 import { leerPendientes, type PendienteGuardado } from "./pendientes";
 
@@ -20,6 +22,8 @@ export type ProximoAEscribir = {
   silencioDesde: Date;
   /** El texto que mandaría; null = no se calculó (la vista previa se pide aparte porque usa la IA). */
   texto: string | null;
+  /** El flujo (fotos y videos del CRM) que mandaría en vez de un texto; null = ninguno. */
+  flujo: string | null;
   /** true = mandaría la foto del producto con su precio. */
   conFoto: boolean;
   /** Si la vista previa no tiene texto: por qué (el revisor no aprobó nada, etc.). */
@@ -33,6 +37,8 @@ export type EnviadoHoy = {
   etapa: Etapa | null;
   toque: string;
   texto: string | null;
+  /** El nombre del flujo que se mandó en este toque; null = solo texto. */
+  flujo: string | null;
   enviadoEn: Date;
   respuesta: string | null;
   respondioEn: Date | null;
@@ -43,6 +49,9 @@ export type DatosDelPanel = {
   /** El cuadro "Instrucciones" y los tiempos por etapa, tal como están guardados. */
   instrucciones: string;
   tiempos: TiemposPorEtapa;
+  /** Los flujos conectados a cada etapa y los que existen en el CRM para elegir (#45). */
+  flujos: FlujosPorEtapa;
+  flujosDisponibles: FlujoDelCrm[];
   fecha: string;
   proximos: ProximoAEscribir[];
   totalProximos: number;
@@ -56,7 +65,7 @@ const VISTAS_PREVIAS = 5;
 
 const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
 
-export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo" | "instrucciones" | "tiempos">> {
+export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo" | "instrucciones" | "tiempos" | "flujos" | "flujosDisponibles">> {
   const ahora = opciones.ahora ?? new Date();
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
@@ -67,7 +76,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       where: { workspaceId, fecha, estado: "ENVIADO" },
       orderBy: { creadoEn: "desc" },
       take: 100,
-      select: { id: true, conversationId: true, toque: true, texto: true, creadoEn: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+      select: { id: true, conversationId: true, toque: true, texto: true, flujo: true, creadoEn: true, respondioEn: true, avisoCalienteEn: true, compro: true },
     }),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, creadoEn: { gte: desde7 } },
@@ -80,12 +89,14 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   for (const [indice, g] of guardados.filas.entries()) {
     let texto: string | null = null;
     let conFoto = false;
+    let flujo: string | null = null;
     let sinTexto: string | null = null;
     if (opciones.vistaPrevia && indice < VISTAS_PREVIAS) {
       const plan = await armarElMensaje(workspaceId, { conversationId: g.conversationId, etapaDelChat: g.etapa });
       if ("tipo" in plan) {
         texto = plan.texto;
         conFoto = plan.tipo === "foto";
+        flujo = plan.tipo === "flujo" ? plan.flujo.nombre : null;
       } else {
         sinTexto = plan.motivo;
       }
@@ -99,6 +110,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       toque: etiquetaDelToque(g.toque),
       silencioDesde: g.inicioDelSilencio,
       texto,
+      flujo,
       conFoto,
       sinTexto,
     });
@@ -132,6 +144,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       etapa: descifrarToque(fila.toque)?.etapa ?? null,
       toque: etiquetaDelToque(fila.toque),
       texto: fila.texto,
+      flujo: fila.flujo,
       enviadoEn: fila.creadoEn,
       respondioEn: fila.respondioEn,
       respuesta: respuesta ? respuesta.transcripcion?.trim() || respuesta.content?.trim() || `[${respuesta.type.toLowerCase()}]` : null,
@@ -149,7 +162,14 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
 }
 
 /** Los ajustes que se editan en la pantalla: las instrucciones y los tiempos por etapa. */
-export async function leerAjustesDelPanel(workspaceId: string): Promise<{ instrucciones: string; tiempos: TiemposPorEtapa }> {
-  const [instrucciones, tiempos] = await Promise.all([leerInstruccionesDelAgente(workspaceId), leerTiemposDelAgente(workspaceId)]);
-  return { instrucciones, tiempos };
+export async function leerAjustesDelPanel(
+  workspaceId: string,
+): Promise<{ instrucciones: string; tiempos: TiemposPorEtapa; flujos: FlujosPorEtapa; flujosDisponibles: FlujoDelCrm[] }> {
+  const [instrucciones, tiempos, flujos, flujosDisponibles] = await Promise.all([
+    leerInstruccionesDelAgente(workspaceId),
+    leerTiemposDelAgente(workspaceId),
+    leerFlujosDelAgente(workspaceId),
+    leerFlujosDelCrm(workspaceId).catch(() => [] as FlujoDelCrm[]),
+  ]);
+  return { instrucciones, tiempos, flujos, flujosDisponibles: [...flujosDisponibles].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) };
 }
