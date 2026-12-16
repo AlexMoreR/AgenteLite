@@ -5,7 +5,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/comp
 import type { NumerosDeVersion } from "../dominio/versiones";
 import type { VersionesDelAgente as Datos } from "../servicios/versiones";
 
-const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium" }) : "De fábrica");
+const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium" }) : null);
 
 function ListaDeVersiones({ titulo, versiones }: { titulo: string; versiones: NumerosDeVersion[] }) {
   return (
@@ -18,7 +18,7 @@ function ListaDeVersiones({ titulo, versiones }: { titulo: string; versiones: Nu
               <ItemTitle className="max-w-full flex-wrap">
                 <span className="font-medium">v{v.version}</span>
                 {v.esLaActual ? <Badge variant="secondary">Actual</Badge> : null}
-                <span className="text-sm font-normal text-muted-foreground">{fecha(v.desde)}</span>
+                {v.desde ? <span className="text-sm font-normal text-muted-foreground">{fecha(v.desde)}</span> : null}
               </ItemTitle>
               <ItemDescription className="line-clamp-none break-words">{v.resumen}</ItemDescription>
               <ItemDescription className="line-clamp-none break-words tabular-nums">
