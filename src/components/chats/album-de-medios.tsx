@@ -241,8 +241,8 @@ export const AlbumDeMedios = memo(function AlbumDeMedios({
         <div
           className={`w-[300px] max-w-[88%] rounded-[8px] p-[3px] md:max-w-[72%] ${
             outbound
-              ? "rounded-tr-[3px] bg-[var(--chat-out-bubble)] shadow-[0_1px_1px_rgba(15,23,42,0.14)]"
-              : "rounded-tl-[3px] border border-border bg-card shadow-[0_1px_1px_rgba(15,23,42,0.14)]"
+              ? "rounded-tr-[3px] bg-[var(--chat-out-bubble)] shadow-sm"
+              : "rounded-tl-[3px] border border-border bg-card shadow-sm"
           }`}
         >
           <div className="grid grid-cols-2 gap-0.5 overflow-hidden rounded-[6px]">
