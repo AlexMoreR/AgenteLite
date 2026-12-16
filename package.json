@@ -65,6 +65,7 @@
     "test:ia-chat-claude": "npx tsx --test src/lib/ia-chat-claude.test.ts",
     "test:agente-v3-claude": "npx tsx --test src/features/agente-v3/motor/clasificar-claude.test.ts",
     "test:agente-v3-foto": "node scripts/check-agente-v3-foto.mjs",
+    "test:agente-v3-varias-preguntas": "node scripts/check-agente-v3-varias-preguntas.mjs",
     "test:agente-v3-historial": "node scripts/check-agente-v3-historial.mjs",
     "test:v3-mapa": "node scripts/check-v3-mapa.mjs",
     "test:espera-bandeja": "node scripts/check-espera-bandeja.mjs",
