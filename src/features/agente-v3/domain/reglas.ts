@@ -223,6 +223,26 @@ export function temaDeLaRegla(regla: ReglaV3): TemaDePregunta | null {
 }
 
 /**
+ * ¿Es una regla que solo contesta cómo se paga (contraentrega, formas de pago)?
+ *
+ * No es un tema de `TEMAS_DE_PREGUNTA`: la mezcla de temas sigue sin mezclarla. Se usa solo para
+ * completar el turno cuando GANA otra regla (caso Cúcuta, 16-dic-2026: la clienta preguntó
+ * "¿es pago contraentrega?" y ganó "Pide fotos o catálogo"): la respuesta es la que la regla ya
+ * tiene escrita, sin cambiarle el texto.
+ */
+export function esReglaDePago(regla: ReglaV3): boolean {
+  if (regla.cuando.tipo !== "frase" && regla.cuando.tipo !== "intencion") return false;
+  if (regla.entonces.length === 0) return false;
+  if (!regla.entonces.every((accion) => accion.tipo === "mensaje")) return false;
+  const palabras = ["contraentrega", "contra entrega", "formas de pago", "medios de pago", "metodos de pago"];
+  const nombre = normalizar(regla.nombre);
+  if (palabras.some((palabra) => nombraPalabra(nombre, palabra))) return true;
+  if (regla.cuando.tipo !== "frase") return false;
+  const frases = regla.cuando.frases.map(normalizar).join(" | ");
+  return palabras.some((palabra) => nombraPalabra(frases, palabra));
+}
+
+/**
  * Revisa el libro antes de guardarlo.
  *
  * Devuelve problemas en lenguaje de negocio, no errores de programa: quien los va a leer es quien
