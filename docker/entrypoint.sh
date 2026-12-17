@@ -10,6 +10,22 @@ run_deploy() {
   return "$DEPLOY_STATUS"
 }
 
+# respaldo-antes-de-migrar: si hay migraciones pendientes se saca primero una copia completa de la base
+# (docker/respaldo/respaldo.sh antes-de-migrar: pg_dump, la revisa y, si Drive esta configurado, la
+# sube). Si la copia falla NO se migra: el arranque termina con error y el despliegue se revierte.
+# Sin migraciones pendientes se arranca como siempre, sin copia.
+RESPALDO_SCRIPT="${RESPALDO_SCRIPT:-./docker/respaldo/respaldo.sh}"
+ESTADO_MIGRACIONES="$(npx prisma migrate status 2>&1)" || true
+if echo "$ESTADO_MIGRACIONES" | grep -q "have not yet been applied"; then
+  echo "Hay migraciones pendientes: respaldo de la base antes de migrar..."
+  if ! sh "$RESPALDO_SCRIPT" antes-de-migrar; then
+    echo "El respaldo antes de migrar fallo: no se migra."
+    exit 1
+  fi
+else
+  echo "Sin migraciones pendientes: no se hace respaldo."
+fi
+
 if [ "${PRISMA_AUTO_RESOLVE_FAILED_OFFICIAL_API_MIGRATION:-false}" = "true" ]; then
   echo "Running Prisma migrate deploy with auto-recovery..."
   if ! run_deploy; then
