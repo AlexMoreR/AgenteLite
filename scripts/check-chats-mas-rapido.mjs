@@ -327,7 +327,14 @@ function prismaFalso({ tomada }) {
           return async (fn, plazo) => {
             plazos.push(plazo);
             let vencida = false;
-            const respuestas = [[], [], [], [], [], tomada ? [{ id: "t1", tableroId: "b1", antes: "APROBADO", estado: "EN_CURSO" }] : [], [{ id: "t1", ancestros: [] }]];
+            // Se contesta por el texto del SQL y no por el lugar en la fila: el Coordinador suma consultas (candado, sin latido,
+            // vencidas, madres, huérfanas) y un orden fijo se corría cada vez.
+            const respuestaPorSql = (texto) => {
+              if (typeof texto !== "string") return [];
+              if (texto.includes("WITH elegida AS")) return tomada ? [{ id: "t1", tableroId: "b1", antes: "APROBADO", estado: "EN_CURSO" }] : [];
+              if (texto.includes("WITH RECURSIVE sube AS")) return [{ id: "t1", ancestros: [] }];
+              return [];
+            };
             const usar = (uso) => {
               if (vencida) throw new Error(`Transaction API error: ${uso} on an expired transaction`);
             };
@@ -336,7 +343,7 @@ function prismaFalso({ tomada }) {
               {},
               {
                 get: (_t, k) => {
-                  if (k === "$queryRawUnsafe") return async () => (usar("$queryRawUnsafe"), respuestas.shift() ?? []);
+                  if (k === "$queryRawUnsafe") return async (texto) => (usar("$queryRawUnsafe"), respuestaPorSql(texto));
                   if (k === "$executeRawUnsafe") return async () => (usar("$executeRawUnsafe"), 0);
                   return modelosTx[k];
                 },

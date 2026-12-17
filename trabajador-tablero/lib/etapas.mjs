@@ -2730,7 +2730,7 @@ export async function esperarCi(contexto, repo, commit, cwd, reloj) {
     corrida = resultado.codigo === 0 ? (resultado.salida.trim().split(/\s+/).find((palabra) => /^\d+$/.test(palabra)) ?? "") : "";
     if (corrida) break;
     if (Date.now() > limite) return `CI: no apareció la corrida de ${commit.slice(0, 10)} (se revisa la versión)`;
-    await dormir(10_000);
+    await dormir(esperaDeLaConsultaDeCi());
   }
   // Panel "Coordinador en vivo": mientras espera las pruebas automáticas, la tarea figura en GitHub Actions.
   const web = webDeGithub(await urlDelRemoto(repo));
@@ -2817,7 +2817,7 @@ export async function esperarCiDeRama(contexto, repo, commit, cwd, reloj) {
     corrida = resultado.codigo === 0 ? (resultado.salida.trim().split(/\s+/).find((palabra) => /^\d+$/.test(palabra)) ?? "") : "";
     if (corrida) break;
     if (Date.now() > limite) return { estado: "sin_respuesta", motivo: `no apareció la corrida de ${commit.slice(0, 10)}` };
-    await dormir(Math.min(10_000, Math.max(100, limite - Date.now())));
+    await dormir(Math.min(esperaDeLaConsultaDeCi(), Math.max(0, limite - Date.now())));
   }
   const web = webDeGithub(await urlDelRemoto(repo));
   const link = web ? `${web}/actions/runs/${corrida}` : null;
@@ -2858,6 +2858,13 @@ async function versionIncluye(repo, version, commit) {
 }
 
 /** Lo que dice la URL de versión (el campo `campoVersion`), o null si no contesta o no es JSON. */
+// Pausa entre preguntas a /api/version (10 s). TRABAJADOR_VERSION_PASO_MS la agranda: solo las pruebas, con reloj falso, para no
+// hacer 90 preguntas de verdad por cada versión que "no arranca" (15 min de plazo).
+const pasoDeLaVersion = () => {
+  const ms = Number(process.env.TRABAJADOR_VERSION_PASO_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : 10_000;
+};
+
 async function leerVersion(urlVersion, campoVersion) {
   try {
     const respuesta = await fetch(urlVersion, { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(15_000) });
@@ -3051,7 +3058,7 @@ export async function esperarVersion(contexto, repo, commit, reloj, { sinCi = fa
         `Subió a ${repo.ramaBase} y el CI pasó, pero ${urlVersion} sigue diciendo "${ultima || "nada"}" en vez de ${commit.slice(0, 10)} después de ${Math.round((ahora() - desde) / MINUTO)} min: la versión nueva no arrancó.`,
       );
     }
-    await esperar(10_000);
+    await esperar(pasoDeLaVersion());
   }
   if (urlArranque) {
     const arranque = await comprobarArranque(contexto, urlArranque, (arranqueMinutos ?? 3) * MINUTO, reloj);

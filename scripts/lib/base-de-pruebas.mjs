@@ -19,6 +19,10 @@ import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { PGlite } from "@electric-sql/pglite";
 
+// Las pruebas corren siempre en UTC, como el servidor de producción. PGlite y `pg` leen los `timestamp` sin zona con la hora
+// del PC: en un PC en Colombia (UTC-5) las fechas volvían 5 h corridas y las pruebas con horas fijas fallaban solo ahí.
+process.env.TZ = "UTC";
+
 const OID = { int8: 20, int8Arreglo: 1016, numericArreglo: 1231, date: 1082, dateArreglo: 1182, timestamptz: 1184, textoArreglo: 1009 };
 
 function entero8(texto) {

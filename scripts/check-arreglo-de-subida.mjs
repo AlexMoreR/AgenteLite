@@ -88,7 +88,7 @@ let prismaDeLaPrueba = null;
 const prismaQueCambia = new Proxy({}, { get: (_, campo) => prismaDeLaPrueba[campo] });
 const servicio = cargar("src/features/tableros-inteligentes/services/trabajador.ts", {
   "@/lib/prisma": { prisma: prismaQueCambia },
-  "@prisma/client": { Prisma: { DbNull: Symbol("DbNull") } },
+  "@prisma/client": { Prisma: { DbNull: Symbol("DbNull"), sql: (...partes) => partes } },
   "./tableros": { QUIEN_TRABAJADOR: "trabajador:", linkDeLaTarjeta: (id) => `https://crm.test/tablero/${id}` },
 });
 
@@ -137,7 +137,7 @@ function armarServicio() {
       create: async ({ data }) => void intentos.push(data),
     },
     conexionTarjeta: {
-      findMany: async ({ where }) => conexiones.filter((c) => c.tableroId === where.tableroId && c.esDependencia === where.esDependencia),
+      findMany: async ({ where }) => conexiones.filter((c) => c.tableroId === where.tableroId && (where.esDependencia === undefined || c.esDependencia === where.esDependencia)),
       create: async ({ data }) => void conexiones.push(data),
     },
     tableroInteligente: { update: async () => undefined, updateMany: async () => ({ count: 1 }) },
@@ -275,7 +275,7 @@ await prueba("servicio: los otros tipos no cambian (vigilancia no gasta intento 
 
 const avisos = cargar("src/features/tableros-inteligentes/services/avisos-al-dueno.ts", {
   "@/lib/prisma": { prisma: {} },
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "@/lib/evolution": { sendEvolutionTextMessageWithReconnect: async () => assert.fail("no debe mandar WhatsApp") },
   "./aprobacion-automatica": { tareaAprobadaPorElDueno: async () => false },
   "./coordinador-en-vivo": { ultimoLatido: async () => null },

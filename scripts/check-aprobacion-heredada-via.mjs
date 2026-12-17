@@ -120,7 +120,7 @@ await prueba("SQL real (PGlite): VIA_DE_LA_ULTIMA_APROBACION y CONDICION_DE_LA_V
 
 await prueba("trabajador.ts: lo heredado (partes, limpieza, causa externa) copia la vía de la madre y ya no inventa 'pantalla'", () => {
   const codigo = readFileSync("src/features/tableros-inteligentes/services/trabajador.ts", "utf8");
-  assert.equal((codigo.match(/como: "heredada", heredadaDe: actual\.id, \.\.\.\(await viaHeredadaDe\(tx, actual\.id\)\)/g) ?? []).length, 2);
+  assert.equal((codigo.match(/como: "heredada", heredadaDe: actual\.id, \.\.\.\(await viaHeredadaDe\(tx, actual\.id\)\)/g) ?? []).length, 4);
   assert.match(codigo, /const viaDeLaMadre = await viaHeredadaDe\(tx, actual\.id\);/);
   assert.match(codigo, /\.\.\.viaDeLaMadre,/);
   assert.doesNotMatch(codigo, /via: "pantalla",\s*quienNombre: "el dueño \(en la tarjeta madre\)"/);

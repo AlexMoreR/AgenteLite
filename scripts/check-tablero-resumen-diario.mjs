@@ -66,7 +66,7 @@ const enrutador = {
 
 const mocks = {
   "@/lib/prisma": { prisma: falso },
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "@/features/avisos-gravedad/servicios/enrutador": enrutador,
   // "Te toca a ti" falso: lo que hoy espera al dueño. El link es el de verdad (misma forma que tableros.ts).
   "./tableros": {

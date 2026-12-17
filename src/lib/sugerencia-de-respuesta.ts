@@ -516,7 +516,10 @@ async function pedirAlModelo(
       console.warn("[sugerencia] tiempo de espera", `(${PLAZO_MS / 1000} s)`, detalle);
       return { contenido: null, causa: "tiempo de espera" };
     }
-    if (error instanceof ErrorDeIA && error.estado !== null) return { contenido: null, causa: `la IA respondió ${error.estado}` };
+    if (error instanceof ErrorDeIA && error.estado !== null) {
+      console.warn("[sugerencia] la IA respondió", error.estado, detalle);
+      return { contenido: null, causa: `la IA respondió ${error.estado}` };
+    }
     console.warn("[sugerencia] fallo de conexión", detalle);
     return { contenido: null, causa: "fallo de conexión" };
   }

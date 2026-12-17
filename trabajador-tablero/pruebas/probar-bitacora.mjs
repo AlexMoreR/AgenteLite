@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   BITACORA_POR_DEFECTO,
@@ -26,7 +27,7 @@ import {
 import { completarConfig } from "../lib/config.mjs";
 import { promptDeConstruir, promptDelPlan } from "../lib/etapas.mjs";
 
-const RAIZ_DEL_REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+const RAIZ_DEL_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let pruebas = 0;
 async function prueba(nombre, fn) {

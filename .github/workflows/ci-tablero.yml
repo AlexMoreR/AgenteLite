@@ -78,6 +78,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # test:agente-de-sistemas-candado abre pantallas en un Chromium de verdad: sin él falla con NO_SE_PUEDE_PROBAR.
+      - name: Navegador para las pruebas
+        run: npx playwright install --with-deps chromium
+
       - name: Pruebas
         env:
           # Con Docker del runner levanta postgres:<mayor>-alpine (la de producción); sin Docker, falla.

@@ -217,7 +217,7 @@ Object.assign(prismaFalso, falso);
 
 const mocks = {
   "@/lib/prisma": { prisma: prismaFalso },
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "@/lib/evolution": { sendEvolutionTextMessageWithReconnect: async (datos) => void estado.enviados.push(datos) },
   "./aprobacion-automatica": { tareaAprobadaPorElDueno: async () => false },
   "./coordinador-en-vivo": {

@@ -70,6 +70,11 @@ const reemplazos = new Map([
 const sugerencia = cargar(ruta("lib/sugerencia-de-respuesta.ts"), reemplazos);
 const { redactarSugerencia, generarSugerenciaDeRespuesta, ERROR_AL_GENERAR_SUGERENCIA } = sugerencia;
 
+// La IA sale por llamarIA (src/lib/ia-claude.ts): la clave ya no se pasa a redactarSugerencia, sale del entorno. Solo OpenAI
+// (la de esta prueba es falsa y fetch también), sin clave de Claude del servidor, así que no hay a quién más llamar.
+process.env.OPENAI_API_KEY = "falsa";
+delete process.env.ANTHROPIC_API_KEY;
+
 // --- fetch falso: cada prueba dice qué hace la "IA" -----------------------------------------------
 const fetchOriginal = globalThis.fetch;
 let llamadas = 0;
@@ -92,7 +97,6 @@ console.warn = (...partes) => avisos.push(partes.map(String).join(" "));
 
 const redactar = () =>
   redactarSugerencia({
-    apiKey: "falsa",
     comoHablamos: "",
     producto: null,
     catalogo: [],
@@ -109,6 +113,7 @@ const casos = [
       throw errorConNombre("TimeoutError");
     },
     causa: "tiempo de espera",
+    llamadas: 2, // la puerta de la IA (llamarIA) reintenta UNA vez los fallos que pueden pasar solos
   },
   {
     nombre: "fetch lanza AbortError → tiempo de espera",
@@ -116,16 +121,19 @@ const casos = [
       throw errorConNombre("AbortError");
     },
     causa: "tiempo de espera",
+    llamadas: 2, // la puerta de la IA (llamarIA) reintenta UNA vez los fallos que pueden pasar solos
   },
   {
     nombre: "la IA responde 429 → la IA respondió 429",
     ia: () => new Response("{}", { status: 429 }),
     causa: "la IA respondió 429",
+    llamadas: 2,
   },
   {
     nombre: "la IA responde 500 → la IA respondió 500",
     ia: () => new Response("{}", { status: 500 }),
     causa: "la IA respondió 500",
+    llamadas: 2,
   },
   {
     nombre: "fetch lanza TypeError → fallo de conexión",
@@ -133,6 +141,7 @@ const casos = [
       throw new TypeError("fetch failed");
     },
     causa: "fallo de conexión",
+    llamadas: 2,
   },
   {
     nombre: "JSON sin choices[0].message.content → respuesta vacía",
@@ -165,7 +174,7 @@ for (const caso of casos) {
     iaFalsa(caso.ia);
     const resultado = await redactar();
     assert.deepEqual(resultado, { causa: caso.causa });
-    assert.equal(llamadas, caso.llamadas ?? 1, "sin reintentos");
+    assert.equal(llamadas, caso.llamadas ?? 1, "un solo reintento, y solo en los fallos que pueden pasar solos");
     assert.ok(
       avisos.some((linea) => linea.startsWith("[sugerencia]") && linea.includes(caso.causa)),
       `el registro anota la causa con [sugerencia]: ${avisos.join(" | ")}`,

@@ -118,9 +118,9 @@ test("un color sin foto o con la foto perdida no rompe la imagen", async () => {
 });
 
 test("las rutas públicas no pueden salir de public/", () => {
-  assert.ok(rutaEnDisco("/uploads/carta-colores/fotos/a.jpg")?.endsWith("/public/uploads/carta-colores/fotos/a.jpg"));
+  assert.ok(rutaEnDisco("/uploads/carta-colores/fotos/a.jpg")?.replaceAll("\\", "/").endsWith("/public/uploads/carta-colores/fotos/a.jpg"));
   assert.equal(rutaEnDisco("/../package.json"), rutaEnDisco("/package.json"));
-  assert.ok(rutaEnDisco("/%2e%2e/%2e%2e/etc/passwd")?.includes("/public/"), "queda dentro de public/");
+  assert.ok(rutaEnDisco("/%2e%2e/%2e%2e/etc/passwd")?.replaceAll("\\", "/").includes("/public/"), "queda dentro de public/");
   assert.equal(rutaEnDisco("/uploads/%2F..%2F..%2F..%2Fetc"), null);
   assert.equal(rutaEnDisco(""), null);
 });

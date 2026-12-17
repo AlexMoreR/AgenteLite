@@ -1,2 +1,6 @@
 # Los guiones del respaldo corren en Linux (busybox): con CRLF fallan. Siempre LF, tambien en Windows.
 docker/respaldo/*.sh text eol=lf
+
+# Siempre LF en el repo y en el disco, tambien en Windows: varias pruebas leen archivos y comparan texto con 
+.
+* text=auto eol=lf

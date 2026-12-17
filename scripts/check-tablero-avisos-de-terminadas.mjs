@@ -98,7 +98,7 @@ const falso = {
 
 const mocks = {
   "@/lib/prisma": { prisma: falso },
-  "@prisma/client": { Prisma: {} },
+  "@prisma/client": { Prisma: { sql: (...partes) => partes } },
   "@/lib/evolution": {
     sendEvolutionTextMessageWithReconnect: async (datos) => {
       if (estado.fallaElEnvio) throw new Error("línea caída");
