@@ -299,7 +299,7 @@ function copyMessageText(message: SharedInboxMessageItem) {
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
 
-function useLongPress(onLongPress: () => void, enabled: boolean) {
+export function useLongPress(onLongPress: () => void, enabled: boolean) {
   const timerRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   // Un long press termina en "click" cuando el dedo se levanta: hay que tragarselo

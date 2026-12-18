@@ -188,6 +188,8 @@ import type {
 import { FichaDeCotizacion } from "@/features/cotizaciones/components/FichaDeCotizacion";
 import { CHAT_COMPOSER_RECENT_KEY, type ComposerEmojiTab } from "./chat-inbox-emojis";
 import { MessageBubble } from "./chat-message-bubble";
+import { AlbumDeMedios } from "./album-de-medios";
+import { agruparMediosSeguidos } from "./agrupar-medios-seguidos";
 import { extractConversationIdFromKey } from "./chat-inbox-conversation-utils";
 import { useHayMasALaDerecha } from "./use-hay-mas-a-la-derecha";
 import { ChatFloatingDateBadge } from "./chat-floating-date-badge";
@@ -932,6 +934,19 @@ export const ConversationPanel = memo(function ConversationPanel({
   }, [chatDeLaTanda, chatCompleto]);
   const inicioDeLaTanda = recortarTanda ? displayedMessages.length - PRIMERA_TANDA : 0;
   const mensajesDeLaTanda = recortarTanda ? displayedMessages.slice(inicioDeLaTanda) : displayedMessages;
+  /*
+    Fotos y videos seguidos en un cuadrito (issue #49). Una foto en envio, seleccionada o fijada
+    queda suelta, con su burbuja y todas sus acciones.
+  */
+  const elementosDelHilo = useMemo(
+    () =>
+      agruparMediosSeguidos(
+        mensajesDeLaTanda,
+        (mensaje) =>
+          esFotoEnEnvio(mensaje.id) || seleccionados.includes(mensaje.id) || mensajeFijado?.id === mensaje.id,
+      ),
+    [mensajesDeLaTanda, seleccionados, mensajeFijado?.id],
+  );
   /*
     Llego el mensaje real de una foto: se retira la burbuja y se libera su vista previa local
     (quitarFotos tambien borra lo guardado en el navegador, asi otra recarga no la vuelve a traer).
@@ -2649,7 +2664,20 @@ export const ConversationPanel = memo(function ConversationPanel({
                     entran mas mensajes por pantalla, que en el celular es lo que mas cuenta.
                   */}
                   <div className="space-y-1 md:space-y-1.5">
-                    {mensajesDeLaTanda.map((message, index) => (
+                    {elementosDelHilo.map((elemento) => {
+                      if (elemento.tipo === "album") {
+                        return (
+                          <AlbumDeMedios
+                            key={`album:${elemento.medios[0].message.id}`}
+                            medios={elemento.medios}
+                            previousMessage={displayedMessages[inicioDeLaTanda + elemento.indice - 1]}
+                            haySeleccion={seleccionados.length > 0}
+                            onSeleccionar={alternarSeleccion}
+                          />
+                        );
+                      }
+                      const { message, indice: index } = elemento;
+                      return (
                       <MessageBubble
                         key={message.id}
                         message={message}
@@ -2690,7 +2718,8 @@ export const ConversationPanel = memo(function ConversationPanel({
                         avatarUrl={renderedConversation.avatarUrl}
                         contactLabel={renderedConversation.label}
                       />
-                    ))}
+                      );
+                    })}
                     {/*
                       La burbujita de los tres puntos, al final de la conversacion.
 
