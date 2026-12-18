@@ -102,7 +102,7 @@ async function handleCron(request: Request) {
 
   /*
     Agente de seguimientos (T-1277): sube APAGADO. Con el interruptor apagado esta vuelta no lee ni escribe nada.
-    Prendido, escribe cada 5 minutos en horario laboral (según los tiempos de la etapa de cada chat) y mira las respuestas cada 5 minutos.
+    Prendido, escribe cada minuto en horario laboral (cada seguimiento en su minuto, sin fila de uno cada 5 minutos) (según los tiempos de la etapa de cada chat) y mira las respuestas cada 5 minutos.
     Best-effort: si falla, no tumba lo demás.
   */
   let agenteDeSeguimiento: Awaited<ReturnType<typeof correrAgenteDeSeguimiento>> | null = null;

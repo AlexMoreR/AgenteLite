@@ -11,6 +11,11 @@ import {
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
+  horaDeSalida,
+  horaProgramadaDelToque,
+  programadoPara,
+  MINUTOS_ENTRE_VUELTAS,
+  ENVIOS_A_LA_VEZ,
   saleFueraDeHorario,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -118,11 +123,6 @@ test("horario laboral: lunes a sábado de 8 a. m. a 7 p. m. de Bogotá", () => {
   assert.equal(enHorarioLaboral(new Date("2026-12-12T16:00:00.000Z")), true); // sábado 11:00
 });
 
-test("escribe cada 5 minutos", () => {
-  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:00:00.000Z")), true);
-  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:15:30.000Z")), true);
-  assert.equal(esVueltaDeEscribir(new Date("2026-12-11T15:07:00.000Z")), false);
-});
 
 test("máximo uno al día: cuenta el día de Bogotá, no el de UTC", () => {
   assert.equal(inicioDelDiaEnBogota(AHORA).toISOString(), "2026-12-11T05:00:00.000Z");
@@ -214,14 +214,57 @@ test("números de prueba: el 305 712 7409 y el 319 689 2277, con o sin 57; una c
   assert.equal(esNumeroDePrueba("2277"), false);
 });
 
-test("fuera del horario: el de los 15 minutos sale si está fresco; los demás toques y los vencidos de la tarde, no", () => {
-  const ahora = new Date("2026-12-15T02:30:00Z"); // lunes 9:30 p. m. en Colombia
-  const hace = (minutos: number) => new Date(ahora.getTime() - minutos * 60_000);
+
+test("el reloj escribe en cada minuto: ya no hay vuelta de cada 5 minutos", () => {
+  assert.equal(MINUTOS_ENTRE_VUELTAS, 1);
+  for (const minuto of ["00", "01", "07", "15", "59"]) {
+    assert.equal(esVueltaDeEscribir(new Date(`2026-12-11T15:${minuto}:30.000Z`)), true);
+  }
+  assert.ok(ENVIOS_A_LA_VEZ > 1);
+  assert.ok(ENVIOS_POR_VUELTA >= 20); // 20 chats que se vencen juntos salen en la misma vuelta
+});
+
+test("fuera del horario no sale nada a una clienta, ni el de los 15 minutos; los números de prueba sí", () => {
   const clienta = "573102855199";
-  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(16), telefono: clienta }, ahora), true);
-  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(60), telefono: clienta }, ahora), true);
-  assert.equal(saleFueraDeHorario({ toque: 11, inicioDelSilencio: hace(180), telefono: clienta }, ahora), false);
-  assert.equal(saleFueraDeHorario({ toque: 12, inicioDelSilencio: hace(16), telefono: clienta }, ahora), false);
-  assert.equal(saleFueraDeHorario({ toque: 21, inicioDelSilencio: hace(65), telefono: clienta }, ahora), false);
-  assert.equal(saleFueraDeHorario({ toque: 13, inicioDelSilencio: hace(3000), telefono: "573057127409" }, ahora), true);
+  assert.equal(saleFueraDeHorario({ telefono: clienta }), false);
+  assert.equal(saleFueraDeHorario({ telefono: "573057127409" }), true);
+});
+
+test("horaDeSalida: en horario sale en su minuto; de noche o en domingo, a las 8:00 a. m. del siguiente día hábil", () => {
+  const sale = (iso: string) => horaDeSalida(new Date(iso)).toISOString();
+  assert.equal(sale("2026-12-11T15:15:00Z"), "2026-12-11T15:15:00.000Z"); // viernes 10:15, en su minuto
+  assert.equal(sale("2026-12-11T23:59:00Z"), "2026-12-11T23:59:00.000Z"); // viernes 6:59 p. m., aún en horario
+  assert.equal(sale("2026-12-12T00:00:00Z"), "2026-12-12T13:00:00.000Z"); // viernes 7:00 p. m. -> sábado 8:00
+  assert.equal(sale("2026-12-12T06:30:00Z"), "2026-12-12T13:00:00.000Z"); // viernes 1:30 a. m. de madrugada (sábado) -> 8:00 del mismo día
+  assert.equal(sale("2026-12-13T01:00:00Z"), "2026-12-14T13:00:00.000Z"); // sábado 8:00 p. m. -> lunes 8:00 (domingo no)
+  assert.equal(sale("2026-12-13T16:00:00Z"), "2026-12-14T13:00:00.000Z"); // domingo 11:00 -> lunes 8:00
+});
+
+test("nada de lo programado cae entre las 7 p. m. y las 8 a. m. ni en domingo (cada 7 minutos durante dos semanas)", () => {
+  const inicio = new Date("2026-12-11T00:00:00Z").getTime();
+  for (let minutos = 0; minutos < 14 * 24 * 60; minutos += 7) {
+    const salida = horaDeSalida(new Date(inicio + minutos * 60_000));
+    assert.equal(enHorarioLaboral(salida), true, salida.toISOString());
+    assert.ok(salida.getTime() >= inicio + minutos * 60_000);
+  }
+});
+
+test("20 clientas que llegan juntas reciben su seguimiento de 15 minutos en el minuto 15 (no uno cada 5 minutos)", () => {
+  const llegada = new Date("2026-12-11T15:00:00Z"); // viernes 10:00 a. m.
+  const salidas = Array.from({ length: 20 }, () => programadoPara(llegada, 15).getTime());
+  assert.ok(salidas.every((salida) => salida === llegada.getTime() + 15 * 60_000));
+  // Con el reloj cada minuto, todas salen en la vuelta del minuto 15, con tope por vuelta de sobra.
+  assert.ok(esVueltaDeEscribir(new Date(salidas[0])));
+  assert.ok(ENVIOS_POR_VUELTA >= salidas.length);
+});
+
+test("una clienta que escribe a las 6:50 p. m. recibe el de 15 minutos al otro día a las 8:00 a. m., no de noche", () => {
+  const llegada = new Date("2026-12-11T23:50:00Z"); // viernes 6:50 p. m.
+  assert.equal(programadoPara(llegada, 15).toISOString(), "2026-12-12T13:00:00.000Z");
+});
+
+test("horaProgramadaDelToque lee el tiempo de la etapa del toque; un código viejo no tiene hora", () => {
+  const silencio = new Date("2026-12-11T15:00:00Z");
+  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 1), silencio, TIEMPOS_INICIALES)?.toISOString(), "2026-12-11T15:15:00.000Z");
+  assert.equal(horaProgramadaDelToque(7, silencio, TIEMPOS_INICIALES), null);
 });

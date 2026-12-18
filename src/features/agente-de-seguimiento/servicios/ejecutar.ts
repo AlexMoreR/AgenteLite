@@ -21,7 +21,7 @@ import {
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
-  MINUTOS_PARA_EL_PRIMERO_DE_NOCHE,
+  ENVIOS_A_LA_VEZ,
   saleFueraDeHorario,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -44,9 +44,9 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
  *
  * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
- *  - cada 5 minutos, solo en horario laboral, busca a las clientas que dejaron de contestar según los tiempos de su etapa,
+ *  - cada minuto, solo en horario laboral (8 a. m.–7 p. m., lun–sáb; de noche nada, lo vencido sale a las 8:00), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
  *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
- *    lo manda (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
+ *    lo manda en su minuto, de a varios a la vez (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
  *  - pasados los días de "Perdido" sin respuesta, el lead pasa a Perdido.
  * Desde el 14-dic-2026 cada seguimiento enviado RESUELVE el chat (sale de la bandeja) hasta que la clienta responda o
@@ -133,7 +133,7 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
   const tocaEscribir = esVueltaDeEscribir(ahora);
-  // Fuera del horario solo sale el de los 15 minutos (fresco) y lo de los números de prueba (dominio/calendario.ts).
+  // Fuera del horario no sale nada, salvo los números de prueba (dominio/calendario.ts); lo vencido sale a las 8:00.
   const fueraDeHorario = !enHorarioLaboral(ahora);
   const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
   for (const workspaceId of negocios) {
@@ -205,7 +205,7 @@ async function escribirLosToques(
   );
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(
-    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!fueraDeHorario || saleFueraDeHorario(c, ahora))),
+    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!fueraDeHorario || saleFueraDeHorario(c))),
   );
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
@@ -224,49 +224,49 @@ async function escribirLosToques(
   });
   const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
 
-  for (const candidato of pendientes) {
+  // Cada seguimiento sale en su minuto: se escriben de a ENVIOS_A_LA_VEZ a la vez (no uno cada 5 minutos). Con 20 chats
+  // que se vencen juntos salen todos en esta misma vuelta, con segundos de diferencia.
+  const aEscribir = pendientes.filter((candidato) => {
+    if (yaRecibieronHoy.has(candidato.conversationId)) return false; // máximo uno por clienta al día
+    return Boolean(instanciaDe.get(candidato.channelId as string)); // solo líneas de ventas conectadas
+  });
+  for (let desde = 0; desde < aEscribir.length; desde += ENVIOS_A_LA_VEZ) {
     if (cuenta.programados >= tope) break;
-    if (yaRecibieronHoy.has(candidato.conversationId)) continue; // máximo uno por clienta al día
-    const instancia = instanciaDe.get(candidato.channelId as string);
-    if (!instancia) continue; // solo líneas de ventas conectadas
     if (!(await sigueEncendido(workspaceId))) break;
-
-    const estado = await escribirUno(workspaceId, candidato, instancia, ahora);
-    // Un chat que tenía resuelto el agente y cuyo seguimiento no salió vuelve a la bandeja de la asesora.
-    if (reabreSiNoSale(estado, candidato.resueltoPorElAgente)) {
-      await reabrirElChat({
-        workspaceId,
-        conversationId: candidato.conversationId,
-        contactId: candidato.contactId,
-        channelId: candidato.channelId,
-        motivo: "el seguimiento no salió",
-      });
+    const grupo = aEscribir.slice(desde, desde + Math.min(ENVIOS_A_LA_VEZ, tope - cuenta.programados));
+    const estados = await Promise.all(
+      grupo.map((candidato) => escribirUno(workspaceId, candidato, instanciaDe.get(candidato.channelId as string) as string, ahora)),
+    );
+    for (const [indice, estado] of estados.entries()) {
+      const candidato = grupo[indice];
+      // Un chat que tenía resuelto el agente y cuyo seguimiento no salió vuelve a la bandeja de la asesora.
+      if (reabreSiNoSale(estado, candidato.resueltoPorElAgente)) {
+        await reabrirElChat({
+          workspaceId,
+          conversationId: candidato.conversationId,
+          contactId: candidato.contactId,
+          channelId: candidato.channelId,
+          motivo: "el seguimiento no salió",
+        });
+      }
+      if (estado === "PROGRAMADO") {
+        cuenta.programados += 1;
+        yaRecibieronHoy.add(candidato.conversationId);
+      } else if (estado === "BLOQUEADO") cuenta.bloqueados += 1;
+      else if (estado === "FALLIDO") cuenta.fallidos += 1;
     }
-    if (estado === "PROGRAMADO") {
-      cuenta.programados += 1;
-      yaRecibieronHoy.add(candidato.conversationId);
-    } else if (estado === "BLOQUEADO") cuenta.bloqueados += 1;
-    else if (estado === "FALLIDO") cuenta.fallidos += 1;
   }
   return cuenta;
 }
 
-/**
- * ¿Hay a quién podría tocarle algo fuera del horario? Un chat con movimiento en la última hora y algo (el de los 15
- * minutos solo sale fresco) o un chat abierto de un número de prueba.
- */
+/** ¿Hay a quién podría tocarle algo fuera del horario? Solo un chat abierto de un número de prueba (a las clientas no se les escribe). */
 async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Promise<boolean> {
   const chat = await prisma.conversation.findFirst({
     where: {
       workspaceId,
       status: { in: ["OPEN", "PENDING"] },
-      OR: [
-        { lastMessageAt: { gte: new Date(ahora.getTime() - (MINUTOS_PARA_EL_PRIMERO_DE_NOCHE + 10) * 60_000) } },
-        {
-          lastMessageAt: { gte: new Date(ahora.getTime() - 7 * MS_DIA) },
-          contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
-        },
-      ],
+      lastMessageAt: { gte: new Date(ahora.getTime() - 7 * MS_DIA) },
+      contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
     },
     select: { id: true },
   });
@@ -288,8 +288,8 @@ async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahor
   // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
   // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
   if (esNumeroDePrueba(c.telefono)) return false;
-  // El de los 15 minutos sale a cualquier hora: se salta solo el horario del anti-bloqueo, el resto de sus frenos sigue.
-  const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c, ahora);
+  // Solo los números de prueba se saltan el horario del anti-bloqueo (arriba ya salieron); a las clientas no se les escribe fuera de horario.
+  const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c);
 
   const revision = await revisarAntiBloqueo({
     workspaceId,
