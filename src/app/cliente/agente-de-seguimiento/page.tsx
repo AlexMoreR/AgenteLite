@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { MedicionDelAgente } from "@/features/agente-de-seguimiento/components/MedicionDelAgente";
+import { OrdenesDelAgente } from "@/features/agente-de-seguimiento/components/OrdenesDelAgente";
 import { PanelDelAgenteDeSeguimiento } from "@/features/agente-de-seguimiento/components/PanelDelAgenteDeSeguimiento";
 import { VersionesDelAgente } from "@/features/agente-de-seguimiento/components/VersionesDelAgente";
 import { leerVersiones } from "@/features/agente-de-seguimiento/servicios/versiones";
 import { RESULTADOS, rangoDe } from "@/features/agente-de-seguimiento/dominio/medicion";
 import { leerMedicion } from "@/features/agente-de-seguimiento/servicios/medicion";
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
+import { leerOrdenes } from "@/features/agente-de-seguimiento/servicios/ordenes";
 import { leerAjustesDelPanel, leerPanel } from "@/features/agente-de-seguimiento/servicios/panel";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
 import { esJefeDelNegocio } from "@/lib/permisos-del-crm";
@@ -35,18 +37,20 @@ export default async function AgenteDeSeguimientoPage({ searchParams }: PageProp
   const rango = rangoDe(consulta.rango);
   const pestana = RESULTADOS.find((r) => r === consulta.pestana) ?? "RECUPERADOS";
 
-  const [activo, panel, ajustes, medicion, versiones] = await Promise.all([
+  const [activo, panel, ajustes, medicion, versiones, ordenes] = await Promise.all([
     agenteDeSeguimientoActivo(access.workspaceId),
     leerPanel(access.workspaceId, { vistaPrevia }),
     leerAjustesDelPanel(access.workspaceId),
     leerMedicion(access.workspaceId, rango.dias),
     leerVersiones(access.workspaceId),
+    leerOrdenes(access.workspaceId, { cuantas: 20 }),
   ]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5">
       <MedicionDelAgente datos={medicion} rango={rango.clave} pestana={pestana} />
       <PanelDelAgenteDeSeguimiento datos={{ ...panel, ...ajustes, activo }} vistaPrevia={vistaPrevia} />
+      <OrdenesDelAgente ordenes={ordenes} />
       <VersionesDelAgente datos={versiones} />
     </div>
   );

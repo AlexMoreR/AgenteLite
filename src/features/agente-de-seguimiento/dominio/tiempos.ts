@@ -89,7 +89,13 @@ export function descifrarToque(codigo: number): { etapa: Etapa; posicion: number
   return esEtapa(etapa) && posicion >= 1 ? { etapa, posicion } : null;
 }
 
+/** Un mensaje que salió por una ORDEN del dueño (ver ordenes.ts) se guarda con 1000 + el número de la orden: no choca con los de las etapas. */
+export const BASE_DEL_TOQUE_DE_ORDEN = 1_000;
+export const toqueDeOrden = (numero: number): number => BASE_DEL_TOQUE_DE_ORDEN + numero;
+export const esToqueDeOrden = (codigo: number): boolean => codigo > BASE_DEL_TOQUE_DE_ORDEN;
+
 export function etiquetaDelToque(codigo: number): string {
+  if (esToqueDeOrden(codigo)) return `Orden ${codigo - BASE_DEL_TOQUE_DE_ORDEN}`;
   const toque = descifrarToque(codigo);
   if (toque) return `Etapa ${toque.etapa} · toque ${toque.posicion}`;
   const viejos: Record<number, string> = { 0: "1 hora", 1: "Día 1", 3: "Día 3", 7: "Día 7" };

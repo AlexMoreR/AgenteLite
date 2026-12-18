@@ -402,7 +402,10 @@ export function decidirDueno(estado: EstadoDelDueno): "chat_pausado" | "etapa_ce
 ------------------------------------------------------------------------------------------------ */
 
 /** Qué clase de Follow es: decide qué medidas le tocan. */
-export type ClaseDeFollow = "automatico" | "campana" | "reactivacion" | "humano" | "automatizacion";
+export type ClaseDeFollow = "automatico" | "campana" | "reactivacion" | "humano" | "automatizacion" | "orden";
+
+/** El nombre de los seguimientos que programa una orden al agente de seguimientos ("Orden del agente #12"). */
+export const PREFIJO_FOLLOW_DE_ORDEN = "Orden del agente";
 
 export const NOMBRE_FOLLOW_REACTIVACION = "Mensaje de reactivación";
 
@@ -418,11 +421,14 @@ export const NOMBRE_FOLLOW_REACTIVACION = "Mensaje de reactivación";
  *   ("Sin responder …"). Le tocan todas las medidas.
  * - humano: lo agendó una asesora (desde el chat o el módulo). Horario y espaciado; no se cancela
  *   por dueño, porque el dueño es ella.
+ * - orden: lo programó una orden del dueño al agente de seguimientos (18-12-2026). Lo manda el propio agente, con
+ *   sus candados (agente-de-seguimiento/servicios/ordenes.ts).
  */
 export function clasificarFollow(follow: { name: string | null; followRuleId: string | null }): ClaseDeFollow {
   const nombre = (follow.name ?? "").trim();
   if (nombre.startsWith("Campaña:")) return "campana";
   if (nombre.startsWith("Automatización:")) return "automatizacion";
+  if (nombre.startsWith(PREFIJO_FOLLOW_DE_ORDEN)) return "orden";
   if (nombre === NOMBRE_FOLLOW_REACTIVACION) return "reactivacion";
   if (follow.followRuleId) return "automatico";
   // "Inteligente: …" = el mensaje útil del seguimiento inteligente: automático, con todas las medidas.

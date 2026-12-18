@@ -6,6 +6,7 @@ import { revisarApagadoDelChat } from "@/features/seguimientos/services/apagado"
 import { cancelPendingFollowsByContact } from "@/features/seguimientos/services/follows";
 import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { PREFIJO_FOLLOW_DE_ORDEN } from "@/lib/anti-bloqueo/reglas";
 import { revisarAntiBloqueo, marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
 import { recordConversationActivity } from "@/lib/conversation-activity";
 import { sendEvolutionImageMessage, sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
@@ -33,7 +34,7 @@ import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
 import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
-import type { Etapa } from "../dominio/tiempos";
+import { esToqueDeOrden, type Etapa } from "../dominio/tiempos";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
@@ -216,11 +217,14 @@ async function escribirLosToques(
     select: { conversationId: true },
   });
   const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
+  // Con una orden del dueño en camino, sale la orden y no el seguimiento del reloj (uno por clienta al día).
+  const conOrden = await contactosConOrdenEnCamino(workspaceId);
 
   // Cada seguimiento sale en su minuto: se escriben de a ENVIOS_A_LA_VEZ a la vez (no uno cada 5 minutos). Con 20 chats
   // que se vencen juntos salen todos en esta misma vuelta, con segundos de diferencia.
   const aEscribir = pendientes.filter((candidato) => {
     if (yaRecibieronHoy.has(candidato.conversationId)) return false; // máximo uno por clienta al día
+    if (conOrden.has(candidato.contactId)) return false;
     return Boolean(instanciaDe.get(candidato.channelId as string)); // solo líneas de ventas conectadas
   });
   for (let desde = 0; desde < aEscribir.length; desde += ENVIOS_A_LA_VEZ) {
@@ -250,6 +254,19 @@ async function escribirLosToques(
   return cuenta;
 }
 
+/** Los contactos con un mensaje de una orden programado y sin salir todavía. Si no se puede leer, ninguno. */
+export async function contactosConOrdenEnCamino(workspaceId: string): Promise<Set<string>> {
+  try {
+    const filas = await prisma.follow.findMany({
+      where: { workspaceId, status: "PENDING", name: { startsWith: PREFIJO_FOLLOW_DE_ORDEN } },
+      select: { contactId: true },
+    });
+    return new Set(filas.map((fila) => fila.contactId));
+  } catch {
+    return new Set();
+  }
+}
+
 /** ¿Hay a quién podría tocarle algo fuera del horario? Solo un chat abierto de un número de prueba (a las clientas no se les escribe). */
 async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Promise<boolean> {
   const chat = await prisma.conversation.findFirst({
@@ -266,6 +283,17 @@ async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Pr
 
 /** Las frenadas de siempre que no dejan fila: la vuelta siguiente vuelve a mirar. */
 async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahora: Date): Promise<boolean> {
+  return (await frenoDelChat(workspaceId, c, ahora)) !== null;
+}
+
+export type FrenoDelChat = { motivo: string; reprogramarPara: Date | null };
+
+/** Los candados de siempre de un chat, con su porqué; null = puede salir. También los usan las órdenes (ordenes.ts). */
+export async function frenoDelChat(
+  workspaceId: string,
+  c: Pick<CandidatoDeSeguimiento, "conversationId" | "contactId" | "channelId" | "telefono">,
+  ahora: Date,
+): Promise<FrenoDelChat | null> {
   // El cliente ya confirmó la compra o la asesora apagó los seguimientos de este chat.
   const apagado = await revisarApagadoDelChat({
     workspaceId,
@@ -275,10 +303,10 @@ async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahor
     tipo: "otro",
     ahora,
   });
-  if (apagado && (apagado.motivo.codigo === "cliente_confirmo" || apagado.motivo.codigo === "interruptor")) return true;
+  if (apagado && (apagado.motivo.codigo === "cliente_confirmo" || apagado.motivo.codigo === "interruptor")) return { motivo: apagado.motivo.codigo, reprogramarPara: null };
   // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
   // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
-  if (esNumeroDePrueba(c.telefono)) return false;
+  if (esNumeroDePrueba(c.telefono)) return null;
   // Solo los números de prueba se saltan el horario del anti-bloqueo (arriba ya salieron); a las clientas no se les escribe fuera de horario.
   const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c);
 
@@ -290,10 +318,10 @@ async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahor
     medidas: { dueno: false, tope: true, sinHorario },
     ahora,
   }).catch(() => ({ enviar: true as const, conversationId: c.conversationId }));
-  if (!revision.enviar) return true;
+  if (!revision.enviar) return { motivo: revision.motivo, reprogramarPara: revision.reprogramarPara };
 
   const freno = await revisarFrenoDeAutomatico({ workspaceId, conversationId: c.conversationId }).catch(() => ({ enviar: true as const }));
-  return !freno.enviar;
+  return freno.enviar ? null : { motivo: freno.motivo, reprogramarPara: null };
 }
 
 async function escribirUno(
@@ -372,34 +400,7 @@ async function escribirUno(
 
   if (plan.tipo !== "flujo" || plan.texto) {
     try {
-      const enviado =
-        plan.tipo === "foto"
-          ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: c.telefono as string, imageUrl: plan.imageUrl, caption: plan.texto })
-          : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: c.telefono as string, text: plan.texto });
-      const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
-      const datos = {
-        workspaceId,
-        conversationId: c.conversationId,
-        channelId: c.channelId as string,
-        contactId: c.contactId,
-        direction: "OUTBOUND" as const,
-        type: plan.tipo === "foto" ? ("IMAGE" as const) : ("TEXT" as const),
-        status: "SENT" as const,
-        content: plan.texto,
-        ...(plan.tipo === "foto" ? { mediaUrl: plan.imageUrl } : {}),
-        sentAt: new Date(),
-        rawPayload: { source: ORIGEN_DEL_MENSAJE, toque, evolution: enviado } as never,
-      };
-      // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
-      if (externalId) {
-        await prisma.message.upsert({
-          where: { channelId_externalId: { channelId: c.channelId as string, externalId } },
-          create: { ...datos, externalId },
-          update: { ...datos, externalId },
-        });
-      } else {
-        await prisma.message.create({ data: datos });
-      }
+      await mandarYGuardar({ workspaceId, chat: c, instancia, toque, texto: plan.texto, imageUrl: plan.tipo === "foto" ? plan.imageUrl : null });
     } catch (error) {
       console.error("[agente-de-seguimiento] no se pudo enviar", {
         conversationId: c.conversationId,
@@ -427,6 +428,46 @@ async function escribirUno(
     ahora,
   });
   return estado;
+}
+
+/** Manda el texto (o la foto con su texto) por WhatsApp y lo guarda en el chat. Lanza si no salió. */
+export async function mandarYGuardar(input: {
+  workspaceId: string;
+  chat: Pick<CandidatoDeSeguimiento, "conversationId" | "contactId" | "channelId" | "telefono">;
+  instancia: string;
+  toque: number;
+  texto: string;
+  imageUrl: string | null;
+}): Promise<void> {
+  const { workspaceId, chat, instancia, texto, imageUrl } = input;
+  const telefono = chat.telefono as string;
+  const enviado = imageUrl
+    ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: telefono, imageUrl, caption: texto })
+    : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: telefono, text: texto });
+  const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
+  const datos = {
+    workspaceId,
+    conversationId: chat.conversationId,
+    channelId: chat.channelId as string,
+    contactId: chat.contactId,
+    direction: "OUTBOUND" as const,
+    type: imageUrl ? ("IMAGE" as const) : ("TEXT" as const),
+    status: "SENT" as const,
+    content: texto,
+    ...(imageUrl ? { mediaUrl: imageUrl } : {}),
+    sentAt: new Date(),
+    rawPayload: { source: ORIGEN_DEL_MENSAJE, toque: input.toque, evolution: enviado } as never,
+  };
+  // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
+  if (externalId) {
+    await prisma.message.upsert({
+      where: { channelId_externalId: { channelId: chat.channelId as string, externalId } },
+      create: { ...datos, externalId },
+      update: { ...datos, externalId },
+    });
+  } else {
+    await prisma.message.create({ data: datos });
+  }
 }
 
 async function avisarCotizacionEnfriada(workspaceId: string, c: CandidatoDeSeguimiento): Promise<void> {
@@ -635,7 +676,7 @@ async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number>
     where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
     orderBy: { creadoEn: "desc" },
     take: 300,
-    select: { conversationId: true, inicioDelSilencio: true, creadoEn: true, respondioEn: true },
+    select: { conversationId: true, toque: true, inicioDelSilencio: true, creadoEn: true, respondioEn: true },
   });
   const vistos = new Set<string>();
   const filas = enviados.filter((fila) => (vistos.has(fila.conversationId) ? false : Boolean(vistos.add(fila.conversationId))));
@@ -647,7 +688,8 @@ async function pasarAPerdidos(workspaceId: string, ahora: Date): Promise<number>
     });
     if (!chat) continue;
     const quiereDecir = debePasarAPerdido({
-      inicioDelSilencio: fila.inicioDelSilencio,
+      // Tras una orden del dueño se cuenta desde ese mensaje: si no, un lead viejo pasaría a Perdido a los 5 minutos.
+      inicioDelSilencio: esToqueDeOrden(fila.toque) ? fila.creadoEn : fila.inicioDelSilencio,
       perdidoDias,
       respondioEn: fila.respondioEn,
       etapa: chat.contact.crmStage,

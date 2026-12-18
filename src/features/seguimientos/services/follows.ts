@@ -10,7 +10,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { esAutomaticoPendiente, estaResuelto } from "@/lib/chat-resuelto";
 import { esChatDeLaAsesoraDelContacto } from "@/lib/chat-de-la-asesora";
-import { revisarFrenoDeAutomatico, type MotivoDeFreno } from "@/lib/freno-de-automaticos";
+import { revisarFrenoDeAutomatico } from "@/lib/freno-de-automaticos";
 import { getCreatedFlowItems } from "@/features/flows/services/getCreatedFlowItems";
 import { getFlowReply, type FlowStep } from "@/lib/agent-product-flow";
 import { registrarSeguimientoEnviado } from "@/features/embudo/servicios/eventos";
@@ -1887,7 +1887,7 @@ async function revisarAntiBloqueoDelFollow(
   return resultado.enviar ? null : resultado;
 }
 
-async function cancelarFollowFrenado(follow: ClaimedFollowRow, motivo: MotivoDeFreno | MotivoAntiBloqueo | MotivoDelRedactor) {
+async function cancelarFollowFrenado(follow: ClaimedFollowRow, motivo: string) {
   const now = new Date();
   const hasActionsColumn = await hasFollowActionsColumn("Follow");
   const actions = buildCancelledFollowActions({
@@ -2036,6 +2036,26 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
     que Alex las prenda. Si la revisión falla (base caída), se sigue como antes.
   */
   const clase = clasificarFollow({ name: follow.name, followRuleId: follow.followRuleId });
+  /*
+    Orden del dueño al agente de seguimientos (18-12-2026): la manda el agente, con SUS candados (horario, uno por clienta al
+    día, no si la clienta escribió...). Import dinámico: ordenes.ts importa este archivo.
+  */
+  if (clase === "orden") {
+    const { enviarMensajeDeOrden } = await import("@/features/agente-de-seguimiento/servicios/ordenes");
+    const acciones = resolveFollowExecutionActions(follow);
+    const salida = await enviarMensajeDeOrden({ followId: follow.id, workspaceId: follow.workspaceId, texto: acciones[0]?.content ?? follow.content });
+    if (salida.resultado === "reprogramado") {
+      await reprogramarFollow(follow, salida.para);
+      return { ok: true as const, executionError: null, frenado: "reprogramado" };
+    }
+    if (salida.resultado === "cancelado") {
+      await cancelarFollowFrenado(follow, salida.motivo);
+      return { ok: true as const, executionError: null, frenado: salida.motivo };
+    }
+    const ahora = new Date().toISOString();
+    await finalizeFollowExecution(follow.id, acciones.map((accion) => ({ ...accion, status: "EXECUTED" as const, executedAt: ahora, executionError: null })), null);
+    return { ok: true as const, executionError: null };
+  }
   /*
     Agente de seguimientos (T-1277): con él PRENDIDO, los seguimientos automáticos viejos (el menú Seguimientos, los de
     producto y paso, tras asesora, inteligentes) se apagan para que la clienta nunca reciba dos mensajes. Se cancelan,

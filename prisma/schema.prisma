@@ -3071,3 +3071,52 @@ model SeguimientoPendiente {
   @@unique([conversationId])
   @@index([workspaceId, inicioDelSilencio])
 }
+
+/// Una ORDEN del dueño al agente de seguimientos, dada por MCP ("escríbele a los leads de hoy con fotos que no respondieron").
+/// Primero es VISTA_PREVIA (no manda nada) y al confirmarla pasa a PROGRAMADA: cada mensaje es un Follow (sistema de
+/// seguimientos de siempre). Ver features/agente-de-seguimiento/servicios/ordenes.ts.
+model OrdenDeSeguimiento {
+  id                   String           @id @default(cuid())
+  /// El número corto de la orden ("Orden 12").
+  numero               Int              @unique @default(autoincrement())
+  workspaceId          String
+  userId               String?
+  /// Quién la dio.
+  quien                String
+  orden                String
+  /// Lo que se entendió de la orden y los filtros pedidos (ver dominio/ordenes.ts).
+  filtros              Json?
+  /// VISTA_PREVIA o PROGRAMADA.
+  estado               String           @default("VISTA_PREVIA")
+  versionInstrucciones Int?
+  confirmadaEn         DateTime?
+  creadaEn             DateTime         @default(now())
+  mensajes             MensajeDeOrden[]
+
+  @@index([workspaceId, estado, creadaEn])
+}
+
+/// El mensaje de una orden para UN chat. Sin texto y con motivo = a ese chat no se le escribe (y por qué).
+model MensajeDeOrden {
+  id                String             @id @default(cuid())
+  ordenId           String
+  workspaceId       String
+  conversationId    String
+  contactId         String
+  channelId         String?
+  cliente           String
+  /// El texto exacto que se mostró en la vista previa.
+  texto             String?
+  motivo            String?
+  /// El último mensaje de la clienta cuando se armó la vista previa: si escribe después, no sale.
+  inicioDelSilencio DateTime
+  /// El Follow que lo manda (de ahí sale si está programado, salió o se canceló).
+  followId          String?            @unique
+  /// La fila de SeguimientoDelAgente al salir (de ahí sale si respondió y si quedó caliente).
+  seguimientoId     String?
+  creadoEn          DateTime           @default(now())
+  orden             OrdenDeSeguimiento @relation(fields: [ordenId], references: [id], onDelete: Cascade)
+
+  @@unique([ordenId, conversationId])
+  @@index([workspaceId, creadoEn])
+}

@@ -10,6 +10,7 @@ import { armarPedidoDeSeguimiento } from "@/features/seguimientos/dominio/seguim
 import { bloqueDeFlujos, type FlujoPosible } from "./flujos";
 import { bloqueDeInstrucciones } from "./instrucciones";
 import { bloqueDeLecciones, type Leccion } from "./lecciones";
+import { bloqueDeLaOrden } from "./ordenes";
 import type { Etapa } from "./tiempos";
 
 type EntradaDelPedido = Parameters<typeof armarPedidoDeSeguimiento>[0];
@@ -25,10 +26,19 @@ const GUIA_DE_LA_ETAPA: Record<Etapa, string> = {
 const REGLA_DE_LA_FOTO = `Si lo mejor es mandar la foto del producto con su precio, empieza tu respuesta con ${MARCA_DE_FOTO} y sigue con una línea corta. El nombre, el precio y la foto los pone el sistema desde el catálogo: no los escribas tú.`;
 
 export function armarPedidoDelAgente(
-  entrada: EntradaDelPedido & { etapa: Etapa; instruccionesDelAgente: string | null | undefined; puedeMandarFoto: boolean; lecciones?: readonly Leccion[] | null; flujos?: readonly FlujoPosible[] | null },
+  entrada: EntradaDelPedido & { etapa: Etapa; instruccionesDelAgente: string | null | undefined; puedeMandarFoto: boolean; lecciones?: readonly Leccion[] | null; flujos?: readonly FlujoPosible[] | null; orden?: string | null },
 ): { instrucciones: string; contexto: string } {
-  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, ...resto } = entrada;
+  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, orden, ...resto } = entrada;
   const base = armarPedidoDeSeguimiento(resto);
+  // Una orden del dueño: manda la orden (no la guía de la etapa) y sale solo texto. Los candados de abajo siguen igual.
+  if (orden?.trim()) {
+    return {
+      instrucciones: [bloqueDeInstrucciones(instruccionesDelAgente), bloqueDeLecciones(lecciones), bloqueDeLaOrden(orden), base.instrucciones]
+        .filter((parte): parte is string => Boolean(parte))
+        .join("\n\n"),
+      contexto: base.contexto,
+    };
+  }
   const arriba = [bloqueDeInstrucciones(instruccionesDelAgente), bloqueDeLecciones(lecciones), GUIA_DE_LA_ETAPA[etapa], puedeMandarFoto ? REGLA_DE_LA_FOTO : null, bloqueDeFlujos(flujos ?? [], resto.producto ?? null)].filter(
     (parte): parte is string => Boolean(parte),
   );

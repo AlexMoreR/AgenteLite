@@ -239,7 +239,7 @@
     "test:historial-etapa-migracion": "node scripts/check-historial-etapa-migracion.mjs",
     "test:historial-etapa": "node scripts/check-historial-etapa.mjs",
     "test:ventas-sin-admin": "node scripts/check-ventas-sin-admin.mjs",
-    "test:agente-de-seguimiento": "npx tsx --test src/features/agente-de-seguimiento/dominio/reglas.test.ts src/features/agente-de-seguimiento/dominio/calendario.test.ts src/features/agente-de-seguimiento/dominio/etapas.test.ts src/features/agente-de-seguimiento/dominio/resolver-el-chat.test.ts src/features/agente-de-seguimiento/dominio/medicion.test.ts src/features/agente-de-seguimiento/dominio/prioridad.test.ts src/features/agente-de-seguimiento/dominio/versiones.test.ts src/features/agente-de-seguimiento/dominio/lecciones.test.ts src/features/agente-de-seguimiento/dominio/flujos.test.ts",
+    "test:agente-de-seguimiento": "npx tsx --test src/features/agente-de-seguimiento/dominio/reglas.test.ts src/features/agente-de-seguimiento/dominio/calendario.test.ts src/features/agente-de-seguimiento/dominio/etapas.test.ts src/features/agente-de-seguimiento/dominio/resolver-el-chat.test.ts src/features/agente-de-seguimiento/dominio/medicion.test.ts src/features/agente-de-seguimiento/dominio/prioridad.test.ts src/features/agente-de-seguimiento/dominio/versiones.test.ts src/features/agente-de-seguimiento/dominio/lecciones.test.ts src/features/agente-de-seguimiento/dominio/flujos.test.ts src/features/agente-de-seguimiento/dominio/ordenes.test.ts",
     "test:agente-apagado": "node scripts/check-agente-apagado.mjs",
     "test:seguimiento-pendientes": "node scripts/check-seguimiento-pendientes.mjs",
     "test:tope-de-pruebas": "node scripts/check-tope-de-pruebas.mjs",
