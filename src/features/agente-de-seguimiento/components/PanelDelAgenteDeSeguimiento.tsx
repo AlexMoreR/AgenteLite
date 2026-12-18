@@ -72,6 +72,11 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
                     <ItemDescription className="line-clamp-none break-words">
                       {proximo.asesora ?? "Sin asesora"} · {hora(proximo.silencioDesde)}
                     </ItemDescription>
+                    {proximo.programadoPara ? (
+                      <ItemDescription className="line-clamp-none break-words font-medium text-foreground">
+                        Sale {hora(proximo.programadoPara)}
+                      </ItemDescription>
+                    ) : null}
                     <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">
                       {proximo.texto
                         ? `${proximo.conFoto ? "Foto del producto con su precio: " : ""}${proximo.texto}`

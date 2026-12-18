@@ -29,27 +29,18 @@ export function esNumeroDePrueba(telefono: string | null | undefined): boolean {
 }
 
 /**
- * El seguimiento de los 15 minutos (el primero de las que solo recibieron la bienvenida) sale a cualquier hora (Alex,
- * 14-dic-2026): si la clienta escribe de noche, a los 15 minutos le llega igual. Los demás, solo en horario. Fuera del
- * horario solo sale si está fresco: hasta una hora después del último mensaje de la clienta. Uno que se venció en la
- * tarde no sale a las 9 p. m.: espera al horario como los demás.
+ * Fuera del horario no sale nada (Alexander, 18-dic-2026, #56): ni el de los 15 minutos. Lo que se venza de noche o en
+ * domingo sale a las 8:00 a. m. del siguiente día hábil (ver `horaDeSalida`). La única excepción son los números de
+ * prueba del negocio, que reciben a cualquier hora.
  */
-export const MINUTOS_PARA_EL_PRIMERO_DE_NOCHE = 60;
-
-export function esElPrimeroDeLaBienvenida(toque: number | null): boolean {
-  return toque === codigoDelToque(1, 1);
+export function saleFueraDeHorario(c: { telefono: string | null }): boolean {
+  return esNumeroDePrueba(c.telefono);
 }
 
-/** ¿Este toque puede salir fuera del horario? Los números de prueba siempre; el de los 15 minutos, si está fresco. */
-export function saleFueraDeHorario(c: { toque: number | null; inicioDelSilencio: Date; telefono: string | null }, ahora: Date): boolean {
-  if (esNumeroDePrueba(c.telefono)) return true;
-  if (!esElPrimeroDeLaBienvenida(c.toque)) return false;
-  const minutos = (ahora.getTime() - c.inicioDelSilencio.getTime()) / 60_000;
-  return minutos >= 0 && minutos <= MINUTOS_PARA_EL_PRIMERO_DE_NOCHE;
-}
-
-/** El agente mira a quién escribirle cada 5 minutos (el primer tiempo de la etapa 1 es de 15 minutos). */
-export const MINUTOS_ENTRE_VUELTAS = 5;
+/** El reloj corre cada minuto y cada seguimiento sale en su minuto: ya no hay una vuelta de cada 5 minutos. */
+export const MINUTOS_ENTRE_VUELTAS = 1;
+/** Cuántos seguimientos se escriben a la vez dentro de una vuelta (unos segundos entre uno y otro, no minutos). */
+export const ENVIOS_A_LA_VEZ = 5;
 
 function enBogota(fecha: Date): Date {
   return new Date(fecha.getTime() + DESFASE_BOGOTA_MS);
@@ -62,9 +53,36 @@ export function enHorarioLaboral(ahora: Date): boolean {
   return (HORARIO_LABORAL.diasDeLaSemana as readonly number[]).includes(dia) && hora >= HORARIO_LABORAL.desdeHora && hora < HORARIO_LABORAL.hastaHora;
 }
 
-/** ¿Esta vuelta del reloj (cada minuto) es una de las de cada 5 minutos? */
+/** ¿Esta vuelta del reloj (cada minuto) es de escribir? Con `MINUTOS_ENTRE_VUELTAS` = 1, todas. */
 export function esVueltaDeEscribir(ahora: Date): boolean {
   return ahora.getUTCMinutes() % MINUTOS_ENTRE_VUELTAS === 0;
+}
+
+/**
+ * La hora en que sale un seguimiento que se vence en `vencimiento`: ese mismo minuto si cae en horario laboral; si no
+ * (noche, domingo), las 8:00 a. m. del siguiente día hábil.
+ */
+export function horaDeSalida(vencimiento: Date): Date {
+  if (enHorarioLaboral(vencimiento)) return vencimiento;
+  let dia = inicioDelDiaEnBogota(vencimiento);
+  for (let i = 0; i < 9; i += 1) {
+    const apertura = new Date(dia.getTime() + HORARIO_LABORAL.desdeHora * MS_HORA);
+    if (apertura.getTime() > vencimiento.getTime() && enHorarioLaboral(apertura)) return apertura;
+    dia = new Date(dia.getTime() + MS_DIA);
+  }
+  return vencimiento;
+}
+
+/** Cuándo está programado un seguimiento: el silencio de la clienta más los minutos del toque, ajustado al horario. */
+export function programadoPara(inicioDelSilencio: Date, minutosDelToque: number): Date {
+  return horaDeSalida(new Date(inicioDelSilencio.getTime() + minutosDelToque * MS_MINUTO));
+}
+
+/** La hora exacta de un toque (código etapa * 10 + posición); null si el código es de los viejos o ya no está en los tiempos. */
+export function horaProgramadaDelToque(toque: number, inicioDelSilencio: Date, tiempos: TiemposPorEtapa): Date | null {
+  const cifrado = descifrarToque(toque);
+  const tiempo = cifrado ? tiempos.etapas[cifrado.etapa][cifrado.posicion - 1] : undefined;
+  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo)) : null;
 }
 
 /** Medianoche de Bogotá del día de `fecha`, en UTC. */
@@ -73,8 +91,8 @@ export function inicioDelDiaEnBogota(fecha: Date): Date {
   return new Date(local - (((local % MS_DIA) + MS_DIA) % MS_DIA) - DESFASE_BOGOTA_MS);
 }
 
-/** Tope de envíos por vuelta (cada 5 minutos): lo que sobra sale en la vuelta siguiente. */
-export const ENVIOS_POR_VUELTA = 20;
+/** Tope de envíos por vuelta (cada minuto): lo que sobra sale en la vuelta siguiente. */
+export const ENVIOS_POR_VUELTA = 60;
 /** El primer día que escribe después de prenderlo, para no mandar de golpe todo lo que estaba esperando. */
 export const ENVIOS_POR_VUELTA_EL_PRIMER_DIA = 5;
 
