@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { origenDeLinea } from "@/lib/origen-de-venta";
+import { leerConfigDeDatosAntes } from "@/lib/datos-de-cotizacion-config";
 import { autoAssignConversationToCollaborator } from "@/lib/reparto-de-leads";
 import {
   decidirSiElChatNecesitaAsesora,
@@ -80,6 +81,7 @@ export async function repartirSiElTurnoLoAmerita(input: {
   const decision = decidirSiElChatNecesitaAsesora({
     mensajes,
     config,
+    datosAntes: await leerConfigDeDatosAntes(input.workspaceId),
     agentePidioAsesor: Boolean(notaDelAgentePideAsesor(mensajes)),
     // Un contacto bloqueado u oculto del CRM también tiene la IA pausada: eso no es pedir asesora.
     iaPausada: iaPausadaPorElChat(conversacion),

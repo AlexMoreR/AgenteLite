@@ -1,5 +1,6 @@
 import { whereSinCandadoVigente } from "@/features/chats/domain/candado-no-reasignar";
 import { leerMarcaExterior } from "@/features/seguimiento-inteligente/dominio/exterior";
+import { leerConfigDeDatosAntes } from "@/lib/datos-de-cotizacion-config";
 import { ventanaDeMadrugada } from "@/lib/en-linea-reglas";
 import { prisma } from "@/lib/prisma";
 import { autoAssignConversationToCollaborator } from "@/lib/reparto-de-leads";
@@ -130,6 +131,7 @@ function entraPorAnuncioOMarketplace(conversacion: {
 async function laReglaLoAsigna(
   conversacion: {
     id: string;
+    workspaceId: string;
     automationPaused: boolean;
     channelId: string | null;
     channel: { purpose: string; name: string; metadata: unknown } | null;
@@ -147,6 +149,7 @@ async function laReglaLoAsigna(
   return elChatNecesitaAsesora({
     mensajes,
     config,
+    datosAntes: await leerConfigDeDatosAntes(conversacion.workspaceId),
     agentePidioAsesor: pidioAsesora || Boolean(notaDelAgentePideAsesor(mensajes)),
     iaPausada: iaPausadaPorElChat(conversacion),
     primerMensajeEsDeEntrada: entraPorAnuncioOMarketplace(conversacion),

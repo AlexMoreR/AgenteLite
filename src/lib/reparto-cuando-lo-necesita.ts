@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 import { departamentoDeCiudad, limpiarTexto } from "../features/pauta/dominio/departamentos";
+import { yaTocaAsignarPorLosDatos, type ConfigDeDatosAntes } from "./datos-de-cotizacion";
 import { respondioLaBienvenida } from "./turno-con-contenido";
 
 /*
@@ -248,7 +249,7 @@ function enOrden(mensajes: ReadonlyArray<MensajeDelReparto>): MensajeDelReparto[
 }
 
 export type DecisionDelReparto =
-  | { asignar: false; motivo: "sin_pedido" | "sin_respuesta" }
+  | { asignar: false; motivo: "sin_pedido" | "sin_respuesta" | "esperando_datos" }
   | {
       asignar: true;
       motivo: "agente_pide_asesora" | "ia_pausada" | "clienta_escribio" | "respondio_la_bienvenida";
@@ -286,6 +287,13 @@ export type EntradaDeLaRegla = {
    * cuenta para asignar. Sin dato: sí (lo prudente). En un chat orgánico o de la web es false.
    */
   primerMensajeEsDeEntrada?: boolean;
+  /**
+   * Issue #50: «datos antes de la asesora». Prendido, lo que escribe la clienta (b) solo asigna cuando
+   * mandó los datos del formulario o pasaron los minutos. Sin esto (o apagado) la regla no cambia.
+   */
+  datosAntes?: ConfigDeDatosAntes | null;
+  /** La hora de ahora, para medir los minutos (por defecto, la del reloj). */
+  ahora?: Date;
 };
 
 /** Lo que manda la clienta y cuenta como "escribió": todo menos las notas y lo borrado. */
@@ -343,6 +351,15 @@ export function decidirSiElChatNecesitaAsesora(entrada: EntradaDeLaRegla): Decis
   // (b) Desde el 22-11: la clienta escribió algo además del mensaje con el que entró, haya fotos o no.
   if (config.clientaPreguntaPlataOEntrega) {
     const [escribio] = mensajesQueCuentan(mensajes, entrada.primerMensajeEsDeEntrada ?? true);
+    if (escribio && entrada.datosAntes?.activo) {
+      const datos = yaTocaAsignarPorLosDatos({
+        mensajes,
+        minutos: entrada.datosAntes.minutos,
+        ahora: entrada.ahora ?? new Date(),
+      });
+      if (!datos.toca) return { asignar: false, motivo: "esperando_datos" };
+      return { asignar: true, motivo: "clienta_escribio", detalle: `datos: ${datos.estado}` };
+    }
     if (escribio) {
       return {
         asignar: true,
