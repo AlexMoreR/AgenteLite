@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 
+import { horaProgramadaDelToque } from "../dominio/calendario";
 import { ordenarPorPrioridad } from "../dominio/prioridad";
 import type { Etapa } from "../dominio/tiempos";
+import { leerTiemposDelAgente } from "./ajustes";
 import type { CandidatoDeSeguimiento } from "./candidatos";
 
 /**
@@ -46,11 +48,14 @@ export type PendienteGuardado = {
   etapa: Etapa | null;
   toque: number;
   inicioDelSilencio: Date;
+  /** La hora exacta en que sale: el silencio más el tiempo del toque, y si cae de noche o en domingo, las 8:00 a. m. hábil. */
+  programadoPara: Date | null;
 };
 
 /** Consultas simples por índice: sin chats, sin mensajes y sin IA. */
 export async function leerPendientes(workspaceId: string, limite: number): Promise<{ total: number; filas: PendienteGuardado[] }> {
-  const [total, filas] = await Promise.all([
+  const [tiempos, total, filas] = await Promise.all([
+    leerTiemposDelAgente(workspaceId),
     prisma.seguimientoPendiente.count({ where: { workspaceId } }),
     // Todas (es una tabla chica, una fila por chat) para mostrarlas en el orden en que saldrían: el de la cola.
     prisma.seguimientoPendiente.findMany({
@@ -71,6 +76,7 @@ export async function leerPendientes(workspaceId: string, limite: number): Promi
       etapa: f.etapaDelChat,
       toque: f.toque,
       inicioDelSilencio: f.inicioDelSilencio,
+      programadoPara: horaProgramadaDelToque(f.toque, f.inicioDelSilencio, tiempos),
     })),
   };
 }

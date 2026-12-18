@@ -20,6 +20,8 @@ export type ProximoAEscribir = {
   etapa: Etapa | null;
   toque: string;
   silencioDesde: Date;
+  /** La hora exacta en que sale; null si no se pudo calcular. */
+  programadoPara: Date | null;
   /** El texto que mandaría; null = no se calculó (la vista previa se pide aparte porque usa la IA). */
   texto: string | null;
   /** El flujo (fotos y videos del CRM) que mandaría en vez de un texto; null = ninguno. */
@@ -109,6 +111,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
       etapa: g.etapa,
       toque: etiquetaDelToque(g.toque),
       silencioDesde: g.inicioDelSilencio,
+      programadoPara: g.programadoPara,
       texto,
       flujo,
       conFoto,
