@@ -196,9 +196,10 @@ export function textoDeLosTiempos(tiempos: TiemposPorEtapa): string {
 export const TIEMPOS_INICIALES: TiemposPorEtapa = armarTiempos({
   primeroBienvenida: { valor: 15, unidad: "min" },
   primeroConversando: { valor: 1, unidad: "h" },
+  // La escalera de #58 (15 min, 1 h, 3 d, 7 d): el de 7 días es el último y 24 h después sin respuesta pasa a Descarte (8 días).
   despues: [
-    { valor: 1, unidad: "d" },
     { valor: 3, unidad: "d" },
+    { valor: 7, unidad: "d" },
   ],
-  perdidoDias: 7,
+  perdidoDias: 8,
 });

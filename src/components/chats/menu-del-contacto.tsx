@@ -2,9 +2,10 @@
 
 import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardCopy, FileAudio, FileDown, History, Loader2, MoreVertical } from "lucide-react";
+import { CalendarClock, ClipboardCopy, FileAudio, FileDown, History, Loader2, MoreVertical } from "lucide-react";
 import { toast } from "sonner";
 
+import { VerSeguimientosDialog } from "@/components/chats/ver-seguimientos-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { importConversationHistoryAction } from "@/app/actions/chats-actions";
 
@@ -27,11 +28,14 @@ type Props = {
   /** Solo el canal viejo puede pedirle el historial a WhatsApp. */
   conversationId?: string | null;
   puedeTraerHistorial?: boolean;
+  /** El contacto del chat: con él aparece "Ver seguimientos". */
+  contactId?: string | null;
 };
 
-export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTraerHistorial = false }: Props) {
+export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTraerHistorial = false, contactId = null }: Props) {
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
+  const [verSeguimientos, setVerSeguimientos] = useState(false);
   const [copiando, setCopiando] = useState(false);
   const [bajando, setBajando] = useState(false);
   const [trayendo, startTrayendo] = useTransition();
@@ -235,6 +239,7 @@ export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTr
   }, [conversationId, router]);
 
   return (
+    <>
     <Popover open={abierto} onOpenChange={setAbierto}>
       <PopoverTrigger
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-ring/50"
@@ -265,6 +270,16 @@ export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTr
           texto="Copiar conversación"
           onClick={() => void copiar()}
         />
+        {contactId ? (
+          <Opcion
+            icono={<CalendarClock className="size-4" />}
+            texto="Ver seguimientos"
+            onClick={() => {
+              setAbierto(false);
+              setVerSeguimientos(true);
+            }}
+          />
+        ) : null}
         {puedeTraerHistorial && conversationId ? (
           <>
             <div className="my-1 h-px bg-border" />
@@ -277,6 +292,8 @@ export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTr
         ) : null}
       </PopoverContent>
     </Popover>
+    <VerSeguimientosDialog open={verSeguimientos} onClose={() => setVerSeguimientos(false)} contactId={contactId} />
+    </>
   );
 }
 

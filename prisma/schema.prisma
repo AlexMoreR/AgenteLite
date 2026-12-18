@@ -3042,6 +3042,10 @@ model SeguimientoDelAgente {
   versionTiempos       Int?
   /// El nombre del flujo (fotos y videos del CRM) que se mandó en este toque (#45). null = salió solo texto.
   flujo                String?
+  /// El Follow (sistema de seguimientos) que lo envía: el agente solo programa (#58). null = salió directo (anterior a #58).
+  followId             String?
+  /// El paso de la escalera: 15 min, 1 h, 3 d o 7 d (#58).
+  paso                 String?
   creadoEn          DateTime  @default(now())
 
   @@unique([conversationId, toque, inicioDelSilencio])

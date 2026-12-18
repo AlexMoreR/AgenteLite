@@ -170,18 +170,19 @@ test("números: solo cuentan los enviados", () => {
   assert.deepEqual(numeros, { enviados: 3, respondieron: 2, calientes: 1, ventas: 1 });
 });
 
-test("tiempos de fábrica: el primero según el grupo (15 min bienvenida, 1 h conversando o cotización), después 1 y 3 días", () => {
-  // Etapa 1 (solo bienvenida): 15 min, 1 día, 3 días.
+test("tiempos de fábrica: el primero según el grupo (15 min bienvenida, 1 h conversando o cotización), después 3 y 7 días", () => {
+  // Etapa 1 (solo bienvenida): 15 min, 3 días, 7 días.
   assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceMin(10), AHORA), null);
   assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceMin(16), AHORA)?.codigo, codigo(1, 1));
-  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(1, 2));
-  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(1, 3));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(1, 1));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(1, 2));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(7.1), AHORA)?.codigo, codigo(1, 3));
   // Etapas 2 y 3 (venía conversando): nada a los 16 min, el primero a la 1 h.
   for (const etapa of [2, 3] as const) {
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(16), AHORA), null);
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(61), AHORA)?.codigo, codigo(etapa, 1));
-    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(etapa, 2));
-    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 3));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 2));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(7.1), AHORA)?.codigo, codigo(etapa, 3));
   }
 });
 
