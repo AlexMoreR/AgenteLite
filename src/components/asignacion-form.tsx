@@ -135,8 +135,8 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
       </Card>
 
       <Card>
-        <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-4">
-          <div className="flex items-center gap-3">
+        <CardContent className="flex flex-wrap items-end gap-x-6 gap-y-3 pt-4">
+          <div className="flex h-11 items-center gap-3">
             <Switch
               id="asignacion-datos-antes"
               checked={datosActivo}
@@ -159,7 +159,7 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
               value={datosMinutos}
               onChange={(evento) => setDatosMinutos(evento.target.value)}
               disabled={!datosActivo}
-              className="w-24"
+              className="h-11 w-24"
             />
           </div>
         </CardContent>

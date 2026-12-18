@@ -1,6 +1,8 @@
 import { getFlowReply } from "@/lib/agent-product-flow";
 import type { FlowStep } from "@/lib/agent-product-flow";
 
+import { TEXTO_DEL_FORMULARIO } from "@/lib/datos-de-cotizacion";
+
 import { leerLibro } from "../servicios/almacen";
 import { RESPUESTA_POR_MAYOR, pidePorMayor } from "../servicios/mayorista";
 import {
@@ -21,6 +23,33 @@ import { mandarRespaldo, TITULO_FICHA_CAMILLA, type ResultadoDelRespaldo } from 
 import { fotoDelClienteReciente, type MensajeReciente } from "./foto-y-precio";
 import { guardarEstado, leerEstado } from "./estado";
 import type { Accion, LibroDeReglas, ReglaV3 as Regla } from "../domain/reglas";
+
+/**
+ * Issue #50. Con «datos antes de la asesora» prendido, la regla de intención de la ciudad que pasa el
+ * chat a una asesora manda el formulario de cotización y NO avisa ni pausa: la asesora entra cuando la
+ * clienta manda los datos o pasan los minutos (reparto). Apagado, sin la herramienta o con otra regla:
+ * las acciones quedan exactamente como estaban.
+ */
+export async function accionesConFormulario(
+  regla: Regla | null,
+  acciones: Accion[],
+  prendido: (() => Promise<boolean>) | undefined,
+): Promise<Accion[]> {
+  if (!regla || !prendido || regla.cuando.tipo !== "intencion" || !/ciudad/i.test(regla.nombre)) return acciones;
+  if (!acciones.some((accion) => accion.tipo === "avisar_asesor" || accion.tipo === "pausar_ia")) return acciones;
+  if (!(await prendido().catch(() => false))) return acciones;
+  return [
+    { tipo: "mensaje", texto: TEXTO_DEL_FORMULARIO },
+    ...acciones.filter(
+      (accion) =>
+        accion.tipo !== "avisar_asesor" &&
+        accion.tipo !== "pausar_ia" &&
+        accion.tipo !== "mensaje" &&
+        accion.tipo !== "responder_con_ia" &&
+        accion.tipo !== "flujo",
+    ),
+  ];
+}
 
 /** Los productos que nombra una regla: el que activa, el del paso y el de su condición. */
 function productosDeLaRegla(regla: Regla): string[] {
@@ -60,6 +89,11 @@ export type ResultadoDelRedactor = {
 export type Herramientas = {
   enviarPaso: (paso: FlowStep) => Promise<boolean>;
   avisarAsesor: (motivo: string) => Promise<void>;
+  /**
+   * Issue #50: ¿está prendido «datos antes de la asesora»? Prendido, la regla de la ciudad manda el
+   * formulario de cotización en vez de pasar el chat a una asesora. Opcional: sin esto, todo igual que antes.
+   */
+  pedirDatosDeCotizacion?: () => Promise<boolean>;
   cambiarEtapa: (etapa: string) => Promise<void>;
   pausarIa: () => Promise<void>;
   /** Cuando la regla dice "que conteste la IA": recibe la guía escrita en el libro. */
@@ -438,7 +472,10 @@ async function evaluar(
   });
 
   const decision = decidir({ libro, mensaje: input.mensaje, estado, intencionesReconocidas, fotoDelCliente });
-  const acciones = [...decision.saludo, ...decision.acciones];
+  const acciones = [
+    ...decision.saludo,
+    ...(await accionesConFormulario(decision.regla, decision.acciones, input.herramientas.pedirDatosDeCotizacion)),
+  ];
   traza.intenciones = [...intencionesReconocidas];
   traza.tiposDeAccion = acciones.map((accion) => accion.tipo);
   traza.conSaludo = decision.saludo.length > 0;
