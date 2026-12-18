@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { mandarWhatsAppAlEquipo } from "@/features/agentes-de-area/servicios/envios";
 import { destinoWhatsAppCritico, leerConfigGravedad } from "@/features/avisos-gravedad/servicios/enrutador";
+import { revisarFabricaDelCrm } from "@/lib/fabrica-parada-db";
 import { prisma } from "@/lib/prisma";
 import {
   CLAVE_ESTADO_ALERTA_CPU,
@@ -171,5 +172,7 @@ export async function POST(request: Request) {
       registrar: (mensaje) => console.warn(mensaje),
     },
   );
+  // Aprovecha este reloj (cada minuto) para vigilar la fábrica de software; nunca tumba la respuesta.
+  if (status >= 200 && status < 300) await revisarFabricaDelCrm().catch(() => null);
   return NextResponse.json(cuerpo, { status });
 }
