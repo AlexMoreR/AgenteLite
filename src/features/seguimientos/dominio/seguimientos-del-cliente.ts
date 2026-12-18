@@ -12,6 +12,8 @@ export type SeguimientoDelCliente = {
   estado: "PENDIENTE" | "ENVIADO" | "CANCELADO";
   /** Por que se cancelo o que fallo, si se sabe. */
   motivo: string | null;
+  /** El texto que "Editar" deja cambiar; null = no lleva texto propio (solo un flujo o un audio). */
+  textoEditable: string | null;
   piezas: PiezaDelSeguimiento[];
 };
 
@@ -51,6 +53,7 @@ export function aSeguimientoDelCliente(fila: FilaDeSeguimiento): SeguimientoDelC
     cuando: new Date(fila.executeAt).toISOString(),
     estado,
     motivo: estado === "PENDIENTE" ? null : fila.executionError?.trim() || null,
+    textoEditable: textoEditable(acciones),
     piezas: acciones.map((accion) => ({
       tipo: tipoDePieza(accion.messageType, accion.flowId),
       texto: accion.content?.trim() || null,
@@ -64,4 +67,24 @@ export function ordenarSeguimientos(lista: readonly SeguimientoDelCliente[]): Se
   const pendientes = lista.filter((s) => s.estado === "PENDIENTE").sort((a, b) => a.cuando.localeCompare(b.cuando));
   const resto = lista.filter((s) => s.estado !== "PENDIENTE").sort((a, b) => b.cuando.localeCompare(a.cuando));
   return [...pendientes, ...resto];
+}
+
+type AccionEditable = { messageType: string; content: string | null; flowId?: string | null };
+
+/** El índice de la acción cuyo texto se puede editar: la primera que lleva texto propio (no un flujo ni un audio). -1 = ninguna. */
+export function indiceDelTextoEditable(acciones: ReadonlyArray<AccionEditable>): number {
+  return acciones.findIndex((accion) => !accion.flowId && accion.messageType !== "AUDIO" && (accion.content ?? "").trim() !== "");
+}
+
+/** El texto que "Editar" muestra (el de la acción editable); null si el seguimiento no tiene texto que cambiar. */
+export function textoEditable(acciones: ReadonlyArray<AccionEditable>): string | null {
+  const indice = indiceDelTextoEditable(acciones);
+  return indice === -1 ? null : (acciones[indice].content ?? "").trim();
+}
+
+/** Las mismas acciones con el texto nuevo en la acción editable. null = no hay texto que cambiar. */
+export function conTextoNuevo<T extends AccionEditable>(acciones: ReadonlyArray<T>, texto: string): T[] | null {
+  const indice = indiceDelTextoEditable(acciones);
+  if (indice === -1) return null;
+  return acciones.map((accion, posicion) => (posicion === indice ? { ...accion, content: texto.trim() } : accion));
 }

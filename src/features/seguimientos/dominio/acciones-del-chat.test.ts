@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { armarAccionesDelChat, esArchivoPropio } from "./acciones-del-chat";
 import { diaMasHoraDeBogota, horaDeBogotaAUtc } from "./fecha-exacta";
+import { conTextoNuevo, textoEditable } from "./seguimientos-del-cliente";
 
 const FOTO = { tipo: "IMAGE" as const, url: "https://crm.magilus.com/uploads/chat-media/a.jpg" };
 const PDF = { tipo: "DOC" as const, url: "https://crm.magilus.com/uploads/chat-media/b.pdf" };
@@ -84,4 +85,16 @@ test("una hora a 30 segundos vale; una que ya paso no (el servidor da 2 min de h
   assert.deepEqual(validarFechaExacta(new Date("2026-11-12T02:36:00Z"), ahora), { ok: true });
   assert.deepEqual(validarFechaExacta(new Date("2026-11-12T02:35:00Z"), ahora), { ok: false, motivo: "pasada" });
   assert.deepEqual(validarFechaExacta(new Date("2026-11-12T02:35:00Z"), ahora, 2 * 60_000), { ok: true });
+});
+
+test("editar un seguimiento: cambia solo el texto de la acción que lo lleva (no el flujo ni el audio)", () => {
+  const acciones = [
+    { messageType: "TEXT", content: "Catálogo", flowId: "f1" },
+    { messageType: "IMAGE", content: "Hola, ¿sigues interesada?", flowId: null },
+    { messageType: "AUDIO", content: null, flowId: null },
+  ];
+  assert.equal(textoEditable(acciones), "Hola, ¿sigues interesada?");
+  assert.deepEqual(conTextoNuevo(acciones, "  Te escribo de nuevo  ")?.map((a) => a.content), ["Catálogo", "Te escribo de nuevo", null]);
+  assert.equal(textoEditable([{ messageType: "TEXT", content: "Catálogo", flowId: "f1" }]), null);
+  assert.equal(conTextoNuevo([{ messageType: "TEXT", content: "Catálogo", flowId: "f1" }], "x"), null);
 });

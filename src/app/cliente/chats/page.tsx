@@ -1671,6 +1671,7 @@ export default async function ClienteChatsPage({ searchParams }: PageProps) {
               label={selectedUnified.label}
               phone={selectedUnified.secondaryLabel}
               conversationId={selectedConversation?.id ?? null}
+              contactId={selectedConversation?.contactId ?? null}
               puedeTraerHistorial={
                 selectedUnified.source === "agent" && Boolean(selectedConversation) && selectedChannelKeepsHistory
               }

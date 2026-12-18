@@ -3,12 +3,11 @@ import { avisarAsesorPorWhatsApp } from "@/features/agente-v3/servicios/avisos";
 import { MOTIVO_SIN_RESPUESTA } from "@/features/crm/domain/descarte-tras-seguimientos";
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
-import { cancelPendingFollowsByContact } from "@/features/seguimientos/services/follows";
+import { cancelPendingFollowsByContact, createFollow } from "@/features/seguimientos/services/follows";
 import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { revisarAntiBloqueo, marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
 import { recordConversationActivity } from "@/lib/conversation-activity";
-import { sendEvolutionImageMessage, sendEvolutionTextMessageWithReconnect } from "@/lib/evolution";
 import { revisarFrenoDeAutomatico } from "@/lib/freno-de-automaticos";
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import { prisma } from "@/lib/prisma";
@@ -33,9 +32,10 @@ import { claveInterruptor, interpretarInterruptor } from "../dominio/reglas";
 import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
-import type { Etapa } from "../dominio/tiempos";
+import { armarElSeguimientoProgramado, etiquetaDelPaso, quienRecupero, textoDeLaRecuperacion } from "../dominio/escalera";
+import { descifrarToque, enMinutos, etiquetaDelToque, type Etapa } from "../dominio/tiempos";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
-import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
+import { flujosYaEnviados, leerFlujosDelCrm, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
 import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./resolver-el-chat";
@@ -65,6 +65,9 @@ const MS_DIA = 86_400_000;
 
 export type ResultadoDeLaVuelta = {
   negocios: number;
+  /** Los que el agente programó en esta vuelta (el sistema de seguimientos los envía). */
+  programados: number;
+  /** Los programados que el sistema de seguimientos ya envió. */
   enviados: number;
   bloqueados: number;
   fallidos: number;
@@ -118,6 +121,7 @@ async function guardarVistaPrevia(workspaceId: string, ahora: Date): Promise<num
 export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promise<ResultadoDeLaVuelta> {
   const resultado: ResultadoDeLaVuelta = {
     negocios: 0,
+    programados: 0,
     enviados: 0,
     bloqueados: 0,
     fallidos: 0,
@@ -135,6 +139,8 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   for (const workspaceId of negocios) {
     try {
       if (tocaMirarRespuestas) {
+        // Primero lo que el sistema de seguimientos ya envió o canceló de lo que el agente programó; después, quién respondió.
+        resultado.enviados += (await sincronizarProgramados(workspaceId, ahora)).enviados;
         const respuestas = await procesarRespuestas(workspaceId, ahora);
         resultado.respondieron += respuestas.respondieron;
         resultado.calientes += respuestas.calientes;
@@ -142,7 +148,7 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
       }
       if (tocaEscribir) {
         const envios = await escribirLosToques(workspaceId, ahora, fueraDeHorario);
-        resultado.enviados += envios.enviados;
+        resultado.programados += envios.programados;
         resultado.bloqueados += envios.bloqueados;
         resultado.fallidos += envios.fallidos;
       }
@@ -188,8 +194,8 @@ async function escribirLosToques(
   workspaceId: string,
   ahora: Date,
   fueraDeHorario = false,
-): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
-  const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
+): Promise<{ programados: number; bloqueados: number; fallidos: number }> {
+  const cuenta = { programados: 0, bloqueados: 0, fallidos: 0 };
   // Fuera del horario no se busca nada si no hay a quién podría tocarle (no se gasta IA de noche).
   if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
   const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
@@ -212,7 +218,8 @@ async function escribirLosToques(
   });
   const instanciaDe = new Map(canales.map((canal) => [canal.id, canal.evolutionInstanceName]));
   const hoy = await prisma.seguimientoDelAgente.findMany({
-    where: { workspaceId, estado: "ENVIADO", creadoEn: { gte: inicioDelDiaEnBogota(ahora) } },
+    // Cuenta lo que ya salió y lo que ya está programado: máximo uno por clienta al día.
+    where: { workspaceId, estado: { in: ["ENVIADO", "PROGRAMADO"] }, creadoEn: { gte: inicioDelDiaEnBogota(ahora) } },
     select: { conversationId: true },
   });
   const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
@@ -224,9 +231,9 @@ async function escribirLosToques(
     return Boolean(instanciaDe.get(candidato.channelId as string)); // solo líneas de ventas conectadas
   });
   for (let desde = 0; desde < aEscribir.length; desde += ENVIOS_A_LA_VEZ) {
-    if (cuenta.enviados >= tope) break;
+    if (cuenta.programados >= tope) break;
     if (!(await sigueEncendido(workspaceId))) break;
-    const grupo = aEscribir.slice(desde, desde + Math.min(ENVIOS_A_LA_VEZ, tope - cuenta.enviados));
+    const grupo = aEscribir.slice(desde, desde + Math.min(ENVIOS_A_LA_VEZ, tope - cuenta.programados));
     const estados = await Promise.all(
       grupo.map((candidato) => escribirUno(workspaceId, candidato, instanciaDe.get(candidato.channelId as string) as string, ahora)),
     );
@@ -242,8 +249,10 @@ async function escribirLosToques(
           motivo: "el seguimiento no salió",
         });
       }
-      if (estado === "ENVIADO") cuenta.enviados += 1;
-      else if (estado === "BLOQUEADO") cuenta.bloqueados += 1;
+      if (estado === "PROGRAMADO") {
+        cuenta.programados += 1;
+        yaRecibieronHoy.add(candidato.conversationId);
+      } else if (estado === "BLOQUEADO") cuenta.bloqueados += 1;
       else if (estado === "FALLIDO") cuenta.fallidos += 1;
     }
   }
@@ -301,7 +310,7 @@ async function escribirUno(
   c: CandidatoDeSeguimiento,
   instancia: string,
   ahora: Date,
-): Promise<"ENVIADO" | "BLOQUEADO" | "FALLIDO" | "SALTADO"> {
+): Promise<"PROGRAMADO" | "BLOQUEADO" | "FALLIDO" | "SALTADO"> {
   const toque = c.toque;
   if (toque === null) return "SALTADO";
   if (await frenoSinFila(workspaceId, c, ahora)) return "SALTADO";
@@ -338,11 +347,14 @@ async function escribirUno(
     throw error;
   }
   const cerrar = async (
-    estado: "ENVIADO" | "BLOQUEADO" | "FALLIDO",
-    datos: { texto?: string | null; motivo?: string | null; flujo?: string | null } = {},
+    estado: "PROGRAMADO" | "BLOQUEADO" | "FALLIDO",
+    datos: { texto?: string | null; motivo?: string | null; flujo?: string | null; followId?: string | null; paso?: string | null } = {},
   ) => {
     await prisma.seguimientoDelAgente
-      .update({ where: { id: filaId }, data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null, flujo: datos.flujo ?? null } })
+      .update({
+        where: { id: filaId },
+        data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null, flujo: datos.flujo ?? null, followId: datos.followId ?? null, paso: datos.paso ?? null },
+      })
       .catch(() => null);
     return estado;
   };
@@ -356,80 +368,129 @@ async function escribirUno(
   });
   if (escribio > 0) return cerrar("BLOQUEADO", { texto: plan.texto || null, motivo: "la clienta escribió mientras se redactaba" });
 
-  // Un flujo (fotos y videos del CRM): sale primero, y después la pregunta corta si la hay. Cuenta como el mensaje del día.
-  let flujoMandado: string | null = null;
-  let avisoDelFlujo: string | null = null;
-  if (plan.tipo === "flujo") {
-    const resultado = await mandarElFlujo(
-      plan.pasos,
-      { workspaceId, conversationId: c.conversationId, channelId: c.channelId as string, contactId: c.contactId, instancia, telefono: c.telefono as string },
-      plan.flujo.nombre,
-    );
-    if (resultado.enviados === 0) return cerrar("FALLIDO", { texto: plan.texto || null, motivo: resultado.error ?? "no salió el flujo" });
-    flujoMandado = plan.flujo.nombre;
-    avisoDelFlujo = resultado.error;
-  }
-
-  if (plan.tipo !== "flujo" || plan.texto) {
-    try {
-      const enviado =
-        plan.tipo === "foto"
-          ? await sendEvolutionImageMessage({ instanceName: instancia, phoneNumber: c.telefono as string, imageUrl: plan.imageUrl, caption: plan.texto })
-          : await sendEvolutionTextMessageWithReconnect({ instanceName: instancia, phoneNumber: c.telefono as string, text: plan.texto });
-      const externalId = (enviado as { externalId?: string | null } | null)?.externalId?.trim() || "";
-      const datos = {
-        workspaceId,
-        conversationId: c.conversationId,
-        channelId: c.channelId as string,
-        contactId: c.contactId,
-        direction: "OUTBOUND" as const,
-        type: plan.tipo === "foto" ? ("IMAGE" as const) : ("TEXT" as const),
-        status: "SENT" as const,
-        content: plan.texto,
-        ...(plan.tipo === "foto" ? { mediaUrl: plan.imageUrl } : {}),
-        sentAt: new Date(),
-        rawPayload: { source: ORIGEN_DEL_MENSAJE, toque, evolution: enviado } as never,
-      };
-      // Con el id de WhatsApp: el eco que devuelve el gateway no crea un mensaje repetido.
-      if (externalId) {
-        await prisma.message.upsert({
-          where: { channelId_externalId: { channelId: c.channelId as string, externalId } },
-          create: { ...datos, externalId },
-          update: { ...datos, externalId },
-        });
-      } else {
-        await prisma.message.create({ data: datos });
-      }
-    } catch (error) {
-      console.error("[agente-de-seguimiento] no se pudo enviar", {
-        conversationId: c.conversationId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      const motivo = `no salió: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300);
-      // El flujo ya le llegó a la clienta: el toque cuenta como enviado y la pregunta que faltó queda anotada.
-      if (!flujoMandado) return cerrar("FALLIDO", { texto: plan.texto, motivo });
-      avisoDelFlujo = `salió el flujo pero no la pregunta (${motivo})`.slice(0, 300);
-    }
-  }
-  await marcarEnvioAutomatico({ workspaceId, lineaId: c.channelId, ahora }).catch(() => null);
-  const estado = await cerrar("ENVIADO", { texto: plan.texto || null, flujo: flujoMandado, motivo: avisoDelFlujo });
-  // Etapa 3 (cotización enfriada): además se avisa a la asesora dueña del lead para que le mande un audio.
-  if (c.etapaDelChat !== null && avisaALaAsesora(c.etapaDelChat)) await avisarCotizacionEnfriada(workspaceId, c);
-  // Sale de la bandeja hasta que la clienta responda o toque el siguiente (salvo venta, etapa 3 o asesora en 24 h).
-  await resolverTrasElToque({
-    workspaceId,
-    filaId,
-    conversationId: c.conversationId,
-    contactId: c.contactId,
-    channelId: c.channelId,
-    etapaDelChat: c.etapaDelChat,
-    etapaCrm: c.etapa,
+  // El agente NO envía (#58): programa el seguimiento en el sistema de seguimientos (Follow). Ese sistema lo manda en horario
+  // (8 a. m. a 7 p. m.) y lo cancela solo si la clienta escribe antes. Cuando sale, `sincronizarProgramados` lo pasa a ENVIADO.
+  const paso = await pasoDelToque(workspaceId, toque);
+  const programado = armarElSeguimientoProgramado({
+    plan: plan.tipo === "flujo" ? { tipo: "flujo", flujoId: plan.flujo.id, flujoNombre: plan.flujo.nombre, texto: plan.texto } : plan,
+    paso,
     ahora,
+    // Los números de prueba de Alexander son la única excepción al horario (dominio/calendario.ts).
+    sinHorario: esNumeroDePrueba(c.telefono),
   });
-  return estado;
+  try {
+    const follow = await createFollow({
+      workspaceId,
+      contactId: c.contactId,
+      name: programado.name,
+      followRuleId: null,
+      channelId: c.channelId,
+      timeType: programado.timeType,
+      timeValue: programado.timeValue,
+      messageType: programado.messageType,
+      content: programado.content,
+      mediaUrl: programado.mediaUrl,
+      actions: programado.actions,
+      executeAt: programado.executeAt,
+      cancelOnActivity: programado.cancelOnActivity,
+    });
+    if (!follow) return cerrar("FALLIDO", { texto: plan.texto || null, motivo: "no se pudo programar el seguimiento", paso });
+    return cerrar("PROGRAMADO", { texto: plan.texto || null, flujo: plan.tipo === "flujo" ? plan.flujo.nombre : null, followId: follow.id, paso });
+  } catch (error) {
+    console.error("[agente-de-seguimiento] no se pudo programar", {
+      conversationId: c.conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return cerrar("FALLIDO", { texto: plan.texto || null, motivo: `no se programó: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300), paso });
+  }
 }
 
-async function avisarCotizacionEnfriada(workspaceId: string, c: CandidatoDeSeguimiento): Promise<void> {
+/** El nombre corto del paso de la escalera (15 min, 1 h, 3 d, 7 d) según los tiempos de este negocio. */
+async function pasoDelToque(workspaceId: string, toque: number): Promise<string> {
+  const descifrado = descifrarToque(toque);
+  if (!descifrado) return etiquetaDelToque(toque);
+  const tiempos = await leerTiemposDelAgente(workspaceId);
+  const tiempo = tiempos.etapas[descifrado.etapa][descifrado.posicion - 1];
+  return tiempo ? etiquetaDelPaso(enMinutos(tiempo)) : etiquetaDelToque(toque);
+}
+
+/**
+ * Lo que el sistema de seguimientos ya resolvió de lo que el agente programó: salió (ENVIADO, con la hora en que salió) o se
+ * canceló (la clienta escribió o una persona lo canceló). Aquí se hace lo que antes seguía al envío: resolver el chat y avisar
+ * a la asesora de la cotización enfriada. No manda nada.
+ */
+export async function sincronizarProgramados(workspaceId: string, ahora: Date): Promise<{ enviados: number; cancelados: number }> {
+  const cuenta = { enviados: 0, cancelados: 0 };
+  const filas = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "PROGRAMADO", followId: { not: null } },
+    orderBy: { creadoEn: "asc" },
+    take: 200,
+    select: { id: true, conversationId: true, toque: true, etapa: true, followId: true },
+  });
+  if (filas.length === 0) return cuenta;
+  const follows = await prisma.follow.findMany({
+    where: { workspaceId, id: { in: filas.map((fila) => fila.followId as string) } },
+    select: { id: true, status: true, executedAt: true, executionError: true, contactId: true },
+  });
+  const deCadaUno = new Map(follows.map((follow) => [follow.id, follow]));
+  for (const fila of filas) {
+    const follow = deCadaUno.get(fila.followId as string);
+    // Borrado de la base: ya no va a salir.
+    if (!follow) {
+      await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { estado: "CANCELADO", motivo: "el seguimiento ya no existe" } });
+      cuenta.cancelados += 1;
+      continue;
+    }
+    if (follow.status === "PENDING") continue;
+    if (follow.status === "CANCELLED") {
+      await prisma.seguimientoDelAgente.update({
+        where: { id: fila.id },
+        data: { estado: "CANCELADO", motivo: (follow.executionError?.trim() || "se canceló").slice(0, 300) },
+      });
+      cuenta.cancelados += 1;
+      continue;
+    }
+    // Salió: la hora de envío cuenta como la del toque (de ahí se mira si la clienta respondió).
+    const salioEn = follow.executedAt ?? ahora;
+    await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { estado: "ENVIADO", creadoEn: salioEn, motivo: follow.executionError?.trim().slice(0, 300) || null } });
+    cuenta.enviados += 1;
+    const chat = await prisma.conversation.findFirst({
+      where: { id: fila.conversationId, workspaceId },
+      select: { id: true, contactId: true, channelId: true, contact: { select: { name: true, phoneNumber: true } } },
+    });
+    if (!chat) continue;
+    const etapaDelChat = descifrarToque(fila.toque)?.etapa ?? null;
+    await marcarEnvioAutomatico({ workspaceId, lineaId: chat.channelId, ahora: salioEn }).catch(() => null);
+    // Etapa 3 (cotización enfriada): además se avisa a la asesora dueña del lead para que le mande un audio.
+    if (etapaDelChat !== null && avisaALaAsesora(etapaDelChat)) {
+      await avisarCotizacionEnfriada(workspaceId, {
+        conversationId: chat.id,
+        contactId: chat.contactId,
+        channelId: chat.channelId,
+        contactoNombre: chat.contact.name,
+        telefono: chat.contact.phoneNumber,
+      });
+    }
+    // Sale de la bandeja hasta que la clienta responda o toque el siguiente (salvo venta, etapa 3 o asesora en 24 h).
+    await resolverTrasElToque({
+      workspaceId,
+      filaId: fila.id,
+      conversationId: chat.id,
+      contactId: chat.contactId,
+      channelId: chat.channelId,
+      etapaDelChat,
+      etapaCrm: fila.etapa,
+      ahora: salioEn,
+    });
+  }
+  return cuenta;
+}
+
+
+async function avisarCotizacionEnfriada(
+  workspaceId: string,
+  c: Pick<CandidatoDeSeguimiento, "conversationId" | "contactId" | "channelId" | "contactoNombre" | "telefono">,
+): Promise<void> {
   await recordConversationActivity({
     workspaceId,
     conversationId: c.conversationId,
@@ -528,7 +589,7 @@ async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ r
     where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
     orderBy: { creadoEn: "asc" },
     take: 200,
-    select: { id: true, conversationId: true, creadoEn: true, resolvioElChatEn: true },
+    select: { id: true, conversationId: true, creadoEn: true, resolvioElChatEn: true, paso: true, toque: true },
   });
   for (const fila of filas) {
     const respuesta = await prisma.message.findFirst({
@@ -539,6 +600,12 @@ async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ r
     if (!respuesta) continue;
     await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { respondioEn: respuesta.createdAt } });
     cuenta.respondieron += 1;
+    // "Recuperó con seguimiento": el chat queda marcado con el paso que la recuperó (el último que salió antes de que ella escribiera).
+    const recupero = quienRecupero(
+      filas.filter((otra) => otra.conversationId === fila.conversationId).map((otra) => ({ ...otra, enviadoEn: otra.creadoEn })),
+      respuesta.createdAt,
+    );
+    if (recupero?.id === fila.id) await anotarLaRecuperacion(workspaceId, fila.conversationId, fila.paso ?? etiquetaDelToque(fila.toque));
     // Este toque había resuelto el chat: vuelve a la misma asesora si está en turno; si no, al reparto.
     if (fila.resolvioElChatEn) await alResponderLaClienta({ workspaceId, conversationId: fila.conversationId, ahora });
     const texto = respuesta.transcripcion?.trim() || respuesta.content;
@@ -548,6 +615,21 @@ async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ r
   }
   await marcarVentas(workspaceId, ahora);
   return cuenta;
+}
+
+/** La marca "Recuperó con seguimiento" del chat, con el paso (15 min, 1 h, 3 d o 7 d) que la recuperó. Nunca lanza. */
+async function anotarLaRecuperacion(workspaceId: string, conversationId: string, paso: string): Promise<void> {
+  const chat = await prisma.conversation.findFirst({ where: { id: conversationId, workspaceId }, select: { id: true, contactId: true, channelId: true } });
+  if (!chat) return;
+  await recordConversationActivity({
+    workspaceId,
+    conversationId: chat.id,
+    channelId: chat.channelId,
+    contactId: chat.contactId,
+    kind: "note",
+    actorUserId: null,
+    text: textoDeLaRecuperacion(paso),
+  }).catch(() => null);
 }
 
 /** Aviso a la asesora dueña del lead y marca Caliente. Una sola vez por toque. */

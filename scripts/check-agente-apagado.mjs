@@ -173,7 +173,7 @@ for (const [nombre, filas] of Object.entries(APAGADOS)) {
       const tocaLista = hora.getUTCMinutes() % 15 === 0 && filas.length > 0;
       const negocios = new Set(filas.map((f) => f.key.slice("agente-area:seguimiento:".length))).size;
       assert.deepEqual(resultado, {
-        negocios: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0,
+        negocios: 0, programados: 0, enviados: 0, bloqueados: 0, fallidos: 0, respondieron: 0, calientes: 0, perdidos: 0,
         vistasPrevias: tocaLista ? negocios : 0,
       });
       assert.ok(lecturas.every((l) => l === "appSetting.findMany"), `solo lee AppSetting: ${lecturas}`);
