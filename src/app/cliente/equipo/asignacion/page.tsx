@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { leerAsignacion } from "@/app/actions/asignacion-actions";
+import { leerAsignacion, leerDatosAntes } from "@/app/actions/asignacion-actions";
 import { AsignacionForm } from "@/components/asignacion-form";
 import { NegocioEquipoTabs } from "@/components/negocio-equipo-tabs";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 */
 export default async function AsignacionPage() {
   await requireClientWorkspaceAccess("client_team", { ownerOnly: true, redirectTo: "/unauthorized" });
-  const datos = await leerAsignacion();
+  const [datos, datosAntes] = await Promise.all([leerAsignacion(), leerDatosAntes()]);
 
   return (
     <section className="app-page flex flex-col gap-5 p-4 sm:p-6">
@@ -33,7 +33,7 @@ export default async function AsignacionPage() {
         </p>
       </div>
 
-      <AsignacionForm datos={datos} />
+      <AsignacionForm datos={datos} datosAntes={datosAntes} />
     </section>
   );
 }

@@ -224,6 +224,7 @@
     "test:areas-para-mover": "npx tsx --test src/features/tableros-inteligentes/services/areas-para-mover.test.ts",
     "test:reglas-base-de-datos": "npx tsx --test src/features/tableros-inteligentes/services/reglas-base-de-datos.test.ts",
     "test:recuperar-archivo-de-waha": "npx tsx --test src/lib/recuperar-archivo-de-waha.test.ts",
+    "test:datos-de-cotizacion": "npx tsx --test src/lib/datos-de-cotizacion.test.ts src/features/agente-v3/motor/formulario-por-ciudad.test.ts",
     "test:reparto-cuando-lo-necesita": "npx tsx --test src/lib/reparto-cuando-lo-necesita.test.ts && node scripts/check-reparto-cuando-lo-necesita.mjs",
     "test:asignacion-pantalla": "npx tsx --test src/lib/asignacion-pantalla.test.ts",
     "test:reparto-aviso-a-la-clienta": "npx tsx --test src/lib/reparto-aviso-a-la-clienta.test.ts",

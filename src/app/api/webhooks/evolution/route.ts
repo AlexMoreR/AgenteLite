@@ -130,6 +130,7 @@ import { filtrarPorHorario } from "@/lib/horario-de-reparto";
 import { filtrarEnLinea } from "@/lib/en-linea";
 import { repartirSiElTurnoLoAmerita } from "@/lib/reparto-por-turno";
 import { asignarPorqueElAgentePide } from "@/lib/asignar-porque-el-agente-pide";
+import { leerConfigDeDatosAntes } from "@/lib/datos-de-cotizacion-config";
 import { avisarPasoAAsesoraSiToca } from "@/lib/reparto-aviso-a-la-clienta";
 import {
   marcarRespuestaExteriorEnviada,
@@ -3325,6 +3326,8 @@ export async function POST(request: NextRequest) {
             phoneNumber,
           }),
         avisarAsesor: avisarAsesorDelV3,
+        // Issue #50: con «Datos antes de la asesora» prendido, tras la ciudad se pide el formulario.
+        pedirDatosDeCotizacion: async () => (await leerConfigDeDatosAntes(channel.workspaceId)).activo,
         cambiarEtapa: async (etapa) => {
           await cambiarEtapaDesdeV3({
             workspaceId: channel.workspaceId,
