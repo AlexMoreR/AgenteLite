@@ -214,10 +214,10 @@ function herramientasDePrueba() {
   };
 }
 
-async function atender({ libro = LIBRO, mensaje: texto, estado = estadoCombo(), recientes, foto = null }) {
+async function atender({ libro = LIBRO, mensaje: texto, estado = estadoCombo(), recientes, foto = null, intenciones = [] }) {
   mundo.libro = libro;
   mundo.estado = estado;
-  mundo.intenciones = [];
+  mundo.intenciones = intenciones;
   const { registro, herramientas } = herramientasDePrueba();
   const resultado = await atenderConAgenteV3({ workspaceId: "ws", conversationId: "cv", mensaje: texto, recientes, foto, herramientas });
   return { resultado, ...registro };
@@ -359,12 +359,17 @@ await prueba("primer mensaje de una sola pregunta → saludo + la regla, igual q
   assert.deepEqual(r.enviados, [SALUDO, GARANTIA]);
 });
 
-await prueba("si gana una regla que no es de tema (catálogo), todo sigue igual aunque haya temas", () => {
+await prueba("si gana una regla que no es de tema (catálogo), sigue ganando y además contesta los temas (#48)", () => {
   const libro = libroCon(reglaCatalogo, reglaGarantia, reglaEnvio);
   const d = decidir({ libro, mensaje: "mandame el catalogo, garantia y envio", estado: estadoCombo() });
   assert.equal(d.regla.id, "r-catalogo");
-  assert.equal(d.juntas, undefined);
-  assert.deepEqual(d.acciones, reglaCatalogo.entonces);
+  assert.deepEqual(d.acciones[0], reglaCatalogo.entonces[0]);
+  assert.deepEqual(
+    d.juntas.map((j) => j.id),
+    ["r-catalogo", "r-garantia", "r-envio"],
+  );
+  const texto = d.acciones.filter((a) => a.tipo === "mensaje").map((a) => a.texto).join("\n");
+  assert.ok(texto.includes("✅ Todos nuestros productos tienen *garantía de 1 año*"), texto);
 });
 
 await prueba("si gana la que toma el producto y mueve de paso, sigue el encadenado de UN paso como antes", () => {
@@ -416,6 +421,77 @@ await prueba("si una regla de tema contesta con IA, se le pasa a la IA UNA guía
   assert.match(r.ia[0], /18 kilos/);
   assert.match(r.ia[0], /sin ofrecer contraentrega/);
   assert.match(r.ia[0], /¿En qué \*ciudad\* estás\?/);
+});
+
+// --- Caso Cúcuta (16-dic-2026, #48): gana una regla que no es de tema y se ignoraba lo demás -----------
+const PIDE_FOTOS = regla("r-pide-fotos", "Pide fotos o catálogo del combo", ["fotos", "videos", "catalogo"], [
+  mensaje("El *combo* completo tiene un valor de *$989.000*."),
+  { tipo: "flujo", flujoId: "flujo-video", titulo: "Video del combo" },
+  { tipo: "flujo", flujoId: "flujo-fotos", titulo: "Fotos del combo" },
+  mensaje("¿En qué *ciudad* estás?"),
+]);
+const CONTRAENTREGA = "Sí, el pago es contraentrega en Cúcuta y ciudades principales. ¿Te lo enviamos?";
+const reglaContraentrega = regla("r-contraentrega", "Pregunta si el pago es contraentrega", ["contraentrega", "contra entrega"], [mensaje(CONTRAENTREGA)]);
+const reglaDiceCiudad = {
+  id: "r-dice-ciudad",
+  nombre: "Dice la ciudad",
+  cuando: { tipo: "intencion", descripcion: "La clienta dice en qué ciudad está" },
+  entonces: [mensaje("Perfecto, una asesora te confirma el envío."), { tipo: "avisar_asesor", motivo: "Dijo la ciudad" }],
+  activa: true,
+};
+const LIBRO_CUCUTA = libroCon(PIDE_FOTOS, reglaContraentrega, reglaDiceCiudad);
+const MENSAJE_CUCUTA = "Sí, por favor ¿Es pago contraentrega? Puede enviarme fotos y videos, estoy ubicada en Cúcuta";
+
+await prueba("caso Cúcuta: gana 'Pide fotos', y además contesta la contraentrega y sigue con 'Dice la ciudad'", () => {
+  const d = decidir({
+    libro: LIBRO_CUCUTA,
+    mensaje: MENSAJE_CUCUTA,
+    estado: estadoCombo(),
+    intencionesReconocidas: ["r-dice-ciudad"],
+  });
+  assert.equal(d.regla.id, "r-pide-fotos");
+  const textos = d.acciones.filter((a) => a.tipo === "mensaje").map((a) => a.texto);
+  assert.ok(textos.some((t) => t.includes("💳 Sí, el pago es contraentrega en Cúcuta y ciudades principales.")), textos.join("|"));
+  assert.ok(!textos.some((t) => /ciudad\* estás/.test(t)), "no vuelve a preguntar la ciudad");
+  assert.ok(textos.includes("El *combo* completo tiene un valor de *$989.000*."));
+  assert.equal(d.acciones.filter((a) => a.tipo === "flujo").length, 2);
+  assert.ok(d.acciones.some((a) => a.tipo === "avisar_asesor"), "avisa a la asesora");
+  assert.deepEqual(
+    d.juntas.map((j) => j.id),
+    ["r-pide-fotos", "r-contraentrega", "r-dice-ciudad"],
+  );
+  // Los textos del libro no se tocan: cada texto del libro sigue completo o es la misma frase.
+  assert.equal(PIDE_FOTOS.entonces[3].texto, "¿En qué *ciudad* estás?");
+});
+
+await prueba("caso Cúcuta por el motor completo: sale todo en el mismo turno, sin repetir textos", async () => {
+  const r = await atender({ libro: LIBRO_CUCUTA, mensaje: MENSAJE_CUCUTA, intenciones: ["r-dice-ciudad"] });
+  const todos = r.enviados.join("\n");
+  assert.match(todos, /contraentrega en Cúcuta/);
+  assert.equal(r.enviados.filter((t) => t.includes("$989.000")).length, 1);
+  assert.doesNotMatch(todos, /ciudad\* estás/);
+});
+
+await prueba("sin contraentrega ni ciudad en el mensaje: gana 'Pide fotos' igual que antes", () => {
+  const d = decidir({ libro: LIBRO_CUCUTA, mensaje: "mandame fotos", estado: estadoCombo() });
+  assert.equal(d.regla.id, "r-pide-fotos");
+  assert.equal(d.juntas, undefined);
+  assert.deepEqual(d.acciones, PIDE_FOTOS.entonces);
+});
+
+await prueba("contraentrega sin ciudad: la contraentrega sale antes de la pregunta de la ciudad", () => {
+  const d = decidir({ libro: LIBRO_CUCUTA, mensaje: "fotos y es contraentrega?", estado: estadoCombo() });
+  const textos = d.acciones.filter((a) => a.tipo === "mensaje").map((a) => a.texto);
+  assert.equal(textos[textos.length - 1], "¿En qué *ciudad* estás?");
+  assert.ok(textos.some((t) => t.startsWith("💳 ")));
+  assert.ok(!d.acciones.some((a) => a.tipo === "avisar_asesor"));
+});
+
+await prueba("la regla de pago sola sigue ganando sola, y no se mezcla entre temas", () => {
+  const d = decidir({ libro: libroCon(reglaGarantia, reglaContraentrega), mensaje: "garantia y contraentrega", estado: estadoCombo() });
+  assert.equal(d.juntas, undefined);
+  assert.ok(reglasDominio.esReglaDePago(reglaContraentrega));
+  assert.ok(!reglasDominio.esReglaDePago(reglaGarantia));
 });
 
 console.log(`\n${pruebas} pruebas OK`);

@@ -1,4 +1,5 @@
 import {
+  esReglaDePago,
   normalizar,
   pesoDeLaRegla,
   temaDeLaRegla,
@@ -392,6 +393,36 @@ export function decidir(input: {
         )
       : undefined;
 
+  /*
+    LO DEMÁS DEL TURNO (caso Cúcuta, 16-dic-2026): gana una regla que no es de tema, pero la clienta
+    también preguntó otras cosas con regla propia (contraentrega...) o ya dijo su ciudad. Se
+    contestan en el mismo turno, sin repetir y sin cambiar ningún texto del libro.
+  */
+  const demas =
+    reglaDelPaso || pausaLaIA
+      ? null
+      : completarConLoDemasDelTurno({
+          mensaje: input.mensaje,
+          ganadora,
+          ordenadas: ordenadas.map(({ regla }) => regla),
+        });
+  if (demas) {
+    return {
+      regla: ganadora,
+      saludo,
+      acciones: demas.acciones,
+      porque: `Ganó "${ganadora.nombre}" porque ${comoSeLee(ganadora)}. ${demas.porque}`,
+      tambienEncajaban: ordenadas
+        .slice(1)
+        .filter(({ regla }) => !demas.usadas.has(regla.id))
+        .map(({ regla }) => ({ id: regla.id, nombre: regla.nombre })),
+      juntas: ordenadas
+        .map(({ regla }) => regla)
+        .filter((regla) => regla.id === ganadora.id || demas.usadas.has(regla.id))
+        .map((regla) => ({ id: regla.id, nombre: regla.nombre })),
+    };
+  }
+
   return {
     regla: ganadora,
     saludo,
@@ -733,6 +764,116 @@ function juntarVariasPreguntas(input: {
       .filter((regla) => !idsJuntas.has(regla.id))
       .map((regla) => ({ id: regla.id, nombre: regla.nombre })),
     juntas: juntas.map(({ regla }) => ({ id: regla.id, nombre: regla.nombre })),
+  };
+}
+
+/** ¿Es la regla de "Dice la ciudad"? La reconoce la IA y avisa a una asesora. */
+function esReglaDeLaCiudad(regla: ReglaV3): boolean {
+  return (
+    regla.cuando.tipo === "intencion" &&
+    ` ${normalizar(regla.nombre)} `.includes(" ciudad ") &&
+    regla.entonces.some((accion) => accion.tipo === "avisar_asesor")
+  );
+}
+
+/** Quita de un texto la pregunta por la ciudad ("¿En qué *ciudad* estás?"); null si no queda nada. */
+function sinPreguntaDeLaCiudad(texto: string): string | null {
+  const resto = texto
+    .replace(/¿[^¿?]*\bciudad\b[^¿?]*\?/giu, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return resto ? resto : null;
+}
+
+/** Las frases de una regla de pago, tal como la regla las tiene escritas (sin la pregunta final). */
+function frasesDelPago(texto: string): string[] {
+  const frases: string[] = [];
+  for (const linea of texto.split(/\n+/)) {
+    for (const oracion of linea.split(/(?<=[.!?])\s+/)) {
+      const antes = oracion.split("¿")[0].trim();
+      if (!antes || antes.endsWith("?")) continue;
+      const limpia = sinEmojiAlComienzo(antes);
+      if (limpia && normalizar(limpia).split(" ").length >= 3) frases.push(limpia);
+    }
+  }
+  return frases;
+}
+
+/**
+ * Cuando gana una regla que NO es de tema (manda precio, fotos, catálogo...) y el mismo mensaje trae
+ * más cosas: contesta las preguntas que tienen regla propia (temas y pago) y, si la clienta ya dijo
+ * su ciudad, sigue con "Dice la ciudad" en vez de volver a preguntarla. Devuelve null si no hay nada
+ * que sumar y todo sigue como antes. Las ganadoras que pasan a una asesora, pausan la IA o
+ * contestan con IA siguen como siempre.
+ */
+function completarConLoDemasDelTurno(input: {
+  mensaje: string;
+  ganadora: ReglaV3;
+  /** Las candidatas ordenadas: la primera es la ganadora. */
+  ordenadas: ReglaV3[];
+}): { acciones: Accion[]; porque: string; usadas: Set<string> } | null {
+  const { ganadora } = input;
+  if (temaDeLaRegla(ganadora)) return null;
+  const sinCompletar: Array<Accion["tipo"]> = ["responder_con_ia", "pausar_ia", "avisar_asesor", "mandar_producto_del_mensaje"];
+  if (ganadora.entonces.some((accion) => sinCompletar.includes(accion.tipo))) return null;
+
+  const otras = input.ordenadas.slice(1);
+  const reglaCiudad = otras.find(esReglaDeLaCiudad) ?? null;
+  const yaDicho = new Set(textosDeLaRegla(ganadora).flatMap((texto) => frasesQueAfirman(texto).map(normalizar)));
+
+  // Una regla por tema (la de frase más específica), más la de pago.
+  const porTema = new Map<string, { regla: ReglaV3; emoji: string; posicion: number; largo: number }>();
+  for (const regla of otras) {
+    const tema = temaDeLaRegla(regla);
+    const clave = tema ? tema.tema : esReglaDePago(regla) ? "pago" : null;
+    if (!clave) continue;
+    const { posicion, largo } = encaje(regla, input.mensaje);
+    const actual = porTema.get(clave);
+    if (!actual || largo > actual.largo) porTema.set(clave, { regla, emoji: tema ? tema.emoji : "💳", posicion, largo });
+  }
+  const lineas = [...porTema.values()]
+    .sort((a, b) => a.posicion - b.posicion || 0)
+    .map((elegida) => {
+      const textos = textosDeLaRegla(elegida.regla);
+      const frases = (elegida.emoji === "💳" ? textos.flatMap(frasesDelPago) : textos.flatMap(frasesQueAfirman)).filter(
+        (frase) => !yaDicho.has(normalizar(frase)),
+      );
+      return frases.length ? { regla: elegida.regla, linea: `${elegida.emoji} ${frases[0]}` } : null;
+    })
+    .filter((linea): linea is NonNullable<typeof linea> => linea !== null);
+
+  if (lineas.length === 0 && !reglaCiudad) return null;
+
+  // La ciudad ya está dicha: la ganadora no la vuelve a preguntar.
+  const delGanador: Accion[] = ganadora.entonces.flatMap((accion): Accion[] => {
+    if (!reglaCiudad || accion.tipo !== "mensaje" || !accion.texto) return [accion];
+    const texto = sinPreguntaDeLaCiudad(accion.texto);
+    return texto ? [{ ...accion, texto }] : [];
+  });
+  const extra: Accion[] = lineas.length ? [{ tipo: "mensaje", texto: lineas.map(({ linea }) => linea).join("\n") }] : [];
+
+  // Las respuestas van antes de la última pregunta del ganador; si no termina en pregunta, al final.
+  const ultima = delGanador[delGanador.length - 1];
+  const terminaEnPregunta = ultima?.tipo === "mensaje" && /\?\s*$/.test(ultima.texto ?? "");
+  const acciones: Accion[] = terminaEnPregunta
+    ? [...delGanador.slice(0, -1), ...extra, ultima]
+    : [...delGanador, ...extra];
+
+  // "Dice la ciudad": sus acciones salen después, sin repetir ninguna que ya esté.
+  if (reglaCiudad) {
+    for (const accion of reglaCiudad.entonces) {
+      if (!acciones.some((existente) => JSON.stringify(existente) === JSON.stringify(accion))) acciones.push(accion);
+    }
+  }
+
+  const usadas = new Set(lineas.map(({ regla }) => regla.id));
+  if (reglaCiudad) usadas.add(reglaCiudad.id);
+  const nombres = [...lineas.map(({ regla }) => regla.nombre), ...(reglaCiudad ? [reglaCiudad.nombre] : [])].map((n) => `"${n}"`);
+  return {
+    acciones,
+    usadas,
+    porque: `Como el mensaje traía más cosas, en el mismo turno también se contestó con ${nombres.join(", ")}${reglaCiudad ? " (la ciudad ya está dicha: no se vuelve a preguntar)" : ""}.`,
   };
 }
 
