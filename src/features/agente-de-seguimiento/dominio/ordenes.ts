@@ -8,6 +8,7 @@
  */
 import { normalizarNombre } from "./flujos";
 import { ENVIOS_A_LA_VEZ, horaDeSalida, esNumeroDePrueba } from "./calendario";
+import { HORARIO_DE_FABRICA, type HorarioDelAgente } from "./horario";
 
 const MS_MINUTO = 60_000;
 const MS_HORA = 3_600_000;
@@ -215,13 +216,13 @@ export function textoDelFreno(codigo: string): string {
 
 /**
  * A qué hora sale el mensaje número `indice` (desde 0): ya mismo, de a 5 por minuto para no mandar todo de golpe. Fuera del
- * horario (8 a. m. a 7 p. m., lunes a sábado) pasa a la próxima apertura; los números de prueba salen a cualquier hora.
+ * horario del agente (dominio/horario.ts) pasa a la próxima apertura; los números de prueba salen a cualquier hora.
  */
-export function horaDelMensaje(ahora: Date, indice: number, telefono: string | null): Date {
+export function horaDelMensaje(ahora: Date, indice: number, telefono: string | null, horario: HorarioDelAgente = HORARIO_DE_FABRICA): Date {
   const escalon = Math.floor(indice / ENVIOS_A_LA_VEZ) * MS_MINUTO;
   if (esNumeroDePrueba(telefono)) return new Date(ahora.getTime() + escalon);
-  const primera = horaDeSalida(ahora).getTime();
-  return horaDeSalida(new Date(primera + escalon));
+  const primera = horaDeSalida(ahora, horario).getTime();
+  return horaDeSalida(new Date(primera + escalon), horario);
 }
 
 /* ------------------------------------------------------------------------------------------------

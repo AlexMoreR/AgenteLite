@@ -43,7 +43,8 @@ const mocks = {
   "./ejecutar": { armarElMensaje: prohibido("armarElMensaje (IA)") },
   "./candidatos": { buscarCandidatos: prohibido("buscarCandidatos"), BUSQUEDA_COMPLETA: {} },
   "./etapa": { etapaDeLaConversacion: prohibido("etapaDeLaConversacion (IA)") },
-  "./ajustes": { leerInstruccionesDelAgente: async () => "", leerTiemposDelAgente: async () => ({ etapas: { 1: [{ valor: 15, unidad: "min" }], 2: [{ valor: 1, unidad: "h" }], 3: [{ valor: 1, unidad: "h" }] }, perdidoDias: 7 }) },
+  // El horario de fábrica (lunes a sábado, 8 a. m. a 7 p. m.): desde el 20-dic-2026 es un ajuste del negocio.
+  "./ajustes": { leerInstruccionesDelAgente: async () => "", leerHorarioDelAgente: async () => ({ dias: [1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 }), leerTiemposDelAgente: async () => ({ etapas: { 1: [{ valor: 15, unidad: "min" }], 2: [{ valor: 1, unidad: "h" }], 3: [{ valor: 1, unidad: "h" }] }, perdidoDias: 7 }) },
 };
 const pendientes = cargar("src/features/agente-de-seguimiento/servicios/pendientes.ts", mocks);
 const panel = cargar("src/features/agente-de-seguimiento/servicios/panel.ts", mocks);

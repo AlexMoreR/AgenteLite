@@ -6,6 +6,7 @@
  * guarda en `SeguimientoDelAgente.toque` como etapa * 10 + posición (la columna es un entero; no hace falta migración).
  */
 import { diasDeSilencio } from "./reglas";
+import { HORARIO_DE_FABRICA, type HorarioDelAgente } from "./horario";
 import { codigoDelToque, descifrarToque, enMinutos, type Etapa, type TiemposPorEtapa } from "./tiempos";
 
 const MS_MINUTO = 60_000;
@@ -13,8 +14,11 @@ const MS_HORA = 3_600_000;
 const MS_DIA = 86_400_000;
 const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 
-/** Lunes a sábado, de 8 a. m. a 7 p. m. (hora de Bogotá). Fuera de ahí el agente no escribe. */
-export const HORARIO_LABORAL = { desdeHora: 8, hastaHora: 19, diasDeLaSemana: [1, 2, 3, 4, 5, 6] } as const;
+/**
+ * El horario en que escribe el agente ya no es fijo: es un ajuste del negocio (dominio/horario.ts, se cambia por MCP).
+ * Cada función de abajo lo recibe; sin pasarlo vale el de fábrica (lunes a sábado, de 8 a. m. a 7 p. m.).
+ */
+export type { HorarioDelAgente } from "./horario";
 
 /**
  * Números de prueba de Alexander (14-dic-2026): el agente les escribe a cualquier hora y cualquier día, para probar los
@@ -29,8 +33,8 @@ export function esNumeroDePrueba(telefono: string | null | undefined): boolean {
 }
 
 /**
- * Fuera del horario no sale nada (Alexander, 18-dic-2026, #56): ni el de los 15 minutos. Lo que se venza de noche o en
- * domingo sale a las 8:00 a. m. del siguiente día hábil (ver `horaDeSalida`). La única excepción son los números de
+ * Fuera del horario no sale nada (Alexander, 18-dic-2026, #56): ni el de los 15 minutos. Lo que se venza fuera del
+ * horario sale al inicio del siguiente día permitido (ver `horaDeSalida`). La única excepción son los números de
  * prueba del negocio, que reciben a cualquier hora.
  */
 export function saleFueraDeHorario(c: { telefono: string | null }): boolean {
@@ -46,11 +50,11 @@ function enBogota(fecha: Date): Date {
   return new Date(fecha.getTime() + DESFASE_BOGOTA_MS);
 }
 
-export function enHorarioLaboral(ahora: Date): boolean {
+export function enHorarioLaboral(ahora: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): boolean {
   const local = enBogota(ahora);
   const dia = local.getUTCDay();
   const hora = local.getUTCHours() + local.getUTCMinutes() / 60;
-  return (HORARIO_LABORAL.diasDeLaSemana as readonly number[]).includes(dia) && hora >= HORARIO_LABORAL.desdeHora && hora < HORARIO_LABORAL.hastaHora;
+  return horario.dias.includes(dia) && hora >= horario.desdeHora && hora < horario.hastaHora;
 }
 
 /** ¿Esta vuelta del reloj (cada minuto) es de escribir? Con `MINUTOS_ENTRE_VUELTAS` = 1, todas. */
@@ -59,30 +63,35 @@ export function esVueltaDeEscribir(ahora: Date): boolean {
 }
 
 /**
- * La hora en que sale un seguimiento que se vence en `vencimiento`: ese mismo minuto si cae en horario laboral; si no
- * (noche, domingo), las 8:00 a. m. del siguiente día hábil.
+ * La hora en que sale un seguimiento que se vence en `vencimiento`: ese mismo minuto si cae en el horario; si no (antes
+ * de abrir, después de cerrar o en un día apagado), la hora de inicio del siguiente día permitido.
  */
-export function horaDeSalida(vencimiento: Date): Date {
-  if (enHorarioLaboral(vencimiento)) return vencimiento;
+export function horaDeSalida(vencimiento: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): Date {
+  if (enHorarioLaboral(vencimiento, horario)) return vencimiento;
   let dia = inicioDelDiaEnBogota(vencimiento);
   for (let i = 0; i < 9; i += 1) {
-    const apertura = new Date(dia.getTime() + HORARIO_LABORAL.desdeHora * MS_HORA);
-    if (apertura.getTime() > vencimiento.getTime() && enHorarioLaboral(apertura)) return apertura;
+    const apertura = new Date(dia.getTime() + horario.desdeHora * MS_HORA);
+    if (apertura.getTime() > vencimiento.getTime() && enHorarioLaboral(apertura, horario)) return apertura;
     dia = new Date(dia.getTime() + MS_DIA);
   }
   return vencimiento;
 }
 
 /** Cuándo está programado un seguimiento: el silencio de la clienta más los minutos del toque, ajustado al horario. */
-export function programadoPara(inicioDelSilencio: Date, minutosDelToque: number): Date {
-  return horaDeSalida(new Date(inicioDelSilencio.getTime() + minutosDelToque * MS_MINUTO));
+export function programadoPara(inicioDelSilencio: Date, minutosDelToque: number, horario: HorarioDelAgente = HORARIO_DE_FABRICA): Date {
+  return horaDeSalida(new Date(inicioDelSilencio.getTime() + minutosDelToque * MS_MINUTO), horario);
 }
 
 /** La hora exacta de un toque (código etapa * 10 + posición); null si el código es de los viejos o ya no está en los tiempos. */
-export function horaProgramadaDelToque(toque: number, inicioDelSilencio: Date, tiempos: TiemposPorEtapa): Date | null {
+export function horaProgramadaDelToque(
+  toque: number,
+  inicioDelSilencio: Date,
+  tiempos: TiemposPorEtapa,
+  horario: HorarioDelAgente = HORARIO_DE_FABRICA,
+): Date | null {
   const cifrado = descifrarToque(toque);
   const tiempo = cifrado ? tiempos.etapas[cifrado.etapa][cifrado.posicion - 1] : undefined;
-  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo)) : null;
+  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo), horario) : null;
 }
 
 /** Medianoche de Bogotá del día de `fecha`, en UTC. */
@@ -109,21 +118,21 @@ export function prendidoEnDelInterruptor(valor: string | null | undefined): Date
 }
 
 /** Medianoche (Bogotá, en UTC) del primer día laboral en que puede escribir después de prenderlo. */
-export function primerDiaDeEnvios(prendidoEn: Date): Date {
+export function primerDiaDeEnvios(prendidoEn: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): Date {
   let dia = inicioDelDiaEnBogota(prendidoEn);
   for (let i = 0; i < 8; i += 1) {
     const diaDeLaSemana = enBogota(dia).getUTCDay();
-    const cierre = dia.getTime() + HORARIO_LABORAL.hastaHora * MS_HORA;
-    if ((HORARIO_LABORAL.diasDeLaSemana as readonly number[]).includes(diaDeLaSemana) && prendidoEn.getTime() < cierre) return dia;
+    const cierre = dia.getTime() + horario.hastaHora * MS_HORA;
+    if (horario.dias.includes(diaDeLaSemana) && prendidoEn.getTime() < cierre) return dia;
     dia = new Date(dia.getTime() + MS_DIA);
   }
   return dia;
 }
 
 /** El tope de esta vuelta: 5 el primer día laboral después de prenderlo, 20 desde el siguiente. */
-export function enviosPorVuelta(prendidoEn: Date | null, ahora: Date): number {
+export function enviosPorVuelta(prendidoEn: Date | null, ahora: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): number {
   if (!prendidoEn) return ENVIOS_POR_VUELTA;
-  return inicioDelDiaEnBogota(ahora).getTime() <= primerDiaDeEnvios(prendidoEn).getTime() ? ENVIOS_POR_VUELTA_EL_PRIMER_DIA : ENVIOS_POR_VUELTA;
+  return inicioDelDiaEnBogota(ahora).getTime() <= primerDiaDeEnvios(prendidoEn, horario).getTime() ? ENVIOS_POR_VUELTA_EL_PRIMER_DIA : ENVIOS_POR_VUELTA;
 }
 
 /** El silencio más corto que le toca a alguna etapa: antes de eso no hace falta ni clasificar el chat. */

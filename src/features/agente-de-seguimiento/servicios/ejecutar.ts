@@ -35,7 +35,8 @@ import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
 import { esToqueDeOrden, type Etapa } from "../dominio/tiempos";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { type HorarioDelAgente } from "../dominio/horario";
+import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
@@ -45,7 +46,8 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
  *
  * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
- *  - cada minuto, solo en horario laboral (8 a. m.–7 p. m., lun–sáb; de noche nada, lo vencido sale a las 8:00), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
+ *  - cada minuto, solo dentro del horario del negocio (dominio/horario.ts, se cambia por MCP; de fábrica lun–sáb 8 a. m.–7 p. m.;
+ *    fuera de él nada, lo vencido sale al abrir el siguiente día permitido), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
  *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
  *    lo manda en su minuto, de a varios a la vez (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
@@ -130,8 +132,6 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
   const tocaEscribir = esVueltaDeEscribir(ahora);
-  // Fuera del horario no sale nada, salvo los números de prueba (dominio/calendario.ts); lo vencido sale a las 8:00.
-  const fueraDeHorario = !enHorarioLaboral(ahora);
   const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
   for (const workspaceId of negocios) {
     try {
@@ -142,7 +142,10 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
         resultado.perdidos += await pasarAPerdidos(workspaceId, ahora);
       }
       if (tocaEscribir) {
-        const envios = await escribirLosToques(workspaceId, ahora, fueraDeHorario);
+        // El horario del negocio se lee en cada vuelta: un cambio por MCP vale desde el minuto siguiente. Fuera de él no
+        // sale nada, salvo los números de prueba (dominio/calendario.ts); lo vencido sale al abrir el siguiente día permitido.
+        const horario = await leerHorarioDelAgente(workspaceId);
+        const envios = await escribirLosToques(workspaceId, ahora, horario);
         resultado.enviados += envios.enviados;
         resultado.bloqueados += envios.bloqueados;
         resultado.fallidos += envios.fallidos;
@@ -188,9 +191,10 @@ type PlanDelMensaje =
 async function escribirLosToques(
   workspaceId: string,
   ahora: Date,
-  fueraDeHorario = false,
+  horario: HorarioDelAgente,
 ): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
+  const fueraDeHorario = !enHorarioLaboral(ahora, horario);
   // Fuera del horario no se busca nada si no hay a quién podría tocarle (no se gasta IA de noche).
   if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
   const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
@@ -205,7 +209,7 @@ async function escribirLosToques(
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
   const interruptor = await prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } }).catch(() => null);
-  const tope = enviosPorVuelta(prendidoEnDelInterruptor(interruptor?.value), ahora);
+  const tope = enviosPorVuelta(prendidoEnDelInterruptor(interruptor?.value), ahora, horario);
 
   const canales = await prisma.whatsAppChannel.findMany({
     where: { id: { in: [...new Set(pendientes.map((c) => c.channelId as string))] }, workspaceId, purpose: "SALES" },

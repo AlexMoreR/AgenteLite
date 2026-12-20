@@ -35,7 +35,7 @@ import {
   type NumerosDeLaOrden,
 } from "../dominio/ordenes";
 import { toqueDeOrden } from "../dominio/tiempos";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { agenteDeSeguimientoActivo } from "./candidatos";
 import { contactosConOrdenEnCamino, frenoDelChat, mandarYGuardar } from "./ejecutar";
 import { etapaDeLaConversacion } from "./etapa";
@@ -428,11 +428,11 @@ export async function confirmarOrden(input: { workspaceId: string; numero: numbe
     await prisma.mensajeDeOrden.updateMany({ where: { ordenId: orden.id, conversationId: { in: [...quitar] } }, data: { texto: null, motivo: "la quitaron de la orden" } });
   }
 
-  const telefonos = await telefonosDe(workspaceId, aMandar);
+  const [telefonos, horario] = await Promise.all([telefonosDe(workspaceId, aMandar), leerHorarioDelAgente(workspaceId)]);
   const resultado: OrdenProgramada = { numero, programados: [], noProgramados: [] };
   for (const mensaje of aMandar) {
     const texto = mensaje.texto as string;
-    const sale = horaDelMensaje(ahora, resultado.programados.length, telefonos.get(mensaje.contactId) ?? null);
+    const sale = horaDelMensaje(ahora, resultado.programados.length, telefonos.get(mensaje.contactId) ?? null, horario);
     try {
       const follow = await createFollow({
         workspaceId,
@@ -493,7 +493,9 @@ async function enviar(input: { followId: string; workspaceId: string; texto: str
 
   const [chat] = await leerChats(workspaceId, { id: mensaje.conversationId }, ahora, true);
   if (!chat) return cancelar("el chat ya no existe");
-  if (!enHorarioLaboral(ahora) && !esNumeroDePrueba(chat.telefono)) return { resultado: "reprogramado", para: horaDeSalida(ahora) };
+  // El horario del negocio en este momento (si lo cambiaron después de confirmar la orden, vale el nuevo).
+  const horario = await leerHorarioDelAgente(workspaceId);
+  if (!enHorarioLaboral(ahora, horario) && !esNumeroDePrueba(chat.telefono)) return { resultado: "reprogramado", para: horaDeSalida(ahora, horario) };
   const { ultimoDeLaClienta, ultimaAsesora } = chat.datos;
   if (ultimoDeLaClienta && ultimoDeLaClienta.getTime() > mensaje.inicioDelSilencio.getTime()) return cancelar("la clienta escribió antes de que saliera");
   const motivo = candadoDeLaOrden(chat.datos, ahora);
