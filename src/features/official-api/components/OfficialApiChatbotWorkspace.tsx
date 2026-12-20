@@ -292,6 +292,33 @@ function ChatbotFlowNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) 
   }, [bodyDraft]);
   const [replyOnce, setReplyOnce] = useState(!data.replyEveryMessage);
   const [aiFollowUp, setAiFollowUp] = useState(data.aiFollowUp ?? true);
+  /*
+    El texto de la imagen, el video o el documento (pie de foto en WhatsApp) se escribe en el mismo
+    bloque, debajo del archivo, como el texto de "Enviar mensaje" (Alex, 20-dic-2026). Antes solo se
+    podia desde el editor lateral y en el lienzo no se veia donde ponerlo. El audio no lleva texto.
+  */
+  const llevaTexto = data.kind === "image" || data.kind === "video" || data.kind === "document";
+  const editorDelTexto = (placeholder: string) => (
+    <textarea
+      ref={bodyTextareaRef}
+      value={bodyDraft}
+      rows={data.kind === "message" ? 3 : 1}
+      onFocus={() => {
+        isEditingBodyRef.current = true;
+      }}
+      onBlur={() => {
+        isEditingBodyRef.current = false;
+      }}
+      onChange={(event) => {
+        const value = event.target.value;
+        setBodyDraft(value);
+        data.onChangeBody?.(id, value);
+      }}
+      onClick={(event) => event.stopPropagation()}
+      placeholder={placeholder}
+      className={`nodrag nowheel block ${data.kind === "message" ? "min-h-[64px]" : "min-h-[38px]"} w-full resize-none overflow-hidden rounded-lg border border-border bg-background px-3 py-2 text-sm leading-5 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-950`}
+    />
+  );
   const mediaUrl = isMedia ? data.meta.trim() : "";
   const mediaFileName = mediaUrl ? getFileNameFromUrl(mediaUrl) : "";
   const mediaCaption = isMedia ? data.body.trim() : "";
@@ -299,7 +326,6 @@ function ChatbotFlowNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) 
     ? (data.body.trim() || data.meta.trim() || "Sin contenido aun.")
     : (data.body.trim() || "Sin contenido aun.");
   const imageUrl = data.kind === "image" && isLikelyDirectImageUrl(data.meta) ? data.meta.trim() : "";
-  const imageCaption = data.kind === "image" ? data.body.trim() : "";
   const headerIcon =
     data.kind === "trigger" ? (
       <Rocket className="h-4 w-4 text-blue-600" />
@@ -443,9 +469,7 @@ function ChatbotFlowNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) 
                   </button>
                 ) : null}
               </div>
-              {imageCaption ? (
-                <p className="line-clamp-3 whitespace-pre-line text-sm leading-5 text-foreground">{imageCaption}</p>
-              ) : null}
+              {editorDelTexto("Texto debajo de la imagen (opcional)")}
             </div>
           ) : isMedia ? (
             <div className="space-y-2">
@@ -515,30 +539,14 @@ function ChatbotFlowNode({ id, data, selected }: NodeProps<Node<FlowNodeData>>) 
                   void Promise.resolve(data.onUpload?.(id, file)).finally(() => setIsUploading(false));
                 }}
               />
-              {mediaCaption ? (
+              {llevaTexto ? (
+                editorDelTexto(`Texto debajo ${data.kind === "image" ? "de la imagen" : data.kind === "video" ? "del video" : "del documento"} (opcional)`)
+              ) : mediaCaption ? (
                 <p className="line-clamp-3 whitespace-pre-line text-sm leading-5 text-foreground">{mediaCaption}</p>
               ) : null}
             </div>
           ) : data.kind === "message" ? (
-            <textarea
-              ref={bodyTextareaRef}
-              value={bodyDraft}
-              rows={3}
-              onFocus={() => {
-                isEditingBodyRef.current = true;
-              }}
-              onBlur={() => {
-                isEditingBodyRef.current = false;
-              }}
-              onChange={(event) => {
-                const value = event.target.value;
-                setBodyDraft(value);
-                data.onChangeBody?.(id, value);
-              }}
-              onClick={(event) => event.stopPropagation()}
-              placeholder="Escribe aqui la respuesta del bot."
-              className="nodrag nowheel block min-h-[64px] w-full resize-none overflow-hidden rounded-lg border border-border bg-background px-3 py-2 text-sm leading-5 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-blue-400 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-950"
-            />
+            editorDelTexto("Escribe aqui la respuesta del bot.")
           ) : (
             <p className="line-clamp-4 whitespace-pre-line text-sm leading-5 text-foreground">{preview}</p>
           )}
