@@ -21,6 +21,7 @@ import {
 } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { instruccionesParaElPedido } from "@/features/seguimientos/dominio/instrucciones-de-seguimiento";
 import { separarMarcaDeFlujo, type FlujoPosible } from "@/features/agente-de-seguimiento/dominio/flujos";
+import { separarNoAplica } from "@/features/agente-de-seguimiento/dominio/ordenes";
 import { armarPedidoDelAgente, separarMarcaDeFoto } from "@/features/agente-de-seguimiento/dominio/pedido-del-agente";
 import type { Etapa } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import { leerInstruccionesDelAgente } from "@/features/agente-de-seguimiento/servicios/ajustes";
@@ -293,6 +294,8 @@ async function pedirPropuestas(
   fallas?: string[],
   /** Solo el agente de seguimientos (#45): los flujos que puede mandar; la IA empieza con [FLUJO: nombre]. */
   flujos?: { posibles: readonly FlujoPosible[]; elegidos: Array<FlujoPosible | null>; soloFlujo: FlujoPosible | null },
+  /** Solo las órdenes del dueño: la IA puede contestar que este chat no cumple la orden; aquí queda el porqué. */
+  noAplica?: { motivo: string | null },
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
@@ -300,6 +303,10 @@ async function pedirPropuestas(
     const respuesta = await pedirAlModelo(workspaceId, pedido.instrucciones, mensajes, fallas);
     if (!respuesta) break;
     let texto = limpiarRespuesta(respuesta);
+    if (noAplica) {
+      noAplica.motivo = separarNoAplica(texto);
+      if (noAplica.motivo) return [];
+    }
     let flujo: FlujoPosible | null = null;
     if (flujos) {
       const separado = separarMarcaDeFlujo(texto, flujos.posibles);
@@ -576,6 +583,8 @@ export async function redactarSeguimientoDelAgente(input: {
   puedeMandarFoto: boolean;
   /** Los flujos conectados a la etapa que todavía no se le mandaron a este chat (#45). Sin lista = solo texto, como antes. */
   flujosPosibles?: readonly FlujoPosible[];
+  /** Una orden del dueño ("pídeles la ciudad"): el mensaje cumple la orden y solo vale un texto escrito por la IA. */
+  orden?: string | null;
 }): Promise<SeguimientoDelAgente> {
   try {
     if (!(await proveedorDeIA(input.workspaceId))) return { enviar: false, motivo: "sin clave de IA: no se manda nada" };
@@ -617,6 +626,7 @@ export async function redactarSeguimientoDelAgente(input: {
       lecciones,
       puedeMandarFoto: input.puedeMandarFoto,
       flujos: input.flujosPosibles,
+      ...(input.orden ? { orden: input.orden } : {}),
     });
     const revision: RevisionDelSeguimiento = {
       conversacion: chat.lineas,
@@ -631,13 +641,17 @@ export async function redactarSeguimientoDelAgente(input: {
     const flujos = input.flujosPosibles?.length
       ? { posibles: input.flujosPosibles, elegidos: [] as Array<FlujoPosible | null>, soloFlujo: null as FlujoPosible | null }
       : undefined;
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos);
+    const noAplica = input.orden ? { motivo: null as string | null } : undefined;
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos, noAplica);
+    if (noAplica?.motivo) return { enviar: false, motivo: `no cumple la orden: ${noAplica.motivo}` };
     // El flujo solo, sin pregunta: no hay texto que pasar por el revisor (los candados del texto siguen para el texto).
     if (flujos?.soloFlujo) {
       return { enviar: true, texto: "", origen: "ia", productoId: chat.productoId, foto: false, flujo: flujos.soloFlujo };
     }
     const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
     if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
+    // Con una orden no sirven los textos de respaldo: no dicen lo que pidió el dueño.
+    if (input.orden && elegido.origen !== "ia") return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
       return { enviar: false, motivo: "solo había un texto genérico: no se manda nada" };
     }

@@ -26,6 +26,15 @@ import {
   type TiemposEditables,
   type TiemposPorEtapa,
 } from "@/features/agente-de-seguimiento/dominio/tiempos";
+import { etapaDelCrm, fechaDeLaOrden, NOMBRE_DEL_ESTADO, type FiltrosDeLaOrden } from "@/features/agente-de-seguimiento/dominio/ordenes";
+import {
+  confirmarOrden,
+  leerOrdenes,
+  prepararOrden,
+  terminarVistaPrevia,
+  type VistaPreviaDeLaOrden,
+} from "@/features/agente-de-seguimiento/servicios/ordenes";
+import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { leerFlujosDelCrm } from "@/features/agente-de-seguimiento/servicios/flujos";
 import {
   AJUSTE_FLUJOS,
@@ -212,6 +221,53 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     inputSchema: { type: "object", properties: { version: { type: "number" } }, additionalProperties: false },
     annotations: ESCRIBE,
   },
+  {
+    name: "ordenar_al_agente_de_seguimientos",
+    title: "Darle una orden al agente de seguimientos",
+    description:
+      "Le da una orden al agente de seguimientos para que escriba YA, sin esperar a su reloj. Ejemplo: \"Escríbele a los leads de hoy que recibieron las fotos del " +
+      "combo y no respondieron; pídeles la ciudad\". Son DOS pasos. 1) Con confirmado=false y la orden: NO envía nada; devuelve el numero_de_orden, a qué chats les " +
+      "escribiría con el texto EXACTO de cada uno, y a cuáles no y por qué. Léeselos a la persona. Si dice faltan_por_escribir, llama otra vez con numero_de_orden y " +
+      "confirmado=false hasta que no falte ninguno. 2) Solo si la persona dijo que sí a esa vista previa: confirmado=true con numero_de_orden. Programa esos mismos textos y " +
+      "salen en minutos; cada uno se ve en Ver seguimientos del chat. Los filtros son opcionales: sin ellos se entienden de la orden. Candados que nunca se saltan: lunes a " +
+      "sábado de 8 a. m. a 7 p. m. (fuera de eso sale en la próxima apertura), máximo un mensaje por clienta al día, no sale si la clienta escribió, si ya compró o si la " +
+      "asesora le escribió hace menos de 1 hora, y no inventa precios. Manda solo texto, máximo 40 chats por orden. Para cambiar un texto, da la orden otra vez. Usa las " +
+      "instrucciones del agente que estén activas en ese momento. Solo dueño o administrador.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        orden: { type: "string", description: "La orden en palabras: a quién escribirle y qué decirle. Obligatoria para la vista previa." },
+        confirmado: { type: "boolean", description: "false = vista previa, no envía nada. true solo después de leerle los textos a la persona y que diga que sí." },
+        numero_de_orden: { type: "number", description: "El que devolvió la vista previa. Obligatorio con confirmado=true." },
+        fecha: { type: "string", description: "Filtro opcional: el día en que llegó el lead (hoy, ayer o AAAA-MM-DD)." },
+        fecha_hasta: { type: "string", description: "Filtro opcional: con fecha, hasta qué día (hoy, ayer o AAAA-MM-DD)." },
+        etapa: { type: "string", description: "Filtro opcional: la etapa del CRM (Nuevo, Frío, Tibio o Caliente)." },
+        asesora: { type: "string", description: "Filtro opcional: el nombre de la asesora que tiene el chat." },
+        producto: { type: "string", description: "Filtro opcional: el producto que le interesa (combo, silla...)." },
+        chats: { type: "array", items: { type: "string" }, description: "Filtro opcional: solo estos chats (id, número del chat o teléfono). Con esto los demás filtros no cuentan." },
+        quitar_chats: { type: "array", items: { type: "string" }, description: "Con confirmado=true: los chat_id de la vista previa a los que la persona NO quiere escribirles." },
+      },
+      required: ["confirmado"],
+      additionalProperties: false,
+    },
+    annotations: ESCRIBE,
+  },
+  {
+    name: "ver_ordenes_del_agente_de_seguimientos",
+    title: "Ver las órdenes del agente de seguimientos",
+    description:
+      "Las órdenes que se le dieron al agente de seguimientos y su resultado: quién la dio, cuándo, cuántos mensajes enviados, cuántas respondieron y cuántas quedaron " +
+      "calientes (las respuestas se revisan cada 5 minutos). Con numero_de_orden trae el detalle de cada chat y lo que se mandó; sin él, las últimas.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        numero_de_orden: { type: "number", description: "Una sola orden, con el detalle de cada chat." },
+        cuantas: { type: "number", description: "Cuántas traer (de fábrica 10, máximo 50)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: SOLO_LECTURA,
+  },
 ] as const;
 
 const NOMBRES = new Set<string>(HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO.map((herramienta) => herramienta.name));
@@ -290,7 +346,7 @@ async function cambiarInstrucciones(args: Argumentos, contexto: Contexto) {
     version: guardado.version,
     anterior: versionLeida,
     ...vista,
-    activo: "Ya está activo: el siguiente mensaje del agente lo usa. Los ya enviados no cambian.",
+    activo: "Ya está activo: el siguiente mensaje del agente lo usa, y las órdenes nuevas también. Los ya enviados no cambian.",
     para_deshacer: "volver_instrucciones_del_agente_de_seguimientos sin version vuelve a la anterior.",
   };
 }
@@ -560,6 +616,115 @@ async function volverFlujos(args: Argumentos, contexto: Contexto) {
   };
 }
 
+/* ------------------------------------------------------------------------------------------------
+   Órdenes (18-dic-2026)
+------------------------------------------------------------------------------------------------ */
+
+const horaDeColombia = (fecha: Date | null) => (fecha ? fecha.toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : null);
+
+function listaDeTextos(valor: unknown, nombre: string): string[] {
+  if (valor === undefined || valor === null) return [];
+  if (!Array.isArray(valor) || valor.some((v) => typeof v !== "string" && typeof v !== "number")) throw new Error(`${nombre} tiene que ser una lista.`);
+  return valor.map((v) => String(v).trim()).filter(Boolean);
+}
+
+function filtrosDelArgumento(args: Argumentos): Partial<FiltrosDeLaOrden> {
+  const hoy = hoyEnBogota();
+  const textoLibre = (valor: unknown) => (typeof valor === "string" && valor.trim() ? valor.trim() : undefined);
+  const fecha = (valor: unknown, nombre: string) => {
+    if (valor === undefined || valor === null || valor === "") return undefined;
+    const leida = fechaDeLaOrden(valor, hoy);
+    if (!leida) throw new Error(`${nombre} tiene que ser hoy, ayer o AAAA-MM-DD.`);
+    return leida;
+  };
+  const etapa = textoLibre(args.etapa) ? etapaDelCrm(args.etapa) : undefined;
+  if (etapa === null) throw new Error("La etapa tiene que ser Nuevo, Frío, Tibio o Caliente.");
+  return {
+    desde: fecha(args.fecha, "fecha"),
+    hasta: fecha(args.fecha_hasta, "fecha_hasta"),
+    etapa,
+    asesora: textoLibre(args.asesora),
+    producto: textoLibre(args.producto),
+    chats: listaDeTextos(args.chats, "chats"),
+  };
+}
+
+function textoDeLaVistaPrevia(v: VistaPreviaDeLaOrden) {
+  return {
+    enviado: false,
+    vista_previa: "Todavía no se ha mandado ni programado nada.",
+    numero_de_orden: v.numero,
+    orden: v.orden,
+    entendi: v.entendi,
+    les_escribiria_a: v.seEscribe.length,
+    mensajes: v.seEscribe.map((m) => ({ chat_id: m.conversationId, cliente: m.cliente, texto: m.texto })),
+    no_les_escribe: v.noSeEscribe.map((m) => ({ cliente: m.cliente, motivo: m.motivo })),
+    ...(v.fueraDelTope ? { no_cupieron: `${v.fueraDelTope} chats más cumplen la orden; el máximo es 40 por orden. Da otra orden después de esta.` } : {}),
+    ...(v.agentePrendido ? {} : { ojo: "El agente de seguimientos está APAGADO: así no se puede confirmar." }),
+    ...(v.faltanPorRedactar
+      ? { faltan_por_escribir: v.faltanPorRedactar, sigue: `Llama otra vez con numero_de_orden=${v.numero} y confirmado=false para terminar la vista previa.` }
+      : {
+          para_mandar: v.seEscribe.length
+            ? `Léele a la persona a quién y el texto exacto de cada uno. Si dice que sí, llama otra vez con numero_de_orden=${v.numero} y confirmado=true. La vista previa vale 2 horas.`
+            : "No hay a quién escribirle con esta orden.",
+        }),
+  };
+}
+
+async function ordenar(args: Argumentos, contexto: Contexto) {
+  const quien = await quienPuedeCambiar(contexto);
+  const { workspaceId, userId } = contexto;
+  const numero = numeroODefecto(args.numero_de_orden);
+  if (args.confirmado === true) {
+    if (numero === null) throw new Error("No se mandó nada: falta numero_de_orden. Primero pide la vista previa con confirmado=false y léesela a la persona.");
+    const orden = await confirmarOrden({ workspaceId, numero, quitar: listaDeTextos(args.quitar_chats, "quitar_chats") });
+    return {
+      programado: true,
+      numero_de_orden: orden.numero,
+      programados: orden.programados.length,
+      mensajes: orden.programados.map((m) => ({ chat_id: m.conversationId, cliente: m.cliente, texto: m.texto, sale: horaDeColombia(m.sale) })),
+      ...(orden.noProgramados.length ? { no_se_programaron: orden.noProgramados } : {}),
+      ojo: "Justo antes de salir se vuelven a mirar los candados: si la clienta escribe antes, su mensaje se cancela. Cada uno se ve y se cancela en Ver seguimientos del chat.",
+      resultado: `Para ver cómo va: ver_ordenes_del_agente_de_seguimientos con numero_de_orden=${orden.numero}.`,
+    };
+  }
+  if (numero !== null) return textoDeLaVistaPrevia(await terminarVistaPrevia({ workspaceId, numero }));
+  if (typeof args.orden !== "string" || !args.orden.trim()) throw new Error("Falta la orden: a quién escribirle y qué decirle.");
+  return textoDeLaVistaPrevia(await prepararOrden({ workspaceId, userId, quien, orden: args.orden, filtros: filtrosDelArgumento(args) }));
+}
+
+async function verOrdenes(args: Argumentos, contexto: Contexto) {
+  const numero = numeroODefecto(args.numero_de_orden);
+  const ordenes = await leerOrdenes(contexto.workspaceId, { numero, cuantas: numeroODefecto(args.cuantas) ?? 10 });
+  if (numero !== null && ordenes.length === 0) throw new Error(`No hay una orden ${numero} confirmada.`);
+  return {
+    ordenes: ordenes.map((o) => ({
+      numero_de_orden: o.numero,
+      orden: o.orden,
+      a_quien: o.entendi,
+      quien_la_dio: o.quien,
+      cuando: horaDeColombia(o.confirmadaEn),
+      ...o.numeros,
+      ...(numero === null
+        ? {}
+        : {
+            mensajes: o.mensajes.map((m) => ({
+              chat_id: m.conversationId,
+              cliente: m.cliente,
+              texto: m.texto,
+              estado: NOMBRE_DEL_ESTADO[m.estado],
+              hora: horaDeColombia(m.hora),
+              ...(m.motivo ? { motivo: m.motivo } : {}),
+              respondio: m.respondio,
+              caliente: m.caliente,
+            })),
+            no_se_les_escribio: o.noSeEscribio,
+          }),
+    })),
+    nota: ordenes.length ? "Las respuestas se revisan cada 5 minutos." : "Todavía no se ha confirmado ninguna orden.",
+  };
+}
+
 export async function ejecutarHerramientaMcpAgenteDeSeguimiento(nombre: string, args: Argumentos, contexto: Contexto) {
   switch (nombre) {
     case "ver_instrucciones_del_agente_de_seguimientos":
@@ -586,6 +751,10 @@ export async function ejecutarHerramientaMcpAgenteDeSeguimiento(nombre: string, 
       return historialDeFlujos(contexto);
     case "volver_flujos_del_agente_de_seguimientos":
       return volverFlujos(args, contexto);
+    case "ordenar_al_agente_de_seguimientos":
+      return ordenar(args, contexto);
+    case "ver_ordenes_del_agente_de_seguimientos":
+      return verOrdenes(args, contexto);
     default:
       throw new Error(`No existe la herramienta "${nombre}".`);
   }

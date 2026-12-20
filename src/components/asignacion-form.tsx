@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import { guardarAsignacion, type DatosDeAsignacion } from "@/app/actions/asignacion-actions";
+import { guardarAsignacion, guardarDatosAntes, type DatosDeAsignacion } from "@/app/actions/asignacion-actions";
+import { MINUTOS_PARA_DATOS_MAXIMO, type ConfigDeDatosAntes } from "@/lib/datos-de-cotizacion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,9 +41,11 @@ const INTERRUPTORES: Array<{ clave: keyof ConfigDeAsignacion; titulo: string; de
  * Formulario de Equipo > Asignación: los cuatro interruptores, quién está en el reparto de cada línea
  * de ventas y los minutos de la regla de demora. Un solo botón Guardar.
  */
-export function AsignacionForm({ datos }: { datos: DatosDeAsignacion }) {
+export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion; datosAntes: ConfigDeDatosAntes }) {
   const router = useRouter();
   const [pendiente, empezar] = useTransition();
+  const [datosActivo, setDatosActivo] = useState(datosAntes.activo);
+  const [datosMinutos, setDatosMinutos] = useState(String(datosAntes.minutos));
   const [interruptores, setInterruptores] = useState<ConfigDeAsignacion>(datos.interruptores);
   const [fuera, setFuera] = useState<Record<string, string[]>>(() =>
     Object.fromEntries(
@@ -83,6 +86,16 @@ export function AsignacionForm({ datos }: { datos: DatosDeAsignacion }) {
         setError(resultado.error);
         return;
       }
+      try {
+        const datosGuardados = await guardarDatosAntes({ activo: datosActivo, minutos: datosMinutos });
+        if ("error" in datosGuardados) {
+          setError(datosGuardados.error);
+          return;
+        }
+      } catch {
+        setError("No se pudo guardar. Intenta de nuevo.");
+        return;
+      }
       toast.success("Asignación guardada");
       router.refresh();
     });
@@ -118,6 +131,37 @@ export function AsignacionForm({ datos }: { datos: DatosDeAsignacion }) {
               </div>
             );
           })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-x-6 gap-y-3 pt-4">
+          <div className="flex h-11 items-center gap-3">
+            <Switch
+              id="asignacion-datos-antes"
+              checked={datosActivo}
+              onCheckedChange={setDatosActivo}
+              aria-label="Datos antes de la asesora"
+            />
+            <Label htmlFor="asignacion-datos-antes" className="text-sm leading-snug">
+              Datos antes de la asesora
+            </Label>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="asignacion-datos-minutos">Esperar (min)</Label>
+            <Input
+              id="asignacion-datos-minutos"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MINUTOS_PARA_DATOS_MAXIMO}
+              step={1}
+              value={datosMinutos}
+              onChange={(evento) => setDatosMinutos(evento.target.value)}
+              disabled={!datosActivo}
+              className="h-11 w-24"
+            />
+          </div>
         </CardContent>
       </Card>
 

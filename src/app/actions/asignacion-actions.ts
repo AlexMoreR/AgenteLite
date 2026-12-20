@@ -10,6 +10,8 @@ import {
 } from "@/lib/asignacion-del-negocio";
 import { validarInterruptores } from "@/lib/asignacion-pantalla";
 import { requireClientWorkspaceAccess } from "@/lib/client-workspace-access";
+import { guardarConfigDeDatosAntes, leerConfigDeDatosAntesFresca } from "@/lib/datos-de-cotizacion-config";
+import { MINUTOS_PARA_DATOS_MAXIMO, type ConfigDeDatosAntes } from "@/lib/datos-de-cotizacion";
 import { prisma } from "@/lib/prisma";
 import type { ConfigDeAsignacion } from "@/lib/reparto-cuando-lo-necesita";
 
@@ -36,6 +38,26 @@ export type PedidoDeAsignacion = {
 export async function leerAsignacion(): Promise<DatosDeAsignacion> {
   const access = await requireClientWorkspaceAccess("client_team", { ownerOnly: true });
   return leerAsignacionDelNegocio(access.workspaceId);
+}
+
+export async function leerDatosAntes(): Promise<ConfigDeDatosAntes> {
+  const access = await requireClientWorkspaceAccess("client_team", { ownerOnly: true });
+  return leerConfigDeDatosAntesFresca(access.workspaceId);
+}
+
+/** Issue #50: interruptor y minutos de «datos antes de la asesora». */
+export async function guardarDatosAntes(datos: { activo: boolean; minutos: number | string }): Promise<{ ok: true } | { error: string }> {
+  const access = await requireClientWorkspaceAccess("client_team", { ownerOnly: true });
+  if (typeof datos?.activo !== "boolean") {
+    return { error: "Valor no válido" };
+  }
+  const minutos = Number(datos.minutos);
+  if (!Number.isInteger(minutos) || minutos < 1 || minutos > MINUTOS_PARA_DATOS_MAXIMO) {
+    return { error: `Minutos entre 1 y ${MINUTOS_PARA_DATOS_MAXIMO}` };
+  }
+  await guardarConfigDeDatosAntes(access.workspaceId, { activo: datos.activo, minutos });
+  revalidatePath("/cliente/equipo/asignacion");
+  return { ok: true };
 }
 
 export async function guardarAsignacion(datos: PedidoDeAsignacion): Promise<{ ok: true } | { error: string }> {
