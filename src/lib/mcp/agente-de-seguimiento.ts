@@ -240,7 +240,8 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     title: "Ver el horario del agente de seguimientos",
     description:
       "Los días de la semana (cada uno prendido o apagado) y las horas (hora de Colombia) en que el agente de seguimientos escribe, con la versión actual. " +
-      "Fuera de ese horario no sale nada a las clientas: lo que se vence afuera sale al inicio del siguiente día permitido. Leer SIEMPRE antes de cambiar.",
+      "Fuera de ese horario no sale nada a las clientas: lo que se vence afuera sale al inicio del siguiente día permitido. El de los 15 minutos no mira " +
+      "los días, solo las horas. Leer SIEMPRE antes de cambiar.",
     inputSchema: SIN_ARGUMENTOS,
     annotations: SOLO_LECTURA,
   },
@@ -276,7 +277,7 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
   {
     name: "historial_del_horario_del_agente_de_seguimientos",
     title: "Historial del horario del agente de seguimientos",
-    description: "Cada cambio del horario del agente: versión, fecha, quién, resumen y el horario que había antes. La versión 0 es el de fábrica (lunes a sábado, 8 a. m. a 7 p. m.).",
+    description: "Cada cambio del horario del agente: versión, fecha, quién, resumen y el horario que había antes. La versión 0 es el de fábrica (todos los días, 8 a. m. a 7 p. m.).",
     inputSchema: SIN_ARGUMENTOS,
     annotations: SOLO_LECTURA,
   },
@@ -616,6 +617,7 @@ async function verHorario(contexto: Contexto) {
     de_fabrica: textoDelHorario(HORARIO_DE_FABRICA),
     ojo: [
       "Fuera de este horario el agente no les escribe a las clientas (tampoco las órdenes): lo que se vence afuera sale al inicio del siguiente día permitido.",
+      "El seguimiento de los 15 minutos (el primero de las que solo recibieron la bienvenida) no mira los días: sale cualquier día, también uno apagado, pero solo dentro de las horas.",
       "Los números de prueba del negocio reciben a cualquier hora.",
       ...(aviso ? [aviso] : []),
       "Para cambiar: cambiar_horario_del_agente_de_seguimientos con version_leida = la versión de arriba.",

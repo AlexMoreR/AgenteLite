@@ -25,6 +25,7 @@ import {
   esVueltaDeEscribir,
   ENVIOS_A_LA_VEZ,
   saleFueraDeHorario,
+  toqueSaleAhora,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
   respuestaConInteres,
@@ -35,7 +36,7 @@ import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
 import { esToqueDeOrden, type Etapa } from "../dominio/tiempos";
-import { type HorarioDelAgente } from "../dominio/horario";
+import { sinRestriccionDeDia, type HorarioDelAgente } from "../dominio/horario";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
@@ -194,8 +195,9 @@ async function escribirLosToques(
   horario: HorarioDelAgente,
 ): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
-  const fueraDeHorario = !enHorarioLaboral(ahora, horario);
-  // Fuera del horario no se busca nada si no hay a quién podría tocarle (no se gasta IA de noche).
+  // El de los 15 minutos no mira el día (issue 60): solo las horas. Si ni ese puede salir ahora, no se busca nada salvo
+  // que haya a quién podría tocarle (un número de prueba): no se gasta IA de noche.
+  const fueraDeHorario = !enHorarioLaboral(ahora, sinRestriccionDeDia(horario));
   if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
   const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
   // La pantalla lee esto guardado en vez de clasificar los chats al abrirse; si falla, el envío sigue igual.
@@ -204,7 +206,7 @@ async function escribirLosToques(
   );
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(
-    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!fueraDeHorario || saleFueraDeHorario(c))),
+    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && toqueSaleAhora(c, ahora, horario)),
   );
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).

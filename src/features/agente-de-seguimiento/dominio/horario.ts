@@ -3,14 +3,23 @@
  *
  * Desde el 20-dic-2026 se guarda como ajuste del negocio (AppSetting, con versión, historial y volver; ver
  * servicios/ajustes.ts) y se cambia por MCP sin tocar código. calendario.ts lo recibe en cada función; sin fila guardada
- * vale el de fábrica, que es el mismo que estaba fijo en el código: lunes a sábado, de 8 a. m. a 7 p. m.
+ * vale el de fábrica: todos los días, de 8 a. m. a 7 p. m. (issue 60, 20-dic-2026: también los domingos; antes era de
+ * lunes a sábado). El primer seguimiento de bienvenida (el de los 15 minutos) no mira el día: ver `horarioDelToque`.
  */
 
 /** Días con el número de `Date.getUTCDay()` sobre la hora de Bogotá: 0 = domingo, 1 = lunes ... 6 = sábado. */
 export type HorarioDelAgente = { dias: number[]; desdeHora: number; hastaHora: number };
 
-/** El horario de fábrica (versión 0): el que estaba fijo en calendario.ts hasta el 20-dic-2026. */
-export const HORARIO_DE_FABRICA: HorarioDelAgente = { dias: [1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 };
+/** El horario de fábrica (versión 0): todos los días, de 8 a. m. a 7 p. m. (issue 60). */
+export const HORARIO_DE_FABRICA: HorarioDelAgente = { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 };
+
+/** El de antes del issue 60 (fijo en calendario.ts hasta el 20-dic-2026): lunes a sábado, de 8 a. m. a 7 p. m. */
+export const HORARIO_LUNES_A_SABADO: HorarioDelAgente = { dias: [1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 };
+
+/** Las mismas horas, todos los días: el horario del seguimiento de los 15 minutos, que no tiene restricción de día. */
+export function sinRestriccionDeDia(horario: HorarioDelAgente): HorarioDelAgente {
+  return { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: horario.desdeHora, hastaHora: horario.hastaHora };
+}
 
 /** Lunes primero, domingo al final: así lo piensa el equipo. */
 export const ORDEN_DE_LOS_DIAS = [1, 2, 3, 4, 5, 6, 0] as const;

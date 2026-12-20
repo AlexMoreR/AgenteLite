@@ -7,6 +7,7 @@
  */
 import { diasDeSilencio } from "./reglas";
 import { HORARIO_DE_FABRICA, type HorarioDelAgente } from "./horario";
+import { sinRestriccionDeDia } from "./horario";
 import { codigoDelToque, descifrarToque, enMinutos, type Etapa, type TiemposPorEtapa } from "./tiempos";
 
 const MS_MINUTO = 60_000;
@@ -16,9 +17,26 @@ const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 
 /**
  * El horario en que escribe el agente ya no es fijo: es un ajuste del negocio (dominio/horario.ts, se cambia por MCP).
- * Cada función de abajo lo recibe; sin pasarlo vale el de fábrica (lunes a sábado, de 8 a. m. a 7 p. m.).
+ * Cada función de abajo lo recibe; sin pasarlo vale el de fábrica (todos los días, de 8 a. m. a 7 p. m.).
  */
 export type { HorarioDelAgente } from "./horario";
+
+/** El seguimiento de los 15 minutos: el primero de las que solo recibieron la bienvenida (etapa 1, toque 1). */
+export const TOQUE_DE_LOS_15_MINUTOS = codigoDelToque(1, 1);
+
+/**
+ * El horario de un toque (issue 60, 20-dic-2026): el de los 15 minutos sale a su minuto CUALQUIER día, también un día
+ * apagado del horario (domingo incluido); solo respeta las horas (de noche no sale, decisión #57 del 18-dic). Los demás,
+ * el horario del negocio tal cual.
+ */
+export function horarioDelToque(codigo: number | null, horario: HorarioDelAgente = HORARIO_DE_FABRICA): HorarioDelAgente {
+  return codigo === TOQUE_DE_LOS_15_MINUTOS ? sinRestriccionDeDia(horario) : horario;
+}
+
+/** ¿Este toque puede salir en este minuto? Dentro de su horario, o a un número de prueba (a cualquier hora). */
+export function toqueSaleAhora(input: { toque: number | null; telefono: string | null }, ahora: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): boolean {
+  return esNumeroDePrueba(input.telefono) || enHorarioLaboral(ahora, horarioDelToque(input.toque, horario));
+}
 
 /**
  * Números de prueba de Alexander (14-dic-2026): el agente les escribe a cualquier hora y cualquier día, para probar los
@@ -91,7 +109,7 @@ export function horaProgramadaDelToque(
 ): Date | null {
   const cifrado = descifrarToque(toque);
   const tiempo = cifrado ? tiempos.etapas[cifrado.etapa][cifrado.posicion - 1] : undefined;
-  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo), horario) : null;
+  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo), horarioDelToque(toque, horario)) : null;
 }
 
 /** Medianoche de Bogotá del día de `fecha`, en UTC. */
