@@ -4604,6 +4604,31 @@ export function SharedInbox({
     // historial para pedir.
   }, [contenedorDeMensajes, selectedConversationId, canLoadOlderMessages, router]);
 
+  /*
+    Si la primera tanda (10 mensajes) no alcanza para deslizar —pasa con fotos y videos juntos en
+    album, que ocupan poco—, el dedo no mueve nada, el scroll nunca se dispara y lo de arriba no se
+    podia ver (Alex, 20-dic-2026, iPhone: "no se puede ver lo de arriba, se traba"; el chat abria
+    justo desde "¿Te mando las fotos?" sin el primer mensaje ni la bienvenida). Entonces se piden los
+    anteriores solos, despues de la ventana de apertura, hasta que haya con que deslizar o no quede
+    historial. Cada carga vuelve a pasar por aca (cambia la cantidad y el "cargando").
+  */
+  const cantidadDeMensajesVistos = renderedMessages.length;
+  useEffect(() => {
+    const contenedor = contenedorDeMensajes;
+    if (!contenedor || !canLoadOlderMessages || isLoadingOlderMessages) {
+      return;
+    }
+    const revisar = () => {
+      if (loadMoreHistoryInFlightRef.current) return;
+      // Hay mas de 300 px para subir: deslizar ya dispara la carga normal (alDesplazar).
+      if (contenedor.scrollHeight - contenedor.clientHeight > 300) return;
+      void loadOlderMessagesRef.current();
+    };
+    const espera = Math.max(0, suppressHistoryLoadUntilRef.current - Date.now()) + 100;
+    const temporizador = window.setTimeout(revisar, espera);
+    return () => window.clearTimeout(temporizador);
+  }, [contenedorDeMensajes, selectedConversationId, canLoadOlderMessages, isLoadingOlderMessages, cantidadDeMensajesVistos]);
+
   // Smart scroll: auto-scroll only when near bottom; count new messages when scrolled up.
   useLayoutEffect(() => {
     if (messageScrollBehavior !== "bottom") return;
