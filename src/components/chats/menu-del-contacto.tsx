@@ -242,7 +242,7 @@ export function MenuDelContacto({ chatKey, label, phone, conversationId, puedeTr
     <>
     <Popover open={abierto} onOpenChange={setAbierto}>
       <PopoverTrigger
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-ring/50"
+        className="relative inline-flex h-7 w-7 shrink-0 before:absolute before:-inset-2 before:content-[''] items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-ring/50"
         aria-label="Acciones de la conversación"
         title="Acciones"
       >

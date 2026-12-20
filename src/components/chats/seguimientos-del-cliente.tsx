@@ -98,7 +98,7 @@ function Tarjeta({
         <p className="min-w-0 truncate text-[13px] font-medium text-foreground">{formatoBogota(new Date(seguimiento.cuando))}</p>
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${estilo.clase}`}>{estilo.texto}</span>
       </div>
-      <p className="truncate text-[12px] text-muted-foreground">{seguimiento.origen}</p>
+      <p className="break-words text-[12px] text-muted-foreground">{seguimiento.origen}</p>
       {editando ? (
         <div className="min-w-0 space-y-2">
           {seguimiento.textoEditable !== null ? (
@@ -145,7 +145,7 @@ function Tarjeta({
               ))}
             </div>
           ) : null}
-          {seguimiento.motivo ? <p className="truncate text-[12px] text-muted-foreground">{seguimiento.motivo}</p> : null}
+          {seguimiento.motivo ? <p className="break-words text-[12px] text-muted-foreground">{seguimiento.motivo}</p> : null}
           {seguimiento.estado === "PENDIENTE" ? (
             <div className="flex justify-end gap-1.5 pt-0.5">
               {confirmando ? (
