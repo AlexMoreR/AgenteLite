@@ -81,8 +81,9 @@ await prueba("la pantalla muestra lo guardado sin clasificar ni usar la IA", asy
   llamadas.length = 0;
   const datos = await panel.leerPanel("ws-1", { vistaPrevia: false, ahora });
   assert.equal(datos.totalProximos, 2);
-  // La hora exacta en que sale: el silencio (10:00 UTC = 5:00 a. m. en Bogotá) más el tiempo del toque; de madrugada sale a las 8:00.
-  assert.deepEqual(datos.proximos.map((p) => p.programadoPara?.toISOString()), ["2026-12-11T13:00:00.000Z", "2026-12-14T13:00:00.000Z"]);
+  // La hora exacta en que sale: el silencio (10:00 UTC = 5:00 a. m. en Bogotá) más el tiempo del toque. Los de 15 min y 1 h
+  // salen a su minuto aunque sea de madrugada (issue 60): 5:15 a. m. y 6:00 a. m.
+  assert.deepEqual(datos.proximos.map((p) => p.programadoPara?.toISOString()), ["2026-12-11T10:15:00.000Z", "2026-12-14T11:00:00.000Z"]);
   assert.deepEqual(datos.proximos.map((p) => [p.conversationId, p.etapa, p.texto]), [["1", 1, null], ["4", 3, null]]);
   assert.ok(llamadas.every((l) => !/IA|buscarCandidatos/.test(l)), llamadas.join(","));
 });

@@ -3,23 +3,28 @@
  *
  * Desde el 20-dic-2026 se guarda como ajuste del negocio (AppSetting, con versión, historial y volver; ver
  * servicios/ajustes.ts) y se cambia por MCP sin tocar código. calendario.ts lo recibe en cada función; sin fila guardada
- * vale el de fábrica: todos los días, de 8 a. m. a 7 p. m. (issue 60, 20-dic-2026: también los domingos; antes era de
- * lunes a sábado). El primer seguimiento de bienvenida (el de los 15 minutos) no mira el día: ver `horarioDelToque`.
+ * vale el de fábrica: SIN RESTRICCIÓN, todos los días a cualquier hora (issue 60, comentario del 20-dic-2026 5:06 p. m.:
+ * se quitó "lunes a sábado de 8 a 7" y "lo vencido sale a las 8:00"). Los toques de menos de un día (15 min, 1 h) nunca
+ * miran el horario; los de días y las órdenes lo miran, pero de fábrica no restringe nada (ver `horarioDelToque`).
  */
 
 /** Días con el número de `Date.getUTCDay()` sobre la hora de Bogotá: 0 = domingo, 1 = lunes ... 6 = sábado. */
 export type HorarioDelAgente = { dias: number[]; desdeHora: number; hastaHora: number };
 
-/** El horario de fábrica (versión 0): todos los días, de 8 a. m. a 7 p. m. (issue 60). */
-export const HORARIO_DE_FABRICA: HorarioDelAgente = { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 };
+/** Todos los días, a cualquier hora (de medianoche a medianoche). */
+export const SIN_RESTRICCION: HorarioDelAgente = { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 0, hastaHora: 24 };
+
+/** El horario de fábrica (versión 0): sin restricción (issue 60). */
+export const HORARIO_DE_FABRICA: HorarioDelAgente = SIN_RESTRICCION;
+
+export function esSinRestriccion(horario: HorarioDelAgente): boolean {
+  return ordenarDias(horario.dias).length === 7 && horario.desdeHora === 0 && horario.hastaHora === 24;
+}
 
 /** El de antes del issue 60 (fijo en calendario.ts hasta el 20-dic-2026): lunes a sábado, de 8 a. m. a 7 p. m. */
 export const HORARIO_LUNES_A_SABADO: HorarioDelAgente = { dias: [1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 };
 
-/** Las mismas horas, todos los días: el horario del seguimiento de los 15 minutos, que no tiene restricción de día. */
-export function sinRestriccionDeDia(horario: HorarioDelAgente): HorarioDelAgente {
-  return { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: horario.desdeHora, hastaHora: horario.hastaHora };
-}
+
 
 /** Lunes primero, domingo al final: así lo piensa el equipo. */
 export const ORDEN_DE_LOS_DIAS = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -124,8 +129,9 @@ export function textoDeLosDias(dias: readonly number[]): string {
   return `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 }
 
-/** "De lunes a sábado, de 8 a. m. a 7 p. m. (hora de Colombia)". */
+/** "De lunes a sábado, de 8 a. m. a 7 p. m. (hora de Colombia)"; sin restricción, "Todos los días, a cualquier hora (sin restricción)". */
 export function textoDelHorario(horario: HorarioDelAgente): string {
+  if (esSinRestriccion(horario)) return "Todos los días, a cualquier hora (sin restricción)";
   const dias = textoDeLosDias(horario.dias);
   const inicio = dias === "todos los días" ? "Todos los días" : `De ${dias}`;
   return `${inicio}, de ${textoDeLaHora(horario.desdeHora)} a ${textoDeLaHora(horario.hastaHora)} (hora de Colombia)`;
@@ -134,4 +140,12 @@ export function textoDelHorario(horario: HorarioDelAgente): string {
 /** Cada día de la semana (lunes primero) con si está prendido: para la pantalla y el MCP. */
 export function diasDeLaSemana(horario: HorarioDelAgente): Array<{ dia: string; prendido: boolean }> {
   return ORDEN_DE_LOS_DIAS.map((dia) => ({ dia: NOMBRE_DEL_DIA[dia], prendido: horario.dias.includes(dia) }));
+}
+
+/** Para la tarjeta de la pantalla: "Lunes a sábado · 8 a. m. a 7 p. m." o "Todos los días · a cualquier hora". */
+export function textoCortoDelHorario(horario: HorarioDelAgente): string {
+  const dias = textoDeLosDias(horario.dias);
+  const conMayuscula = dias.charAt(0).toUpperCase() + dias.slice(1);
+  const horas = horario.desdeHora === 0 && horario.hastaHora === 24 ? "a cualquier hora" : `${textoDeLaHora(horario.desdeHora)} a ${textoDeLaHora(horario.hastaHora)}`;
+  return `${conMayuscula} · ${horas}`;
 }

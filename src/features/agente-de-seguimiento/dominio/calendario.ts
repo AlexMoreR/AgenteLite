@@ -7,7 +7,7 @@
  */
 import { diasDeSilencio } from "./reglas";
 import { HORARIO_DE_FABRICA, type HorarioDelAgente } from "./horario";
-import { sinRestriccionDeDia } from "./horario";
+import { SIN_RESTRICCION } from "./horario";
 import { codigoDelToque, descifrarToque, enMinutos, type Etapa, type TiemposPorEtapa } from "./tiempos";
 
 const MS_MINUTO = 60_000;
@@ -17,25 +17,37 @@ const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 
 /**
  * El horario en que escribe el agente ya no es fijo: es un ajuste del negocio (dominio/horario.ts, se cambia por MCP).
- * Cada función de abajo lo recibe; sin pasarlo vale el de fábrica (todos los días, de 8 a. m. a 7 p. m.).
+ * Cada función de abajo lo recibe; sin pasarlo vale el de fábrica: sin restricción (todos los días, a cualquier hora).
  */
 export type { HorarioDelAgente } from "./horario";
 
-/** El seguimiento de los 15 minutos: el primero de las que solo recibieron la bienvenida (etapa 1, toque 1). */
-export const TOQUE_DE_LOS_15_MINUTOS = codigoDelToque(1, 1);
+/** Un toque de menos de esto (15 min, 1 h) es "corto": sale sin restricción. Desde un día en adelante, "de días". */
+export const MINUTOS_DE_UN_DIA_COMPLETO = 24 * 60;
 
 /**
- * El horario de un toque (issue 60, 20-dic-2026): el de los 15 minutos sale a su minuto CUALQUIER día, también un día
- * apagado del horario (domingo incluido); solo respeta las horas (de noche no sale, decisión #57 del 18-dic). Los demás,
- * el horario del negocio tal cual.
+ * El horario de un toque según su tiempo (issue 60, comentario del 20-dic-2026 5:06 p. m.): los de menos de un día
+ * (15 minutos, 1 hora) salen a su minuto sin restricción, a cualquier hora y cualquier día; los de días (1 d, 3 d...)
+ * salen a la misma hora en que escribió la clienta, y solo miran el horario del negocio, que de fábrica no restringe nada.
  */
-export function horarioDelToque(codigo: number | null, horario: HorarioDelAgente = HORARIO_DE_FABRICA): HorarioDelAgente {
-  return codigo === TOQUE_DE_LOS_15_MINUTOS ? sinRestriccionDeDia(horario) : horario;
+export function horarioDelToque(minutosDelToque: number | null, horario: HorarioDelAgente = HORARIO_DE_FABRICA): HorarioDelAgente {
+  return minutosDelToque !== null && minutosDelToque < MINUTOS_DE_UN_DIA_COMPLETO ? SIN_RESTRICCION : horario;
 }
 
-/** ¿Este toque puede salir en este minuto? Dentro de su horario, o a un número de prueba (a cualquier hora). */
-export function toqueSaleAhora(input: { toque: number | null; telefono: string | null }, ahora: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): boolean {
-  return esNumeroDePrueba(input.telefono) || enHorarioLaboral(ahora, horarioDelToque(input.toque, horario));
+/** Los minutos de silencio de un toque con los tiempos de hoy; null si el código no es de una etapa (una orden, uno viejo). */
+export function minutosDelToque(codigo: number | null, tiempos: TiemposPorEtapa): number | null {
+  const cifrado = codigo === null ? null : descifrarToque(codigo);
+  const tiempo = cifrado ? tiempos.etapas[cifrado.etapa][cifrado.posicion - 1] : undefined;
+  return tiempo ? enMinutos(tiempo) : null;
+}
+
+/** ¿Este toque puede salir en este minuto? Dentro de su horario (los cortos, siempre), o a un número de prueba. */
+export function toqueSaleAhora(
+  input: { toque: number | null; telefono: string | null },
+  ahora: Date,
+  horario: HorarioDelAgente,
+  tiempos: TiemposPorEtapa,
+): boolean {
+  return esNumeroDePrueba(input.telefono) || enHorarioLaboral(ahora, horarioDelToque(minutosDelToque(input.toque, tiempos), horario));
 }
 
 /**
@@ -107,9 +119,8 @@ export function horaProgramadaDelToque(
   tiempos: TiemposPorEtapa,
   horario: HorarioDelAgente = HORARIO_DE_FABRICA,
 ): Date | null {
-  const cifrado = descifrarToque(toque);
-  const tiempo = cifrado ? tiempos.etapas[cifrado.etapa][cifrado.posicion - 1] : undefined;
-  return tiempo ? programadoPara(inicioDelSilencio, enMinutos(tiempo), horarioDelToque(toque, horario)) : null;
+  const minutos = minutosDelToque(toque, tiempos);
+  return minutos === null ? null : programadoPara(inicioDelSilencio, minutos, horarioDelToque(minutos, horario));
 }
 
 /** Medianoche de Bogotá del día de `fecha`, en UTC. */

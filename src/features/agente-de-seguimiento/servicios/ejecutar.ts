@@ -18,13 +18,10 @@ import {
   AVISO_DE_COTIZACION_ENFRIADA,
   avisaALaAsesora,
   debePasarAPerdido,
-  enHorarioLaboral,
-  NUMEROS_DE_PRUEBA,
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
   ENVIOS_A_LA_VEZ,
-  saleFueraDeHorario,
   toqueSaleAhora,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -36,7 +33,7 @@ import { ordenarPorPrioridad } from "../dominio/prioridad";
 import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
 import { esToqueDeOrden, type Etapa } from "../dominio/tiempos";
-import { sinRestriccionDeDia, type HorarioDelAgente } from "../dominio/horario";
+import { type HorarioDelAgente } from "../dominio/horario";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, mandarElFlujo, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
@@ -47,8 +44,8 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
  *
  * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
- *  - cada minuto, solo dentro del horario del negocio (dominio/horario.ts, se cambia por MCP; de fábrica lun–sáb 8 a. m.–7 p. m.;
- *    fuera de él nada, lo vencido sale al abrir el siguiente día permitido), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
+ *  - cada minuto busca (issue 60: los toques de menos de un día salen a cualquier hora y cualquier día; los de días, a la
+ *    misma hora en que escribió la clienta, dentro del horario del negocio, que de fábrica no restringe nada), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
  *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
  *    lo manda en su minuto, de a varios a la vez (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
@@ -195,18 +192,16 @@ async function escribirLosToques(
   horario: HorarioDelAgente,
 ): Promise<{ enviados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { enviados: 0, bloqueados: 0, fallidos: 0 };
-  // El de los 15 minutos no mira el día (issue 60): solo las horas. Si ni ese puede salir ahora, no se busca nada salvo
-  // que haya a quién podría tocarle (un número de prueba): no se gasta IA de noche.
-  const fueraDeHorario = !enHorarioLaboral(ahora, sinRestriccionDeDia(horario));
-  if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
-  const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
+  // Siempre se busca: los toques de menos de un día (15 min, 1 h) salen a cualquier hora y cualquier día (issue 60); los de
+  // días miran el horario del negocio, que de fábrica no restringe nada.
+  const [todos, tiempos] = await Promise.all([buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA), leerTiemposDelAgente(workspaceId)]);
   // La pantalla lee esto guardado en vez de clasificar los chats al abrirse; si falla, el envío sigue igual.
   await guardarPendientes(workspaceId, todos, ahora).catch((error) =>
     console.warn("[agente-de-seguimiento] no se pudieron guardar los pendientes", { workspaceId, error: error instanceof Error ? error.message : String(error) }),
   );
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(
-    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && toqueSaleAhora(c, ahora, horario)),
+    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && toqueSaleAhora(c, ahora, horario, tiempos)),
   );
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
@@ -273,20 +268,6 @@ export async function contactosConOrdenEnCamino(workspaceId: string): Promise<Se
   }
 }
 
-/** ¿Hay a quién podría tocarle algo fuera del horario? Solo un chat abierto de un número de prueba (a las clientas no se les escribe). */
-async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Promise<boolean> {
-  const chat = await prisma.conversation.findFirst({
-    where: {
-      workspaceId,
-      status: { in: ["OPEN", "PENDING"] },
-      lastMessageAt: { gte: new Date(ahora.getTime() - 7 * MS_DIA) },
-      contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
-    },
-    select: { id: true },
-  });
-  return chat !== null;
-}
-
 /** Las frenadas de siempre que no dejan fila: la vuelta siguiente vuelve a mirar. */
 async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahora: Date): Promise<boolean> {
   return (await frenoDelChat(workspaceId, c, ahora)) !== null;
@@ -313,8 +294,9 @@ export async function frenoDelChat(
   // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
   // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
   if (esNumeroDePrueba(c.telefono)) return null;
-  // Solo los números de prueba se saltan el horario del anti-bloqueo (arriba ya salieron); a las clientas no se les escribe fuera de horario.
-  const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c);
+  // El horario del anti-bloqueo general no frena al agente: el agente tiene el suyo (dominio/horario.ts) y los toques de
+  // menos de un día salen a cualquier hora (issue 60). El resto del anti-bloqueo (tope, espaciado...) sigue igual.
+  const sinHorario = true;
 
   const revision = await revisarAntiBloqueo({
     workspaceId,

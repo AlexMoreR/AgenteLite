@@ -17,7 +17,7 @@ import {
   MINUTOS_ENTRE_VUELTAS,
   ENVIOS_A_LA_VEZ,
   saleFueraDeHorario,
-  TOQUE_DE_LOS_15_MINUTOS,
+  minutosDelToque,
   toqueSaleAhora,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -33,6 +33,8 @@ import {
   HORARIO_DE_FABRICA,
   HORARIO_LUNES_A_SABADO,
   diasDeLaSemana,
+  esSinRestriccion,
+  textoCortoDelHorario,
   erroresDelHorario,
   leerHorarioCrudo,
   mismoHorario,
@@ -275,9 +277,11 @@ test("20 clientas que llegan juntas reciben su seguimiento de 15 minutos en el m
   assert.ok(ENVIOS_POR_VUELTA >= salidas.length);
 });
 
-test("una clienta que escribe a las 6:50 p. m. recibe el de 15 minutos al otro día a las 8:00 a. m., no de noche", () => {
+test("una clienta que escribe a las 6:50 p. m. recibe el de 15 minutos a las 7:05 p. m., no al otro día (issue 60)", () => {
   const llegada = new Date("2026-12-11T23:50:00Z"); // viernes 6:50 p. m.
-  assert.equal(programadoPara(llegada, 15).toISOString(), "2026-12-12T13:00:00.000Z");
+  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 1), llegada, TIEMPOS_INICIALES, LS)?.toISOString(), "2026-12-12T00:05:00.000Z");
+  // Un horario limitado solo corre lo genérico (y los de días): programadoPara sin saber el toque usa el horario tal cual.
+  assert.equal(programadoPara(llegada, 15, LS).toISOString(), "2026-12-12T13:00:00.000Z");
 });
 
 test("horaProgramadaDelToque lee el tiempo de la etapa del toque; un código viejo no tiene hora", () => {
@@ -293,15 +297,15 @@ test("horaProgramadaDelToque lee el tiempo de la etapa del toque; un código vie
 // "Que también envíe los domingos de 9 a 6": todos los días, de 9 a. m. a 6 p. m.
 const CON_DOMINGOS: HorarioDelAgente = { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 9, hastaHora: 18 };
 
-test("horario de fábrica (issue 60): todos los días, domingo incluido, de 8 a. m. a 7 p. m.", () => {
-  assert.deepEqual(HORARIO_DE_FABRICA, { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 8, hastaHora: 19 });
-  assert.equal(textoDelHorario(HORARIO_DE_FABRICA), "Todos los días, de 8 a. m. a 7 p. m. (hora de Colombia)");
+test("horario de fábrica (issue 60): sin restricción, todos los días a cualquier hora", () => {
+  assert.deepEqual(HORARIO_DE_FABRICA, { dias: [0, 1, 2, 3, 4, 5, 6], desdeHora: 0, hastaHora: 24 });
+  assert.ok(esSinRestriccion(HORARIO_DE_FABRICA));
+  assert.ok(!esSinRestriccion(LS));
   assert.equal(textoDelHorario(LS), "De lunes a sábado, de 8 a. m. a 7 p. m. (hora de Colombia)");
-  // Sin pasar horario, el calendario usa el de fábrica: el domingo escribe, de 8 a 7.
+  // Sin pasar horario, el calendario usa el de fábrica: cualquier día y cualquier hora.
   assert.equal(enHorarioLaboral(new Date("2026-12-20T16:00:00.000Z")), true); // domingo 11:00
-  assert.equal(enHorarioLaboral(new Date("2026-12-20T12:59:00.000Z")), false); // domingo 7:59 a. m.
-  assert.equal(enHorarioLaboral(new Date("2026-12-21T00:00:00.000Z")), false); // domingo 7:00 p. m.
-  assert.equal(enHorarioLaboral(new Date("2026-12-20T16:00:00.000Z"), LS), false); // con el de antes, no
+  assert.equal(enHorarioLaboral(new Date("2026-12-21T08:00:00.000Z")), true); // lunes 3:00 a. m.
+  assert.equal(enHorarioLaboral(new Date("2026-12-20T16:00:00.000Z"), LS), false); // con lunes a sábado, el domingo no
 });
 
 test("con los domingos de 9 a 6: escribe el domingo, y fuera de 9 a 6 no escribe ningún día", () => {
@@ -347,10 +351,10 @@ test("los seguimientos programados y el primer día después de prenderlo siguen
   const sabado650 = new Date("2026-12-12T23:50:00Z"); // sábado 6:50 p. m.
   assert.equal(programadoPara(sabado650, 15, LS).toISOString(), "2026-12-14T13:00:00.000Z"); // lunes 8:00
   assert.equal(programadoPara(sabado650, 15, CON_DOMINGOS).toISOString(), "2026-12-13T14:00:00.000Z"); // domingo 9:00
-  assert.equal(
-    horaProgramadaDelToque(codigoDelToque(1, 1), sabado650, TIEMPOS_INICIALES, CON_DOMINGOS)?.toISOString(),
-    "2026-12-13T14:00:00.000Z",
-  );
+  // El de 15 minutos no mira el horario (issue 60): sábado 7:05 p. m. El de 1 día sí: el domingo a la misma hora
+  // (6:50 p. m.) cae fuera de 9 a 6, así que pasa al lunes a las 9:00.
+  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 1), sabado650, TIEMPOS_INICIALES, CON_DOMINGOS)?.toISOString(), "2026-12-13T00:05:00.000Z");
+  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 2), sabado650, TIEMPOS_INICIALES, CON_DOMINGOS)?.toISOString(), "2026-12-14T14:00:00.000Z");
   // Prendido el sábado a las 8 p. m.: de fábrica el primer día es el lunes; con domingos, el domingo.
   const prendido = new Date("2026-12-20T01:00:00Z");
   assert.equal(primerDiaDeEnvios(prendido, LS).toISOString(), "2026-12-21T05:00:00.000Z");
@@ -393,60 +397,75 @@ test("el horario guardado se lee y se valida: días por nombre, al menos uno, y 
 });
 
 /* ------------------------------------------------------------------------------------------------
-   Issue 60 (20-dic-2026): el de 15 minutos sale cualquier día, también domingo; ninguno queda vencido sin salir.
+   Issue 60 (comentario del 20-dic-2026, 5:06 p. m.): los de 15 minutos y 1 hora salen sin restricción, a cualquier hora
+   y cualquier día; los de días, a la misma hora en que escribió la clienta. Ninguno queda vencido sin salir.
 ------------------------------------------------------------------------------------------------ */
 
-const DE_15 = TOQUE_DE_LOS_15_MINUTOS;
-const DE_1_HORA = codigoDelToque(2, 1); // el primero de las que venían conversando
+const T60 = TIEMPOS_INICIALES; // 15 min (bienvenida) / 1 h (conversando), después 1 día y 3 días
+const DE_15 = codigoDelToque(1, 1);
+const DE_1_HORA = codigoDelToque(2, 1);
+const DE_1_DIA = codigoDelToque(1, 2);
+const DE_3_DIAS = codigoDelToque(1, 3);
+const CLIENTA = "573001112233";
 
 test("un lead que escribe el domingo a las 3 p. m. recibe el de 15 minutos a las 3:15 p. m. del domingo", () => {
   const domingo3pm = new Date("2026-12-20T20:00:00.000Z");
   const domingo315 = "2026-12-20T20:15:00.000Z";
-  assert.equal(DE_15, codigoDelToque(1, 1));
-  assert.equal(horaProgramadaDelToque(DE_15, domingo3pm, TIEMPOS_INICIALES)?.toISOString(), domingo315);
-  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: "573001112233" }, new Date(domingo315)), true);
-  // Aunque el negocio apague el domingo, el de 15 minutos no tiene restricción de día: sale igual a las 3:15 p. m.
-  assert.equal(horaProgramadaDelToque(DE_15, domingo3pm, TIEMPOS_INICIALES, LS)?.toISOString(), domingo315);
-  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: "573001112233" }, new Date(domingo315), LS), true);
-  // Los demás sí respetan los días: con el domingo apagado, el de 1 hora pasa al lunes a las 8:00.
-  assert.equal(horaProgramadaDelToque(DE_1_HORA, domingo3pm, TIEMPOS_INICIALES, LS)?.toISOString(), "2026-12-21T13:00:00.000Z");
-  assert.equal(toqueSaleAhora({ toque: DE_1_HORA, telefono: "573001112233" }, new Date("2026-12-20T21:00:00.000Z"), LS), false);
-  // Con el de fábrica (todos los días) el de 1 hora sale el domingo a las 4:00 p. m.
-  assert.equal(horaProgramadaDelToque(DE_1_HORA, domingo3pm, TIEMPOS_INICIALES)?.toISOString(), "2026-12-20T21:00:00.000Z");
+  assert.equal(horaProgramadaDelToque(DE_15, domingo3pm, T60)?.toISOString(), domingo315);
+  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: CLIENTA }, new Date(domingo315), HORARIO_DE_FABRICA, T60), true);
+  // Aunque el negocio limite el horario a lunes a sábado de 8 a 7, el de 15 minutos sale igual a las 3:15 p. m. del domingo.
+  assert.equal(horaProgramadaDelToque(DE_15, domingo3pm, T60, LS)?.toISOString(), domingo315);
+  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: CLIENTA }, new Date(domingo315), LS, T60), true);
 });
 
-test("el de 15 minutos respeta las horas: de noche no sale (decisión del 18-dic), sale a las 8 a. m. aunque ese día esté apagado", () => {
+test("15 minutos y 1 hora: sin restricción, a cualquier hora y cualquier día (también de noche)", () => {
   const domingo1050pm = new Date("2026-12-21T03:50:00.000Z"); // domingo 10:50 p. m.
-  const soloEntreSemana: HorarioDelAgente = { dias: [1, 2, 3, 4, 5], desdeHora: 8, hastaHora: 19 };
-  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: "573001112233" }, new Date("2026-12-21T04:05:00.000Z"), soloEntreSemana), false);
-  // Sábado 10:50 p. m. con sábado y domingo apagados: el de 15 minutos sale el domingo a las 8:00, no el lunes.
-  const sabado1050pm = new Date("2026-12-20T03:50:00.000Z");
-  assert.equal(horaProgramadaDelToque(DE_15, sabado1050pm, TIEMPOS_INICIALES, soloEntreSemana)?.toISOString(), "2026-12-20T13:00:00.000Z");
-  assert.equal(horaProgramadaDelToque(DE_15, domingo1050pm, TIEMPOS_INICIALES)?.toISOString(), "2026-12-21T13:00:00.000Z");
-  // A un número de prueba le sale a cualquier hora.
-  assert.equal(toqueSaleAhora({ toque: DE_15, telefono: "573196892277" }, new Date("2026-12-21T04:05:00.000Z"), soloEntreSemana), true);
+  assert.equal(horaProgramadaDelToque(DE_15, domingo1050pm, T60, LS)?.toISOString(), "2026-12-21T04:05:00.000Z"); // 11:05 p. m.
+  assert.equal(horaProgramadaDelToque(DE_1_HORA, domingo1050pm, T60, LS)?.toISOString(), "2026-12-21T04:50:00.000Z"); // 11:50 p. m.
+  const madrugada = new Date("2026-12-21T08:30:00.000Z"); // lunes 3:30 a. m.
+  for (const horario of [HORARIO_DE_FABRICA, LS, CON_DOMINGOS]) {
+    assert.equal(toqueSaleAhora({ toque: DE_15, telefono: CLIENTA }, madrugada, horario, T60), true);
+    assert.equal(toqueSaleAhora({ toque: DE_1_HORA, telefono: CLIENTA }, madrugada, horario, T60), true);
+  }
 });
 
-test("ningún seguimiento queda vencido sin salir: a su hora programada el reloj lo deja pasar, y nunca espera más que una noche", () => {
+test("los de días salen a la misma hora en que escribió la clienta, y ya no hay 'lunes a sábado 8–7' ni 'lo vencido a las 8:00'", () => {
+  assert.equal(textoDelHorario(HORARIO_DE_FABRICA), "Todos los días, a cualquier hora (sin restricción)");
+  assert.equal(textoCortoDelHorario(HORARIO_DE_FABRICA), "Todos los días · a cualquier hora");
+  assert.equal(textoCortoDelHorario(LS), "Lunes a sábado · 8 a. m. a 7 p. m.");
+  const sabado1030pm = new Date("2026-12-20T03:30:00.000Z"); // sábado 10:30 p. m.
+  assert.equal(horaProgramadaDelToque(DE_1_DIA, sabado1030pm, T60)?.toISOString(), "2026-12-21T03:30:00.000Z"); // domingo 10:30 p. m.
+  assert.equal(horaProgramadaDelToque(DE_3_DIAS, sabado1030pm, T60)?.toISOString(), "2026-12-23T03:30:00.000Z"); // martes 10:30 p. m.
+  assert.equal(toqueSaleAhora({ toque: DE_3_DIAS, telefono: CLIENTA }, new Date("2026-12-23T03:30:00.000Z"), HORARIO_DE_FABRICA, T60), true);
+  // Solo si el dueño limita el horario por MCP, los de días se corren a la próxima apertura.
+  assert.equal(horaProgramadaDelToque(DE_1_DIA, sabado1030pm, T60, LS)?.toISOString(), "2026-12-21T13:00:00.000Z"); // lunes 8:00
+  assert.equal(toqueSaleAhora({ toque: DE_1_DIA, telefono: CLIENTA }, new Date("2026-12-21T03:30:00.000Z"), LS, T60), false);
+});
+
+test("las órdenes con el horario de fábrica salen ya, a cualquier hora", () => {
+  const noche = new Date("2026-12-21T04:00:00.000Z"); // domingo 11:00 p. m.
+  assert.equal(horaDelMensaje(noche, 0, CLIENTA).getTime(), noche.getTime());
+  assert.equal(horaDelMensaje(noche, 5, CLIENTA).getTime(), noche.getTime() + 60_000);
+});
+
+test("ningún seguimiento queda vencido sin salir: a su hora programada el reloj lo deja pasar, y sin restricción sale en su minuto exacto", () => {
   const inicio = new Date("2026-12-11T00:00:00Z").getTime();
   for (const horario of [HORARIO_DE_FABRICA, LS, CON_DOMINGOS]) {
-    // Una noche: de la hora de cierre a la de apertura del día siguiente (de 7 p. m. a 8 a. m. son 13 horas).
-    const MAXIMA_ESPERA_MS = (24 - (horario.hastaHora - horario.desdeHora)) * 3_600_000;
-    for (const toque of [DE_15, DE_1_HORA, codigoDelToque(1, 2), codigoDelToque(3, 3)]) {
-      for (let minutos = 0; minutos < 14 * 24 * 60; minutos += 7) {
-        const silencio = new Date(inicio + minutos * 60_000);
-        const programado = horaProgramadaDelToque(toque, silencio, TIEMPOS_INICIALES, horario);
+    // Si el dueño limita el horario, los de días esperan como mucho una noche (de la hora de cierre a la de apertura).
+    const MAXIMA_ESPERA_MS = (24 - (horario.hastaHora - horario.desdeHora)) * 3_600_000 + 86_400_000;
+    for (const toque of [DE_15, DE_1_HORA, DE_1_DIA, DE_3_DIAS, codigoDelToque(3, 3)]) {
+      const minutos = minutosDelToque(toque, T60) as number;
+      for (let paso = 0; paso < 14 * 24 * 60; paso += 7) {
+        const silencio = new Date(inicio + paso * 60_000);
+        const vencimiento = silencio.getTime() + minutos * 60_000;
+        const programado = horaProgramadaDelToque(toque, silencio, T60, horario);
         assert.ok(programado, `${toque}`);
-        assert.ok(programado.getTime() >= silencio.getTime());
-        // A la hora programada (y en los minutos siguientes, si la vuelta se atrasa) el reloj lo deja salir.
-        assert.equal(toqueSaleAhora({ toque, telefono: "573001112233" }, programado, horario), true, `${JSON.stringify(horario)} ${toque} ${programado.toISOString()}`);
-        // Con todos los días prendidos, o para el de 15 minutos, la espera de más es como mucho una noche.
-        if (horario.dias.length === 7 || toque === DE_15) {
-          const tiempo = TIEMPOS_INICIALES.etapas[Math.floor(toque / 10) as 1 | 2 | 3][(toque % 10) - 1];
-          const vencimiento = silencio.getTime() + (tiempo.unidad === "min" ? tiempo.valor * 60_000 : tiempo.unidad === "h" ? tiempo.valor * 3_600_000 : tiempo.valor * 86_400_000);
-          assert.ok(programado.getTime() >= vencimiento);
-          assert.ok(programado.getTime() - vencimiento <= MAXIMA_ESPERA_MS, `${JSON.stringify(horario)} ${toque} ${programado.toISOString()}`);
-        }
+        assert.ok(programado.getTime() >= vencimiento);
+        // A la hora programada el reloj (cada minuto) lo deja salir: nunca queda una hora que el reloj rechaza.
+        assert.equal(toqueSaleAhora({ toque, telefono: CLIENTA }, programado, horario, T60), true, `${JSON.stringify(horario)} ${toque} ${programado.toISOString()}`);
+        // Sin restricción, o un toque de menos de un día: sale en su minuto exacto.
+        if (esSinRestriccion(horario) || minutos < 24 * 60) assert.equal(programado.getTime(), vencimiento, `${toque} ${programado.toISOString()}`);
+        else assert.ok(programado.getTime() - vencimiento <= MAXIMA_ESPERA_MS);
       }
     }
   }

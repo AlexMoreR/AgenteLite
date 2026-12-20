@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
-import { textoDeLaHora, textoDeLosDias, type HorarioDelAgente } from "../dominio/horario";
+import { textoCortoDelHorario, type HorarioDelAgente } from "../dominio/horario";
 import type { TiemposPorEtapa } from "../dominio/tiempos";
 import { FlujosDelAgenteDeSeguimiento } from "./FlujosDelAgenteDeSeguimiento";
 import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
@@ -53,9 +53,7 @@ export function TarjetaDelAgenteDeSeguimiento({
             <ClockIcon className="size-3.5 shrink-0" aria-hidden />
             <span>
               <span className="sr-only">Horario: </span>
-              <span className="first-letter:uppercase inline-block">{textoDeLosDias(horario.dias)}</span>
-              {" · "}
-              {textoDeLaHora(horario.desdeHora)} a {textoDeLaHora(horario.hastaHora)}
+              {textoCortoDelHorario(horario)}
             </span>
           </p>
         </div>
