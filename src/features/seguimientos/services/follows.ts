@@ -35,6 +35,7 @@ import {
 import { PREFIJO_FOLLOW_INTELIGENTE, revisarConvivencia } from "@/features/seguimiento-inteligente/servicios/convivencia";
 import { PREFIJO_FOLLOW_TRAS_ASESORA } from "@/features/seguimiento-inteligente/dominio/tras-asesora";
 import { tipoDeSeguimiento, type TipoDeSeguimiento } from "@/features/seguimientos/dominio/apagado";
+import { esFollowDelAgente } from "@/features/agente-de-seguimiento/dominio/escalera";
 import { conTextoNuevo } from "@/features/seguimientos/dominio/seguimientos-del-cliente";
 import { anotarSeguimientosApagados, revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
 import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motores-viejos";
@@ -1855,7 +1856,9 @@ async function revisarAntiBloqueoDelFollow(
 
   // Horario primero: lo de la noche se corre a la mañana y recién ahí se mira lo demás.
   const ahora = new Date();
-  if (config.horario.activo && !dentroDelHorario(ahora, config.horario)) {
+  // El agente de seguimientos tiene su propio horario (dominio/horario.ts, issue 60): sus seguimientos no esperan al general.
+  const delAgente = esFollowDelAgente(follow.name);
+  if (!delAgente && config.horario.activo && !dentroDelHorario(ahora, config.horario)) {
     return {
       motivo: "fuera_de_horario",
       reprogramarPara: reprogramarFueraDeHorario(ahora, config.horario),
@@ -1923,7 +1926,7 @@ async function revisarAntiBloqueoDelFollow(
     workspaceId: follow.workspaceId,
     contactId: follow.contactId,
     channelId: follow.channelId,
-    medidas: { dueno: esAutomatico && !esToqueDeCadencia && !esTrasAsesora, tope: esAutomatico || esAutomatizacion, etapa: esTrasAsesora },
+    medidas: { dueno: esAutomatico && !esToqueDeCadencia && !esTrasAsesora, tope: esAutomatico || esAutomatizacion, etapa: esTrasAsesora, sinHorario: delAgente },
     ahora,
   });
   return resultado.enviar ? null : resultado;

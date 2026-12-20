@@ -5,12 +5,10 @@
  * El agente SOLO programa: cada toque se vuelve un `Follow` (el sistema de seguimientos de siempre) con su hora exacta, y
  * ese sistema es el que envía. Aquí solo están las reglas de qué se programa y cuándo.
  */
-import { enHorarioLaboral, HORARIO_LABORAL } from "./calendario";
+import { horaDeSalida } from "./calendario";
+import { HORARIO_DE_FABRICA, type HorarioDelAgente } from "./horario";
 import type { Tiempo } from "./tiempos";
 
-const MS_HORA = 3_600_000;
-const MS_DIA = 86_400_000;
-const DESFASE_BOGOTA_MS = -5 * MS_HORA;
 
 /** Los cuatro pasos de la escalera, en minutos de silencio de la clienta. */
 export const ESCALERA: readonly Tiempo[] = [
@@ -39,18 +37,11 @@ export function esFollowDelAgente(nombre: string | null | undefined): boolean {
 }
 
 /**
- * La hora exacta en que sale: la deseada, o la próxima apertura del horario (de 8 a. m. a 7 p. m., hora de Bogotá, lunes a
- * sábado). Nunca antes de `ahora`.
+ * La hora exacta en que sale: la deseada o, si cae fuera del horario del agente, el inicio del siguiente día permitido
+ * (dominio/calendario.ts `horaDeSalida`). Sin horario vale el de fábrica: sin restricción. Nunca antes de `ahora`.
  */
-export function horaDeEnvio(deseada: Date, ahora: Date): Date {
-  const base = new Date(Math.max(deseada.getTime(), ahora.getTime()));
-  if (enHorarioLaboral(base)) return base;
-  const local = new Date(base.getTime() + DESFASE_BOGOTA_MS);
-  // Las 8 a. m. del mismo día; si ya pasó la hora (o es domingo), las 8 a. m. del día siguiente que sí abra.
-  let apertura = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), HORARIO_LABORAL.desdeHora) - DESFASE_BOGOTA_MS;
-  if (apertura <= base.getTime()) apertura += MS_DIA;
-  while (!enHorarioLaboral(new Date(apertura))) apertura += MS_DIA;
-  return new Date(apertura);
+export function horaDeEnvio(deseada: Date, ahora: Date, horario: HorarioDelAgente = HORARIO_DE_FABRICA): Date {
+  return horaDeSalida(new Date(Math.max(deseada.getTime(), ahora.getTime())), horario);
 }
 
 /**
@@ -106,9 +97,9 @@ export type SeguimientoProgramado = {
 };
 
 /** Lo que el agente le entrega al sistema de seguimientos: el mensaje, la hora exacta (dentro del horario) y quién lo programó. */
-export function armarElSeguimientoProgramado(input: { plan: PlanDelMensajeProgramado; paso: string; ahora: Date; deseada?: Date; sinHorario?: boolean }): SeguimientoProgramado {
+export function armarElSeguimientoProgramado(input: { plan: PlanDelMensajeProgramado; paso: string; ahora: Date; deseada?: Date; horario?: HorarioDelAgente }): SeguimientoProgramado {
   const { plan, paso, ahora } = input;
-  const executeAt = input.sinHorario ? new Date(Math.max((input.deseada ?? ahora).getTime(), ahora.getTime())) : horaDeEnvio(input.deseada ?? ahora, ahora);
+  const executeAt = horaDeEnvio(input.deseada ?? ahora, ahora, input.horario);
   const acciones: SeguimientoProgramado["actions"] = [];
   if (plan.tipo === "flujo") acciones.push({ order: 1, messageType: "TEXT", content: plan.flujoNombre, mediaUrl: null, flowId: plan.flujoId });
   if (plan.tipo === "foto") acciones.push({ order: 1, messageType: "IMAGE", content: plan.texto, mediaUrl: plan.imageUrl, flowId: null });

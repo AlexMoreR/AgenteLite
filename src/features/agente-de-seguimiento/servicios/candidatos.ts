@@ -115,6 +115,10 @@ export async function buscarCandidatos(
     where: {
       workspaceId,
       lastMessageAt: { gte: desde },
+      // Solo las líneas por las que el agente puede mandar: de ventas y con instancia de WhatsApp (issue 60). Los chats de
+      // la línea Admin y de Ventas 2 (API oficial, sin agente) salían en "Próximos a escribir" y el reloj se los saltaba
+      // en silencio al enviar (ejecutar.ts pide lo mismo): quedaban pegados con su fecha vieja ("Sale 18/12").
+      channel: { purpose: "SALES", evolutionInstanceName: { not: null } },
       OR: [WHERE_CHAT_ABIERTO, ...(resueltosPorElAgente.size ? [{ id: { in: [...resueltosPorElAgente] } }] : [])],
     },
     select: {

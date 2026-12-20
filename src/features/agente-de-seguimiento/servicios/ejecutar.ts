@@ -18,13 +18,11 @@ import {
   AVISO_DE_COTIZACION_ENFRIADA,
   avisaALaAsesora,
   debePasarAPerdido,
-  enHorarioLaboral,
-  NUMEROS_DE_PRUEBA,
   enviosPorVuelta,
   esNumeroDePrueba,
   esVueltaDeEscribir,
   ENVIOS_A_LA_VEZ,
-  saleFueraDeHorario,
+  toqueSaleAhora,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
   respuestaConInteres,
@@ -36,7 +34,8 @@ import { reabreSiNoSale } from "../dominio/resolver-el-chat";
 import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
 import { armarElSeguimientoProgramado, etiquetaDelPaso, quienRecupero, textoDeLaRecuperacion } from "../dominio/escalera";
 import { descifrarToque, enMinutos, esToqueDeOrden, etiquetaDelToque, type Etapa } from "../dominio/tiempos";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { type HorarioDelAgente } from "../dominio/horario";
+import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
@@ -46,7 +45,8 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
  *
  * Con el interruptor apagado (como sube) no hace nada: ni lee chats ni escribe. Prendido:
- *  - cada minuto, solo en horario laboral (8 a. m.–7 p. m., lun–sáb; de noche nada, lo vencido sale a las 8:00), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
+ *  - cada minuto busca (issue 60: los toques de menos de un día salen a cualquier hora y cualquier día; los de días, a la
+ *    misma hora en que escribió la clienta, dentro del horario del negocio, que de fábrica no restringe nada), busca a las clientas que dejaron de contestar según los tiempos de su etapa,
  *    lee el chat completo, escribe un mensaje nuevo con el redactor de seguimientos y, si el revisor lo aprueba,
  *    lo manda en su minuto, de a varios a la vez (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
@@ -135,8 +135,6 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
   const negocios = await negociosConElAgentePrendido();
   resultado.negocios = negocios.length;
   const tocaEscribir = esVueltaDeEscribir(ahora);
-  // Fuera del horario no sale nada, salvo los números de prueba (dominio/calendario.ts); lo vencido sale a las 8:00.
-  const fueraDeHorario = !enHorarioLaboral(ahora);
   const tocaMirarRespuestas = ahora.getUTCMinutes() % 5 === 0;
   for (const workspaceId of negocios) {
     try {
@@ -149,7 +147,10 @@ export async function correrAgenteDeSeguimiento(ahora: Date = new Date()): Promi
         resultado.perdidos += await pasarAPerdidos(workspaceId, ahora);
       }
       if (tocaEscribir) {
-        const envios = await escribirLosToques(workspaceId, ahora, fueraDeHorario);
+        // El horario del negocio se lee en cada vuelta: un cambio por MCP vale desde el minuto siguiente. Fuera de él no
+        // se programa nada, salvo los números de prueba (dominio/calendario.ts); lo vencido sale al abrir el siguiente día permitido.
+        const horario = await leerHorarioDelAgente(workspaceId);
+        const envios = await escribirLosToques(workspaceId, ahora, horario);
         resultado.programados += envios.programados;
         resultado.bloqueados += envios.bloqueados;
         resultado.fallidos += envios.fallidos;
@@ -195,24 +196,24 @@ type PlanDelMensaje =
 async function escribirLosToques(
   workspaceId: string,
   ahora: Date,
-  fueraDeHorario = false,
+  horario: HorarioDelAgente,
 ): Promise<{ programados: number; bloqueados: number; fallidos: number }> {
   const cuenta = { programados: 0, bloqueados: 0, fallidos: 0 };
-  // Fuera del horario no se busca nada si no hay a quién podría tocarle (no se gasta IA de noche).
-  if (fueraDeHorario && !(await hayQuienPuedaRecibirDeNoche(workspaceId, ahora))) return cuenta;
-  const todos = await buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA);
+  // Siempre se busca: los toques de menos de un día (15 min, 1 h) salen a cualquier hora y cualquier día (issue 60); los de
+  // días miran el horario del negocio, que de fábrica no restringe nada.
+  const [todos, tiempos] = await Promise.all([buscarCandidatos(workspaceId, ahora, BUSQUEDA_COMPLETA), leerTiemposDelAgente(workspaceId)]);
   // La pantalla lee esto guardado en vez de clasificar los chats al abrirse; si falla, el envío sigue igual.
   await guardarPendientes(workspaceId, todos, ahora).catch((error) =>
     console.warn("[agente-de-seguimiento] no se pudieron guardar los pendientes", { workspaceId, error: error instanceof Error ? error.message : String(error) }),
   );
   // Con cola: primero las de solo bienvenida, luego las de cotización, de último las que conversaron (dominio/prioridad.ts).
   const pendientes = ordenarPorPrioridad(
-    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && (!fueraDeHorario || saleFueraDeHorario(c))),
+    todos.filter((c) => c.toque !== null && c.motivo === null && c.channelId && c.telefono && toqueSaleAhora(c, ahora, horario, tiempos)),
   );
   if (pendientes.length === 0) return cuenta;
   // El primer día después de prenderlo sale poco por vuelta (no de golpe todo lo que estaba esperando).
   const interruptor = await prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } }).catch(() => null);
-  const tope = enviosPorVuelta(prendidoEnDelInterruptor(interruptor?.value), ahora);
+  const tope = enviosPorVuelta(prendidoEnDelInterruptor(interruptor?.value), ahora, horario);
 
   const canales = await prisma.whatsAppChannel.findMany({
     where: { id: { in: [...new Set(pendientes.map((c) => c.channelId as string))] }, workspaceId, purpose: "SALES" },
@@ -277,20 +278,6 @@ export async function contactosConOrdenEnCamino(workspaceId: string): Promise<Se
   }
 }
 
-/** ¿Hay a quién podría tocarle algo fuera del horario? Solo un chat abierto de un número de prueba (a las clientas no se les escribe). */
-async function hayQuienPuedaRecibirDeNoche(workspaceId: string, ahora: Date): Promise<boolean> {
-  const chat = await prisma.conversation.findFirst({
-    where: {
-      workspaceId,
-      status: { in: ["OPEN", "PENDING"] },
-      lastMessageAt: { gte: new Date(ahora.getTime() - 7 * MS_DIA) },
-      contact: { phoneNumber: { in: NUMEROS_DE_PRUEBA.flatMap((numero) => [numero, numero.slice(-10), `+${numero}`]) } },
-    },
-    select: { id: true },
-  });
-  return chat !== null;
-}
-
 /** Las frenadas de siempre que no dejan fila: la vuelta siguiente vuelve a mirar. */
 async function frenoSinFila(workspaceId: string, c: CandidatoDeSeguimiento, ahora: Date): Promise<boolean> {
   return (await frenoDelChat(workspaceId, c, ahora)) !== null;
@@ -317,8 +304,9 @@ export async function frenoDelChat(
   // Los números de prueba son nuestros: no pueden reportar la línea, así que el anti-bloqueo (que además tiene su
   // propio horario) no los frena. Así se prueban los tiempos a cualquier hora (14-dic-2026).
   if (esNumeroDePrueba(c.telefono)) return null;
-  // Solo los números de prueba se saltan el horario del anti-bloqueo (arriba ya salieron); a las clientas no se les escribe fuera de horario.
-  const sinHorario = !enHorarioLaboral(ahora) && saleFueraDeHorario(c);
+  // El horario del anti-bloqueo general no frena al agente: el agente tiene el suyo (dominio/horario.ts) y los toques de
+  // menos de un día salen a cualquier hora (issue 60). El resto del anti-bloqueo (tope, espaciado...) sigue igual.
+  const sinHorario = true;
 
   const revision = await revisarAntiBloqueo({
     workspaceId,
@@ -397,15 +385,13 @@ async function escribirUno(
   });
   if (escribio > 0) return cerrar("BLOQUEADO", { texto: plan.texto || null, motivo: "la clienta escribió mientras se redactaba" });
 
-  // El agente NO envía (#58): programa el seguimiento en el sistema de seguimientos (Follow). Ese sistema lo manda en horario
-  // (8 a. m. a 7 p. m.) y lo cancela solo si la clienta escribe antes. Cuando sale, `sincronizarProgramados` lo pasa a ENVIADO.
+  // El agente NO envía (#58): programa el seguimiento en el sistema de seguimientos (Follow). Ese sistema lo manda en su minuto
+  // (el horario ya lo miró `toqueSaleAhora` al elegirlo; issue 60) y lo cancela solo si la clienta escribe antes. Cuando sale, `sincronizarProgramados` lo pasa a ENVIADO.
   const paso = await pasoDelToque(workspaceId, toque);
   const programado = armarElSeguimientoProgramado({
     plan: plan.tipo === "flujo" ? { tipo: "flujo", flujoId: plan.flujo.id, flujoNombre: plan.flujo.nombre, texto: plan.texto } : plan,
     paso,
     ahora,
-    // Los números de prueba de Alexander son la única excepción al horario (dominio/calendario.ts).
-    sinHorario: esNumeroDePrueba(c.telefono),
   });
   try {
     const follow = await createFollow({

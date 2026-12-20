@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
+import { HORARIO_LUNES_A_SABADO } from "./horario";
 import { clasificarFollow, PREFIJO_FOLLOW_DE_ORDEN } from "../../../lib/anti-bloqueo/reglas";
 import {
   candadoDeLaOrden,
@@ -103,10 +104,10 @@ test("salen ya, de a 5 por minuto, y nunca de noche", () => {
   assert.equal(horaDelMensaje(AHORA, 0, "573001112233").getTime(), AHORA.getTime());
   assert.equal(horaDelMensaje(AHORA, 5, "573001112233").getTime(), AHORA.getTime() + 60_000);
   const noche = new Date("2026-12-19T01:00:00Z"); // viernes 8 p. m.
-  assert.equal(horaDelMensaje(noche, 0, "573001112233").toISOString(), "2026-12-19T13:00:00.000Z"); // sábado 8 a. m.
+  assert.equal(horaDelMensaje(noche, 0, "573001112233", HORARIO_LUNES_A_SABADO).toISOString(), "2026-12-19T13:00:00.000Z"); // sábado 8 a. m.
   assert.equal(horaDelMensaje(noche, 0, "573196892277").getTime(), noche.getTime()); // número de prueba
   const cierre = new Date("2026-12-18T23:58:00Z"); // viernes 6:58 p. m.: lo que no alcanza, al otro día
-  assert.equal(horaDelMensaje(cierre, 39, "573001112233").toISOString(), "2026-12-19T13:00:00.000Z");
+  assert.equal(horaDelMensaje(cierre, 39, "573001112233", HORARIO_LUNES_A_SABADO).toISOString(), "2026-12-19T13:00:00.000Z");
 });
 
 test("[NO APLICA]: la IA puede decir que el chat no es de los que pide la orden", () => {

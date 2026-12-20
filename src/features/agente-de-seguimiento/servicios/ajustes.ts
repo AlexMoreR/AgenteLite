@@ -7,6 +7,14 @@ import {
   type CambioGuardado,
   type Guardado,
 } from "../dominio/ajustes-versionados";
+import {
+  HORARIO_DE_FABRICA,
+  erroresDelHorario,
+  leerHorarioCrudo,
+  mismoHorario,
+  normalizarHorario,
+  type HorarioDelAgente,
+} from "../dominio/horario";
 import { FLUJOS_INICIALES, erroresDeLosFlujos, leerFlujosCrudos, mismosFlujos, type FlujosPorEtapa } from "../dominio/flujos";
 import { INSTRUCCIONES_DE_FABRICA, erroresDeLasInstrucciones, limpiarInstrucciones } from "../dominio/instrucciones";
 import {
@@ -61,6 +69,17 @@ export const AJUSTE_FLUJOS: Definicion<FlujosPorEtapa> = {
   leerValor: leerFlujosCrudos,
   errores: erroresDeLosFlujos,
   iguales: mismosFlujos,
+};
+
+/** El horario en que escribe el agente (20-dic-2026): días de la semana y horas, hora de Colombia. */
+export const AJUSTE_HORARIO: Definicion<HorarioDelAgente> = {
+  nombre: "horario",
+  clave: (workspaceId) => `agente-seguimiento:horario:${workspaceId}`,
+  claveHistorial: (workspaceId) => `agente-seguimiento:horario-historial:${workspaceId}`,
+  inicial: HORARIO_DE_FABRICA,
+  leerValor: leerHorarioCrudo,
+  errores: erroresDelHorario,
+  iguales: mismoHorario,
 };
 
 function leerGuardado<T>(definicion: Definicion<T>, crudo: string | null | undefined): Guardado<T> | null {
@@ -228,3 +247,12 @@ export async function leerTiemposDelAgente(workspaceId: string): Promise<Tiempos
 
 /** Los flujos conectados a cada etapa, siempre válidos (si lo guardado no sirve, los de fábrica). */
 export const leerFlujosDelAgente = (workspaceId: string) => leerAjusteParaUsar(workspaceId, AJUSTE_FLUJOS);
+
+/**
+ * El horario vigente, siempre válido (si lo guardado no sirve, el de fábrica). Se lee en cada vuelta del reloj y en cada
+ * envío: un cambio por MCP vale desde la vuelta siguiente (al minuto), sin reiniciar nada.
+ */
+export async function leerHorarioDelAgente(workspaceId: string): Promise<HorarioDelAgente> {
+  const horario = normalizarHorario(await leerAjusteParaUsar(workspaceId, AJUSTE_HORARIO));
+  return erroresDelHorario(horario).length ? HORARIO_DE_FABRICA : horario;
+}

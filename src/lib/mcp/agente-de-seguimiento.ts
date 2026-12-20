@@ -26,6 +26,19 @@ import {
   type TiemposEditables,
   type TiemposPorEtapa,
 } from "@/features/agente-de-seguimiento/dominio/tiempos";
+import {
+  HORARIO_DE_FABRICA,
+  diasDeLaSemana,
+  erroresDelHorario,
+  mismoHorario,
+  normalizarHorario,
+  numeroDelDia,
+  ordenarDias,
+  textoDeLaHora,
+  textoDelHorario,
+  type HorarioDelAgente,
+} from "@/features/agente-de-seguimiento/dominio/horario";
+import { leerConfigAntiBloqueo } from "@/lib/anti-bloqueo/servicio";
 import { etapaDelCrm, fechaDeLaOrden, NOMBRE_DEL_ESTADO, type FiltrosDeLaOrden } from "@/features/agente-de-seguimiento/dominio/ordenes";
 import {
   confirmarOrden,
@@ -38,6 +51,7 @@ import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { leerFlujosDelCrm } from "@/features/agente-de-seguimiento/servicios/flujos";
 import {
   AJUSTE_FLUJOS,
+  AJUSTE_HORARIO,
   AJUSTE_INSTRUCCIONES,
   AJUSTE_TIEMPOS,
   guardarAjuste,
@@ -222,6 +236,61 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     annotations: ESCRIBE,
   },
   {
+    name: "ver_horario_del_agente_de_seguimientos",
+    title: "Ver el horario del agente de seguimientos",
+    description:
+      "Los días de la semana (cada uno prendido o apagado) y las horas (hora de Colombia) en que el agente de seguimientos escribe, con la versión actual. " +
+      "De fábrica no restringe nada. Solo limita los seguimientos de días y las órdenes: lo que se vence afuera sale al inicio del siguiente " +
+      "día permitido. Los de menos de un día (15 minutos, 1 hora) salen siempre a su minuto, a cualquier hora. Leer SIEMPRE antes de cambiar.",
+    inputSchema: SIN_ARGUMENTOS,
+    annotations: SOLO_LECTURA,
+  },
+  {
+    name: "cambiar_horario_del_agente_de_seguimientos",
+    title: "Cambiar el horario del agente de seguimientos",
+    description:
+      "Cambia los días y/o las horas en que escribe el agente de seguimientos (hora de Colombia, horas enteras en formato 24 h: 9 = 9 a. m., 18 = 6 p. m.). " +
+      "Días: dias = la lista completa de los que quedan prendidos, o agregar_dias / quitar_dias sobre los de hoy (ej.: \"que también envíe los domingos\" = " +
+      "agregar_dias [\"domingo\"]). Lo que no se pasa no se toca. Sin confirmado=true NO guarda: devuelve el horario de antes y el de después. Con " +
+      "confirmado=true y version_leida (la de ver_horario_del_agente_de_seguimientos) guarda y queda activo al instante: el reloj del agente lo usa desde " +
+      "el minuto siguiente, también para las órdenes. Usar confirmado=true solo si la persona dijo que sí. Solo dueño o administrador.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        dias: {
+          type: "array",
+          description: "La lista COMPLETA de días prendidos (lunes, martes, miércoles, jueves, viernes, sábado, domingo). Los que no estén quedan apagados.",
+          items: { type: "string" },
+        },
+        agregar_dias: { type: "array", description: "Días que se prenden, además de los de hoy.", items: { type: "string" } },
+        quitar_dias: { type: "array", description: "Días que se apagan.", items: { type: "string" } },
+        desde_hora: { type: "number", description: "Hora de inicio, entera, 0–23 (8 = 8 a. m.)." },
+        hasta_hora: { type: "number", description: "Hora de fin, entera, 1–24 (19 = 7 p. m.; a esa hora ya no sale nada)." },
+        version_leida: { type: "number", description: "La versión que devolvió ver_horario_del_agente_de_seguimientos." },
+        confirmado: { type: "boolean", description: "true solo después de leerle el antes y el después y que diga que sí." },
+        resumen: { type: "string", description: "Qué cambia, en una línea (queda en el historial)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: ESCRIBE,
+  },
+  {
+    name: "historial_del_horario_del_agente_de_seguimientos",
+    title: "Historial del horario del agente de seguimientos",
+    description: "Cada cambio del horario del agente: versión, fecha, quién, resumen y el horario que había antes. La versión 0 es el de fábrica (sin restricción: todos los días, a cualquier hora).",
+    inputSchema: SIN_ARGUMENTOS,
+    annotations: SOLO_LECTURA,
+  },
+  {
+    name: "volver_horario_del_agente_de_seguimientos",
+    title: "Volver a una versión del horario del agente de seguimientos",
+    description:
+      "Deshace en un paso: sin version vuelve a la anterior; con version, a esa (0 = el de fábrica). Volver también queda en el historial como una versión " +
+      "nueva y es activo al instante. Solo dueño o administrador.",
+    inputSchema: { type: "object", properties: { version: { type: "number" } }, additionalProperties: false },
+    annotations: ESCRIBE,
+  },
+  {
     name: "ordenar_al_agente_de_seguimientos",
     title: "Darle una orden al agente de seguimientos",
     description:
@@ -229,8 +298,8 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
       "combo y no respondieron; pídeles la ciudad\". Son DOS pasos. 1) Con confirmado=false y la orden: NO envía nada; devuelve el numero_de_orden, a qué chats les " +
       "escribiría con el texto EXACTO de cada uno, y a cuáles no y por qué. Léeselos a la persona. Si dice faltan_por_escribir, llama otra vez con numero_de_orden y " +
       "confirmado=false hasta que no falte ninguno. 2) Solo si la persona dijo que sí a esa vista previa: confirmado=true con numero_de_orden. Programa esos mismos textos y " +
-      "salen en minutos; cada uno se ve en Ver seguimientos del chat. Los filtros son opcionales: sin ellos se entienden de la orden. Candados que nunca se saltan: lunes a " +
-      "sábado de 8 a. m. a 7 p. m. (fuera de eso sale en la próxima apertura), máximo un mensaje por clienta al día, no sale si la clienta escribió, si ya compró o si la " +
+      "salen en minutos; cada uno se ve en Ver seguimientos del chat. Los filtros son opcionales: sin ellos se entienden de la orden. Candados que nunca se saltan: el " +
+      "horario del agente (ver_horario_del_agente_de_seguimientos; fuera de él sale en la próxima apertura), máximo un mensaje por clienta al día, no sale si la clienta escribió, si ya compró o si la " +
       "asesora le escribió hace menos de 1 hora, y no inventa precios. Manda solo texto, máximo 40 chats por orden. Para cambiar un texto, da la orden otra vez. Usa las " +
       "instrucciones del agente que estén activas en ese momento. Solo dueño o administrador.",
     inputSchema: {
@@ -399,7 +468,7 @@ async function verTiempos(contexto: Contexto) {
     detalle: detalleDeLosTiempos(guardado.valor),
     de_fabrica: textoDeLosTiempos(TIEMPOS_INICIALES),
     ojo: [
-      "Los tiempos son de silencio de la clienta (desde su último mensaje). El agente escribe de lunes a sábado, de 8 a. m. a 7 p. m., y máximo un mensaje por clienta al día.",
+      "Los tiempos son de silencio de la clienta (desde su último mensaje). El agente escribe solo dentro de su horario (ver_horario_del_agente_de_seguimientos) y máximo un mensaje por clienta al día.",
       "Para cambiar: cambiar_tiempos_del_agente_de_seguimientos con version_leida = la versión de arriba.",
     ],
   };
@@ -505,6 +574,162 @@ async function volverTiempos(args: Argumentos, contexto: Contexto) {
     version_nueva: resultado.guardado.version,
     tiempos: textoDeLosTiempos(normalizarTiempos(resultado.guardado.valor)),
     activo: "Ya está activo: la siguiente vuelta del agente usa estos tiempos.",
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Horario (20-dic-2026)
+------------------------------------------------------------------------------------------------ */
+
+function detalleDelHorario(horario: HorarioDelAgente) {
+  const normal = normalizarHorario(horario);
+  return {
+    texto: textoDelHorario(normal),
+    dias: diasDeLaSemana(normal),
+    desde_hora: normal.desdeHora,
+    hasta_hora: normal.hastaHora,
+    desde: textoDeLaHora(normal.desdeHora),
+    hasta: textoDeLaHora(normal.hastaHora),
+  };
+}
+
+/** El anti-bloqueo general también puede tener horario (para todo lo automático): si está prendido y es más corto, gana ese. */
+async function avisoDelAntiBloqueo(workspaceId: string, horario: HorarioDelAgente): Promise<string | null> {
+  const config = await leerConfigAntiBloqueo(workspaceId).catch(() => null);
+  if (!config?.horario.activo) return null;
+  const { desdeHora, hastaHora } = config.horario;
+  if (horario.desdeHora >= desdeHora && horario.hastaHora <= hastaHora) return null;
+  return (
+    `Ojo: el anti-bloqueo general tiene su propio horario prendido (${textoDeLaHora(desdeHora)} a ${textoDeLaHora(hastaHora)}) y frena todo lo ` +
+    "automático fuera de él: en las horas que quedan por fuera, el agente no va a poder mandar aunque su horario lo diga."
+  );
+}
+
+async function verHorario(contexto: Contexto) {
+  const guardado = await leerAjuste(contexto.workspaceId, AJUSTE_HORARIO);
+  const aviso = await avisoDelAntiBloqueo(contexto.workspaceId, guardado.valor);
+  return {
+    version: guardado.version,
+    actualizado_el: guardado.actualizadoEl,
+    actualizado_por: guardado.actualizadoPor,
+    es_el_de_fabrica: guardado.version === 0,
+    horario: detalleDelHorario(guardado.valor),
+    de_fabrica: textoDelHorario(HORARIO_DE_FABRICA),
+    ojo: [
+      "Si se limita, fuera de este horario no salen los seguimientos de días ni las órdenes: lo que se vence afuera sale al inicio del siguiente día permitido.",
+      "Los seguimientos de menos de un día (15 minutos, 1 hora) NO miran este horario: salen a su minuto a cualquier hora y cualquier día. Este horario solo limita los de días (que salen a la misma hora en que escribió la clienta) y las órdenes.",
+      "Los números de prueba del negocio reciben a cualquier hora.",
+      ...(aviso ? [aviso] : []),
+      "Para cambiar: cambiar_horario_del_agente_de_seguimientos con version_leida = la versión de arriba.",
+    ],
+  };
+}
+
+function diasDelArgumento(valor: unknown, nombre: string): number[] {
+  if (!Array.isArray(valor)) throw new Error(`${nombre} tiene que ser una lista de días (lunes, martes, ... domingo). No se guardó nada.`);
+  if (valor.length === 1 && typeof valor[0] === "string" && /^todos?( los d[ií]as)?$/iu.test(valor[0].trim())) return [0, 1, 2, 3, 4, 5, 6];
+  return valor.map((dia) => {
+    const numero = numeroDelDia(dia);
+    if (numero === null) throw new Error(`No entiendo el día "${String(dia)}" en ${nombre}: usa lunes, martes, miércoles, jueves, viernes, sábado o domingo. No se guardó nada.`);
+    return numero;
+  });
+}
+
+function horaDelArgumento(valor: unknown, nombre: string): number | null {
+  if (valor === undefined || valor === null) return null;
+  if (typeof valor !== "number" || !Number.isInteger(valor)) throw new Error(`${nombre} tiene que ser una hora entera en formato 24 h (9 = 9 a. m., 18 = 6 p. m.). No se guardó nada.`);
+  return valor;
+}
+
+function horarioNuevo(args: Argumentos, actual: HorarioDelAgente): HorarioDelAgente {
+  const desde = horaDelArgumento(args.desde_hora, "desde_hora");
+  const hasta = horaDelArgumento(args.hasta_hora, "hasta_hora");
+  if (args.dias === undefined && args.agregar_dias === undefined && args.quitar_dias === undefined && desde === null && hasta === null) {
+    throw new Error("No hay nada que cambiar: pasa dias, agregar_dias, quitar_dias, desde_hora o hasta_hora.");
+  }
+  if (args.dias !== undefined && (args.agregar_dias !== undefined || args.quitar_dias !== undefined)) {
+    throw new Error("Usa dias (la lista completa) o agregar_dias / quitar_dias, no las dos cosas. No se guardó nada.");
+  }
+  let dias = [...actual.dias];
+  if (args.dias !== undefined) dias = diasDelArgumento(args.dias, "dias");
+  if (args.agregar_dias !== undefined) dias = [...dias, ...diasDelArgumento(args.agregar_dias, "agregar_dias")];
+  if (args.quitar_dias !== undefined) {
+    const quitar = diasDelArgumento(args.quitar_dias, "quitar_dias");
+    dias = dias.filter((dia) => !quitar.includes(dia));
+  }
+  const nuevo: HorarioDelAgente = { dias: ordenarDias(dias), desdeHora: desde ?? actual.desdeHora, hastaHora: hasta ?? actual.hastaHora };
+  const errores = erroresDelHorario(nuevo);
+  if (errores.length) throw new Error(`${errores.join(" ")} No se guardó nada.`);
+  return nuevo;
+}
+
+async function cambiarHorario(args: Argumentos, contexto: Contexto) {
+  const quien = await quienPuedeCambiar(contexto);
+  const actual = await leerAjuste(contexto.workspaceId, AJUSTE_HORARIO);
+  const nuevo = horarioNuevo(args, actual.valor);
+  if (mismoHorario(actual.valor, nuevo)) throw new Error("Ese horario es igual al que ya está: no hay nada que cambiar.");
+  const aviso = await avisoDelAntiBloqueo(contexto.workspaceId, nuevo);
+  const vista = {
+    antes: detalleDelHorario(actual.valor),
+    despues: detalleDelHorario(nuevo),
+    ...(aviso ? { ojo: aviso } : {}),
+  };
+  const versionLeida = numeroODefecto(args.version_leida);
+  if (args.confirmado !== true) {
+    return {
+      guardado: false,
+      version_actual: actual.version,
+      ...vista,
+      ...(versionLeida !== null && versionLeida !== actual.version
+        ? { version_distinta: `Leíste la versión ${versionLeida} y ahora es la ${actual.version}: vuelve a leer antes de confirmar.` }
+        : {}),
+      para_guardar: `Léele a la persona el horario de antes y el de después. Si dice que sí, llama otra vez con los mismos días y horas, confirmado=true y version_leida=${actual.version}.`,
+    };
+  }
+  if (versionLeida === null) throw new Error("No se guardó: falta version_leida. Lee primero con ver_horario_del_agente_de_seguimientos y pásala.");
+  const resumen = typeof args.resumen === "string" && args.resumen.trim() ? args.resumen : `Horario: ${textoDelHorario(nuevo)}`;
+  const guardado = await guardarAjuste({ workspaceId: contexto.workspaceId, definicion: AJUSTE_HORARIO, versionLeida, valorNuevo: nuevo, quien, resumen });
+  return {
+    guardado: true,
+    version: guardado.version,
+    anterior: versionLeida,
+    ...vista,
+    activo:
+      "Ya está activo: desde el minuto siguiente el agente escribe solo en este horario, también las órdenes nuevas. Un mensaje de una orden que ya estaba " +
+      "programado para más tarde no se adelanta, pero si su hora cae fuera del horario nuevo, espera a la próxima apertura.",
+    para_deshacer: "volver_horario_del_agente_de_seguimientos sin version vuelve al anterior.",
+  };
+}
+
+async function historialDelHorario(contexto: Contexto) {
+  const [actual, cambios] = await Promise.all([
+    leerAjuste(contexto.workspaceId, AJUSTE_HORARIO).catch(() => null),
+    leerHistorialDelAjuste(contexto.workspaceId, AJUSTE_HORARIO),
+  ]);
+  return {
+    version_actual: actual?.version ?? null,
+    horario_actual: actual ? textoDelHorario(normalizarHorario(actual.valor)) : null,
+    cambios: cambios.map((c) => ({
+      version: c.version,
+      anterior: c.anterior,
+      fecha: c.fecha,
+      quien: c.quien,
+      resumen: c.resumen,
+      horario_que_habia_antes: textoDelHorario(normalizarHorario(c.valorAnterior)),
+    })),
+    nota: "La versión 0 es el de fábrica. Para volver: volver_horario_del_agente_de_seguimientos.",
+  };
+}
+
+async function volverHorario(args: Argumentos, contexto: Contexto) {
+  const quien = await quienPuedeCambiar(contexto);
+  const resultado = await volverAjuste({ workspaceId: contexto.workspaceId, definicion: AJUSTE_HORARIO, version: versionDelArgumento(args), quien });
+  return {
+    guardado: true,
+    volvio_a: resultado.a,
+    version_nueva: resultado.guardado.version,
+    horario: detalleDelHorario(resultado.guardado.valor),
+    activo: "Ya está activo: desde el minuto siguiente el agente escribe solo en este horario.",
   };
 }
 
@@ -743,6 +968,14 @@ export async function ejecutarHerramientaMcpAgenteDeSeguimiento(nombre: string, 
       return historialDeTiempos(contexto);
     case "volver_tiempos_del_agente_de_seguimientos":
       return volverTiempos(args, contexto);
+    case "ver_horario_del_agente_de_seguimientos":
+      return verHorario(contexto);
+    case "cambiar_horario_del_agente_de_seguimientos":
+      return cambiarHorario(args, contexto);
+    case "historial_del_horario_del_agente_de_seguimientos":
+      return historialDelHorario(contexto);
+    case "volver_horario_del_agente_de_seguimientos":
+      return volverHorario(args, contexto);
     case "ver_flujos_del_agente_de_seguimientos":
       return verFlujos(contexto);
     case "cambiar_flujos_del_agente_de_seguimientos":

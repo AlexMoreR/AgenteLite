@@ -35,6 +35,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         activo={datos.activo}
         instrucciones={datos.instrucciones}
         tiempos={datos.tiempos}
+        horario={datos.horario}
         flujos={datos.flujos}
         flujosDisponibles={datos.flujosDisponibles}
       />

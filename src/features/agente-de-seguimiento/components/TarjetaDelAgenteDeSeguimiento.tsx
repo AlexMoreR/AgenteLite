@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
+import { textoCortoDelHorario, type HorarioDelAgente } from "../dominio/horario";
 import type { TiemposPorEtapa } from "../dominio/tiempos";
 import { FlujosDelAgenteDeSeguimiento } from "./FlujosDelAgenteDeSeguimiento";
 import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
@@ -19,19 +20,22 @@ type Modal = "instrucciones" | "tiempos" | "flujos" | null;
 
 /**
  * La tarjeta del agente: el interruptor y los tres puntos con "Instrucciones", "Tiempos" y "Flujos", cada uno en su modal
- * (pedido de Alex del 14-dic-2026: antes eran dos tarjetas sueltas en la pantalla).
+ * (pedido de Alex del 14-dic-2026: antes eran dos tarjetas sueltas en la pantalla). Debajo del interruptor, el horario en que
+ * escribe (20-dic-2026): solo se muestra; se cambia por MCP (cambiar_horario_del_agente_de_seguimientos).
  * El menú es Base UI: las opciones usan onClick (onSelect se ignora).
  */
 export function TarjetaDelAgenteDeSeguimiento({
   activo,
   instrucciones,
   tiempos,
+  horario,
   flujos,
   flujosDisponibles,
 }: {
   activo: boolean;
   instrucciones: string;
   tiempos: TiemposPorEtapa;
+  horario: HorarioDelAgente;
   flujos: FlujosPorEtapa;
   flujosDisponibles: FlujoDelCrm[];
 }) {
@@ -43,8 +47,15 @@ export function TarjetaDelAgenteDeSeguimiento({
   return (
     <Card size="sm">
       <CardContent className="flex items-center gap-2 text-sm">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <InterruptorDelAgenteDeSeguimiento activo={activo} />
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ClockIcon className="size-3.5 shrink-0" aria-hidden />
+            <span>
+              <span className="sr-only">Horario: </span>
+              {textoCortoDelHorario(horario)}
+            </span>
+          </p>
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger
