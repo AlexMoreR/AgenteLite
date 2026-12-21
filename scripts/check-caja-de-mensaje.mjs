@@ -48,17 +48,34 @@ for (const [fuente, ariaLabel] of botones) {
   }
 }
 
-// 3. (22-nov-2026, pedido de Alex) Sin la estrella de sugerencias con IA, y el microfono y enviar van afuera de la
-// caja, redondos y verdes como en WhatsApp (48 px).
+// 3. (22-nov-2026, pedido de Alex) Sin la estrella de sugerencias con IA. En la COMPU el microfono y enviar van afuera
+// de la caja, redondos y verdes como en WhatsApp (48 px); en el celular se esconden ahi (max-md:!hidden) porque van
+// adentro de la caja (ver 4).
 assert.ok(!panel.includes('aria-label="Respuesta sugerida con IA"'), "la estrella de sugerencias ya no va");
-for (const [fuente, ariaLabel] of [
-  [panel, 'aria-label="Grabar nota de voz"'],
-  [composer, 'aria-label={pending ? "Enviando mensaje"'],
-]) {
-  const clases = clasesDelBoton(fuente, ariaLabel);
-  for (const debe of ["size-12", "rounded-full", "bg-[#25d366]"]) {
-    assert.ok(clases.has(debe), `el boton ${ariaLabel} debe tener ${debe}`);
-  }
+function clasesDesde(fuente, desde) {
+  const apertura = fuente.lastIndexOf("<Button", desde);
+  const etiqueta = fuente.slice(apertura, fuente.indexOf(">\n", desde));
+  const clase = etiqueta.match(/className=(?:"([^"]+)"|\{`([^`]+)`\})/);
+  assert.ok(clase, "el boton no tiene className");
+  return new Set((clase[1] ?? clase[2]).split(/\s+/));
+}
+const microfonos = [...panel.matchAll(/aria-label="Grabar nota de voz"/g)].map((m) => clasesDesde(panel, m.index));
+assert.equal(microfonos.length, 2, "hay un microfono para el celular (adentro) y otro para la compu (afuera)");
+const [delCelular, deLaCompu] = microfonos;
+for (const debe of ["size-11", "rounded-full", "bg-[#25d366]"]) assert.ok(delCelular.has(debe), `el microfono del celular debe tener ${debe}`);
+for (const debe of ["size-12", "rounded-full", "bg-[#25d366]", "max-md:!hidden"]) assert.ok(deLaCompu.has(debe), `el microfono de la compu debe tener ${debe}`);
+const enviar = clasesDesde(composer, composer.indexOf('aria-label={pending ? "Enviando mensaje"'));
+for (const debe of ["size-12", "rounded-full", "bg-[#25d366]"]) assert.ok(enviar.has(debe), `el boton de enviar debe tener ${debe}`);
+assert.ok(panel.includes('<ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} className="max-md:!hidden" />'), "el enviar de afuera no va en el celular");
+
+// 4. (20-dic-2026, pedido de Alex) En el celular la caja es como la de WhatsApp en iPhone: el texto arriba a todo el
+// ancho y abajo Respuestas rapidas, +, carita, camara y microfono; el + abre la hoja de circulos.
+assert.ok(panel.includes("max-md:order-first max-md:basis-full"), "en el celular el texto va arriba a todo el ancho");
+assert.ok(panel.includes('<span className="truncate">Respuestas rápidas</span>'), "la pastilla de Respuestas rapidas");
+assert.ok(panel.includes('aria-label="Fotos y videos"'), "la camara del celular");
+assert.ok(panel.includes('aria-label={hojaAbierta ? "Volver al teclado" : "Más opciones"}'), "el + del celular abre la hoja");
+for (const opcion of ["Fotos y videos", "Documento", "Subir audio", "Qué decir ahora", "Enviar flujos", "Biblioteca", "Colores", "Nota interna", "Agendar seguimiento"]) {
+  assert.ok(panel.includes(`texto: "${opcion}"`), `la hoja trae ${opcion}`);
 }
 
 console.log("check-caja-de-mensaje: OK");

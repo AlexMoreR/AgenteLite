@@ -19,7 +19,8 @@ import {
 export function ComposerSendButton({
   enviando = false,
   bloqueado = false,
-}: { enviando?: boolean; bloqueado?: boolean } = {}) {
+  className = "",
+}: { enviando?: boolean; bloqueado?: boolean; className?: string } = {}) {
   const { pending: pendienteDelFormulario } = useFormStatus();
   // `enviando`: hay un texto en camino en este chat (anti doble envio, ver shared-inbox).
   const pending = pendienteDelFormulario || enviando;
@@ -32,7 +33,7 @@ export function ComposerSendButton({
       size="icon"
       disabled={pending || bloqueado}
       // Redondo y verde, afuera de la caja, como en WhatsApp (22-nov-2026); el mismo del microfono.
-      className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_1px_6px_#0000001f] transition hover:bg-[#1fbe5b] hover:text-white disabled:cursor-not-allowed disabled:opacity-70 dark:bg-[#21c063] dark:text-[#0b141a] dark:hover:bg-[#1daa57] dark:hover:text-[#0b141a]"
+      className={`inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_1px_6px_#0000001f] transition hover:bg-[#1fbe5b] hover:text-white disabled:cursor-not-allowed disabled:opacity-70 dark:bg-[#21c063] dark:text-[#0b141a] dark:hover:bg-[#1daa57] dark:hover:text-[#0b141a] ${className}`}
       aria-label={pending ? "Enviando mensaje" : bloqueado ? "Espera a que cargue el chat" : "Enviar mensaje"}
       title={bloqueado ? "Espera a que cargue el chat" : undefined}
     >

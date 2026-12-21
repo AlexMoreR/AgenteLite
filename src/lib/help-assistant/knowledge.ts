@@ -149,10 +149,13 @@ Para emoticones: toca la carita junto a la casilla y elige uno.
 
 ### Enviar una foto o video
 1. En la casilla de mensaje, toca el botón + ("Adjuntar").
-2. Elige "Fotos y videos".
+2. Elige "Fotos y videos". En el celular también sirve la cámara que está al lado de la carita.
 3. Selecciona una o varias imágenes/videos.
 4. En la vista previa puedes escribir un texto opcional ("Añadir un mensaje… (opcional)").
 5. Toca enviar (la flecha).
+
+### Las opciones del + en el celular
+En el celular la casilla es como la de WhatsApp: arriba escribes y abajo están "Respuestas rápidas", el +, la carita, la cámara y el micrófono. Al tocar el + salen abajo las opciones en círculos (Fotos y videos, Documento, Ubicación del local, Subir audio, Qué decir ahora, Enviar flujos, Biblioteca, Colores, Nota interna, Agendar seguimiento) y arriba el interruptor "Firmar mensajes". El + se vuelve un teclado: tócalo para volver a escribir.
 
 ### Enviar un documento (PDF)
 1. Toca + ("Adjuntar") → "Documento".

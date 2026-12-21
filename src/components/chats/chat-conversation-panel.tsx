@@ -30,6 +30,7 @@ import {
   Palette,
   Pause,
   Pencil,
+  Keyboard,
   Plus,
   RotateCcw,
   SendHorizonal,
@@ -587,6 +588,13 @@ export const ConversationPanel = memo(function ConversationPanel({
   const canLoadOlderMessages = Boolean(renderedConversation?.loadMoreCursor && renderedConversation.hasMoreMessages);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [isAttachMenuOpen, setIsAttachMenuOpen] = useState(false);
+  /*
+    En el celular el + no abre la lista: abre la HOJA de opciones debajo del campo, como WhatsApp en
+    iPhone (Alex, 20-dic-2026). Se guarda el chat en que se abrió: al cambiar de chat queda cerrada
+    sola, sin un efecto que la cierre.
+  */
+  const [hojaDelChat, setHojaDelChat] = useState<string | null>(null);
+  const hojaAbierta = hojaDelChat !== null && hojaDelChat === selectedConversationId;
   const [isQuickRepliesOpen, setIsQuickRepliesOpen] = useState(false);
   const [isPlaybookOpen, setIsPlaybookOpen] = useState(false);
   const [isSendFlowOpen, setIsSendFlowOpen] = useState(false);
@@ -3008,7 +3016,13 @@ export const ConversationPanel = memo(function ConversationPanel({
                       </div>
                     ) : (
                       <>
-                      <div className="flex min-h-[48px] w-full min-w-0 flex-1 items-end gap-0.5 rounded-3xl border border-border bg-card px-1 py-1 shadow-[0_1px_6px_#0000001f] md:min-h-[48px]">
+                      {/*
+                        En el celular la caja es como la de WhatsApp en iPhone (Alex, 20-dic-2026): arriba
+                        se escribe y abajo van Respuestas rapidas, +, emoticones, camara y el microfono o
+                        enviar, todo adentro. En la compu queda la fila de siempre. Los botones que solo
+                        van en el celular llevan md:hidden y el orden lo pone `order` (max-md).
+                      */}
+                      <div className="flex w-full min-w-0 flex-1 items-end gap-0.5 rounded-3xl border border-border bg-card px-1 py-1 shadow-[0_1px_6px_#0000001f] max-md:flex-wrap max-md:items-center max-md:rounded-[22px] max-md:px-2 max-md:pb-1.5 max-md:pt-1 md:min-h-[48px]">
                         {mediaConfig ? (
                           <>
                             <input
@@ -3095,7 +3109,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                                   size="icon"
                                   aria-label="Adjuntar"
                                   title="Adjuntar"
-                                  className="inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
+                                  className="max-md:!hidden inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
                                 >
                                   <Plus className="size-5" />
                                 </Button>
@@ -3299,6 +3313,26 @@ export const ConversationPanel = memo(function ConversationPanel({
                                 ) : null}
                               </PopoverContent>
                             </Popover>
+                            <button
+                              type="button"
+                              aria-label={hojaAbierta ? "Volver al teclado" : "Más opciones"}
+                              title={hojaAbierta ? "Volver al teclado" : "Más opciones"}
+                              onClick={() => {
+                                if (hojaAbierta) {
+                                  setHojaDelChat(null);
+                                  composerTextAreaRef.current?.focus();
+                                  return;
+                                }
+                                // Baja el teclado: la hoja ocupa su lugar, como en WhatsApp.
+                                composerTextAreaRef.current?.blur();
+                                setHojaDelChat(selectedConversationId ?? null);
+                              }}
+                              className={`order-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden ${
+                                hojaAbierta ? "bg-muted" : ""
+                              }`}
+                            >
+                              {hojaAbierta ? <Keyboard className="size-6" /> : <Plus className="size-6" />}
+                            </button>
                           </>
                         ) : null}
                         <Popover
@@ -3315,11 +3349,11 @@ export const ConversationPanel = memo(function ConversationPanel({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
+                              className="max-md:order-2 max-md:size-10 inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
                               aria-label="Abrir selector de emoticones"
                               title="Emoticones"
                             >
-                              <Smile className="size-5" />
+                              <Smile className="size-5 max-md:size-6" />
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent
@@ -3373,6 +3407,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                               event.currentTarget.form?.requestSubmit();
                             }
                           }}
+                          onFocus={() => setHojaDelChat(null)}
                           onSelect={(event) => syncComposerSelection(event.currentTarget)}
                           onKeyUp={(event) => syncComposerSelection(event.currentTarget)}
                           onMouseUp={(event) => syncComposerSelection(event.currentTarget)}
@@ -3413,8 +3448,54 @@ export const ConversationPanel = memo(function ConversationPanel({
                            * Con varias lineas la fila esta en items-end y los iconos se quedan
                            * abajo, a la altura de la ultima linea, como en WhatsApp.
                            */
-                          className="min-h-10 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-[16px] leading-6 md:text-[15px] text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-70 md:min-h-9 md:py-1.5"
+                          className="min-h-10 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-[16px] leading-6 md:text-[15px] text-foreground placeholder:text-muted-foreground outline-none disabled:opacity-70 max-md:order-first max-md:basis-full max-md:px-2 max-md:pb-2.5 md:min-h-9 md:py-1.5"
                         />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHojaDelChat(null);
+                            setIsQuickRepliesOpen(true);
+                          }}
+                          className="order-1 inline-flex min-w-0 shrink items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
+                        >
+                          <MessageSquareText className="size-4 shrink-0 text-[#10b981]" />
+                          <span className="truncate">Respuestas rápidas</span>
+                        </button>
+                        <span aria-hidden="true" className="order-1 min-w-1 flex-1 md:hidden" />
+                        {mediaConfig && !composerHasText ? (
+                          <button
+                            type="button"
+                            aria-label="Fotos y videos"
+                            title="Fotos y videos"
+                            onClick={() => {
+                              setHojaDelChat(null);
+                              mediaFileInputRef.current?.click();
+                            }}
+                            className="order-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden"
+                          >
+                            <Camera className="size-6" />
+                          </button>
+                        ) : null}
+                        <span className="order-3 ml-1 inline-flex shrink-0 md:hidden">
+                          {composerHasText || !audioConfig ? (
+                            <ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} className="!size-11 !shadow-none" />
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setHojaDelChat(null);
+                                startAudioRecording();
+                              }}
+                              aria-label="Grabar nota de voz"
+                              title="Grabar nota de voz"
+                              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white transition hover:bg-[#1fbe5b] hover:text-white dark:bg-[#21c063] dark:text-[#0b141a]"
+                            >
+                              <Mic className="size-6" />
+                            </Button>
+                          )}
+                        </span>
                       </div>
                       {/*
                         Enviar y grabar, afuera de la caja y redondo, como en WhatsApp (22-nov-2026, pedido de
@@ -3422,7 +3503,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                         sugerencias con IA se quito el mismo dia.
                       */}
                       {composerHasText || !audioConfig ? (
-                        <ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} />
+                        <ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} className="max-md:!hidden" />
                       ) : (
                         <Button
                           type="button"
@@ -3431,7 +3512,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                           onClick={startAudioRecording}
                           aria-label="Grabar nota de voz"
                           title="Grabar nota de voz"
-                          className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_1px_6px_#0000001f] transition hover:bg-[#1fbe5b] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#21c063] dark:text-[#0b141a] dark:hover:bg-[#1daa57] dark:hover:text-[#0b141a]"
+                          className="max-md:!hidden inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_1px_6px_#0000001f] transition hover:bg-[#1fbe5b] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#21c063] dark:text-[#0b141a] dark:hover:bg-[#1daa57] dark:hover:text-[#0b141a]"
                         >
                           <Mic className="size-6" />
                         </Button>
@@ -3439,6 +3520,60 @@ export const ConversationPanel = memo(function ConversationPanel({
                     </>
                     )}
                   </div>
+                  {hojaAbierta && !isRecordingAudio && mediaConfig ? (
+                    <div className="mt-2 rounded-t-[22px] border border-border bg-card px-2 pb-3 pt-4 md:hidden">
+                      {firma ? (
+                        <label className="mx-1.5 mb-4 flex items-center justify-between gap-3 rounded-2xl bg-muted px-3 py-2.5 text-[14px] text-foreground">
+                          <span className="min-w-0">
+                            Firmar mensajes
+                            <span className="block truncate text-[12px] text-muted-foreground">
+                              {firmaActiva ? firma : "Salen sin tu nombre"}
+                            </span>
+                          </span>
+                          <Switch checked={firmaActiva} onCheckedChange={(valor) => setFirmaActiva(Boolean(valor))} />
+                        </label>
+                      ) : null}
+                      <div className="grid grid-cols-4 gap-y-4">
+                        {[
+                          { clave: "fotos", texto: "Fotos y videos", Icono: ImageIcon, color: "text-[#2f9bff]", hacer: () => mediaFileInputRef.current?.click() },
+                          { clave: "documento", texto: "Documento", Icono: FileText, color: "text-[#ec4899]", hacer: () => documentoFileInputRef.current?.click() },
+                          {
+                            clave: "ubicacion",
+                            texto: isSendingLocation ? "Enviando…" : "Ubicación del local",
+                            Icono: MapPin,
+                            color: "text-[#ef4444]",
+                            hacer: () => {
+                              if (!isSendingLocation) void handleSendLocation();
+                            },
+                          },
+                          ...(audioConfig
+                            ? [{ clave: "audio", texto: "Subir audio", Icono: Music, color: "text-[#f59e0b]", hacer: () => audioFileInputRef.current?.click() }]
+                            : []),
+                          { clave: "decir", texto: "Qué decir ahora", Icono: BookOpen, color: "text-[#f59e0b]", hacer: () => setIsPlaybookOpen(true) },
+                          { clave: "flujos", texto: "Enviar flujos", Icono: Workflow, color: "text-[#0ea5e9]", hacer: () => setIsSendFlowOpen(true) },
+                          { clave: "biblioteca", texto: "Biblioteca", Icono: FolderOpen, color: "text-[#8b5cf6]", hacer: () => setIsLibraryOpen(true) },
+                          { clave: "colores", texto: "Colores", Icono: Palette, color: "text-[#d946ef]", hacer: () => setIsCartaDeColoresOpen(true) },
+                          { clave: "nota", texto: "Nota interna", Icono: StickyNote, color: "text-[#eab308]", hacer: () => setIsNoteOpen(true) },
+                          { clave: "seguimiento", texto: "Agendar seguimiento", Icono: CalendarPlus, color: "text-[#0ea5e9]", hacer: () => setIsFollowUpOpen(true) },
+                        ].map(({ clave, texto, Icono, color, hacer }) => (
+                          <button
+                            key={clave}
+                            type="button"
+                            onClick={() => {
+                              setHojaDelChat(null);
+                              hacer();
+                            }}
+                            className="flex flex-col items-center gap-1.5 px-0.5 text-center text-[12px] leading-tight text-foreground"
+                          >
+                            <span className={`inline-flex size-14 items-center justify-center rounded-full bg-muted ${color}`}>
+                              <Icono className="size-7" />
+                            </span>
+                            {texto}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </form>
               </div>
             ) : renderedConversation ? (
