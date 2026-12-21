@@ -96,14 +96,16 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: brandName,
     category: "shopping",
     /*
-      Sin statusBarStyle (20-dic-2026): con esa etiqueta, en iOS 26 el iPhone pone su propio
-      difuminado bajo la hora y tapa la parte de arriba (el nombre del cliente en el chat). La
-      respuesta de Apple (WebKit 317153) es quitarla: la barra toma el color de la pagina. El
-      iPhone la lee al instalar la app, asi que en una ya instalada puede hacer falta reinstalarla.
+      Sin la etiqueta de la barra de estado del iPhone (20-dic-2026): con ella, en iOS 26 el iPhone
+      pone su propio difuminado bajo la hora y tapa la parte de arriba (el nombre del cliente en el
+      chat). La respuesta de Apple (WebKit 317153) es quitarla: la barra toma el color de la pagina.
+      Por eso no se usa `appleWebApp`: Next agrega "status-bar-style: default" SIEMPRE que esta, aunque
+      no se le pase el estilo. Las otras dos etiquetas van a mano en `other`. El modo app (sin barra
+      de Safari) lo da el manifest (display: standalone). El iPhone lee esto al instalar la app.
     */
-    appleWebApp: {
-      capable: true,
-      title: brandName,
+    other: {
+      "mobile-web-app-capable": "yes",
+      "apple-mobile-web-app-title": brandName,
     },
     icons: {
       icon: [
