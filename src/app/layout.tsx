@@ -95,9 +95,14 @@ export async function generateMetadata(): Promise<Metadata> {
     keywords: [brandName.toLowerCase(), ...siteConfig.coreKeywords.filter((keyword) => keyword !== "magilus")],
     applicationName: brandName,
     category: "shopping",
+    /*
+      Sin statusBarStyle (20-dic-2026): con esa etiqueta, en iOS 26 el iPhone pone su propio
+      difuminado bajo la hora y tapa la parte de arriba (el nombre del cliente en el chat). La
+      respuesta de Apple (WebKit 317153) es quitarla: la barra toma el color de la pagina. El
+      iPhone la lee al instalar la app, asi que en una ya instalada puede hacer falta reinstalarla.
+    */
     appleWebApp: {
       capable: true,
-      statusBarStyle: "default",
       title: brandName,
     },
     icons: {

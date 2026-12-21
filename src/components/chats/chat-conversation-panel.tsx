@@ -2145,9 +2145,11 @@ export const ConversationPanel = memo(function ConversationPanel({
             zona de la hora con su color. El encabezado del chat no es fijo (va dentro de una columna),
             asi que el iPhone no encontraba nada y ponia su propio difuminado, que bajaba hasta tapar el
             numero del cliente: la "sombra arriba". Con esta franja fija ya tiene de donde tomar el
-            color. Mide lo mismo que la zona de la hora: en Android y en la compu mide 0.
+            color. Mide lo de la zona de la hora y nunca menos de 2 px: en el iPhone de Alex la pagina
+            ya empieza debajo de la hora (zona = 0) y una franja de 0 px el iPhone no la ve; la primera
+            version fue asi y la sombra siguio. Es del color del encabezado, asi que no se nota.
           */}
-          <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-card md:hidden" />
+          <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[max(env(safe-area-inset-top),2px)] bg-card md:hidden" />
           <div className="shrink-0 border-b border-border bg-card px-3 pb-2 pt-[max(env(safe-area-inset-top),0.5rem)] min-h-[3.25rem] md:min-h-0 md:px-[10px] md:py-[10px]">
             {/*
               Los accesos rapidos de la seleccion, en el lugar de la cabecera.
