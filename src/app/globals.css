@@ -140,6 +140,12 @@ body {
   body:has(.chat-inbox-grid) {
     background-color: var(--card);
   }
+
+  /* Con el teclado abierto no hay rayita del iPhone: el campo de escribir va pegado al teclado,
+     sin el margen del area segura (Alex, 21-dic-2026). La marca la pone MobileKeyboardViewport. */
+  html[data-teclado="abierto"] .chat-composer {
+    padding-bottom: 0.375rem;
+  }
 }
 
 .chat-inbox-grid {

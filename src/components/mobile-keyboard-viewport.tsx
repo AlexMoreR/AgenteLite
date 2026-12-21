@@ -27,6 +27,11 @@ import { distanciaAlFinal, estaCercaDelFinal } from "@/components/chats/scroll-d
  * - la variable SOLO existe mientras hay un campo de texto enfocado (teclado posible); sin
  *   campo enfocado se quita y todo vuelve a 100dvh;
  * - se re-mide al salir del campo, al volver a la app y al cambiar de tamaño.
+ *
+ * Espacio entre el campo y el teclado (Alex, 21-dic-2026): el campo de escribir deja abajo el
+ * margen de la rayita del iPhone (area segura), y con el teclado abierto la rayita no esta: quedaba
+ * una franja de fondo entre el campo y el teclado. Mientras el teclado esta abierto se marca
+ * `data-teclado="abierto"` en <html> y el CSS quita ese margen (globals.css).
  */
 
 function hayCampoDeTextoEnfocado(): boolean {
@@ -57,6 +62,9 @@ export function MobileKeyboardViewport() {
     const raiz = document.documentElement;
     const altoSinZoom = () => Math.round(viewport.height * (viewport.scale || 1));
     let altoPrevio = altoSinZoom();
+    // El alto con la pantalla libre (sin teclado): contra eso se sabe si el teclado esta abierto.
+    // No se usa window.innerHeight porque en el iPhone a veces baja junto con el teclado.
+    let altoSinTeclado = altoPrevio;
     let temporizador: number | null = null;
 
     const aplicar = () => {
@@ -65,6 +73,8 @@ export function MobileKeyboardViewport() {
       if (!hayCampoDeTextoEnfocado()) {
         // Sin campo enfocado no hay teclado: nunca dejar una altura vieja pegada.
         raiz.style.removeProperty("--app-viewport-height");
+        delete raiz.dataset.teclado;
+        altoSinTeclado = Math.max(alto, window.innerHeight);
         altoPrevio = alto;
         return;
       }
@@ -74,6 +84,12 @@ export function MobileKeyboardViewport() {
       const estabaCercaDelFinal = mensajes ? estaCercaDelFinal(distanciaAlFinal(mensajes)) : false;
 
       raiz.style.setProperty("--app-viewport-height", `${alto}px`);
+      // Teclado abierto = lo que se ve es bastante mas bajo que la pantalla (mas de 150 px).
+      if (altoSinTeclado - alto > 150) {
+        raiz.dataset.teclado = "abierto";
+      } else {
+        delete raiz.dataset.teclado;
+      }
 
       // Solo en el chat: es la unica pantalla que no scrollea el cuerpo, asi que reacomodarla
       // es seguro. En el resto de la app mover el scroll seria pelearle a la asesora.
@@ -143,6 +159,7 @@ export function MobileKeyboardViewport() {
       window.removeEventListener("pageshow", alCambiarFoco);
       document.removeEventListener("visibilitychange", alVolverALaApp);
       raiz.style.removeProperty("--app-viewport-height");
+      delete raiz.dataset.teclado;
     };
   }, []);
 

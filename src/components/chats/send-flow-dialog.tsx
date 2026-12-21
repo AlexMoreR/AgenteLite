@@ -36,6 +36,15 @@ export function SendFlowDialog({
   const [flujos, setFlujos] = React.useState<FlowChoice[]>([]);
   const [cargando, setCargando] = React.useState(false);
   const [busqueda, setBusqueda] = React.useState("");
+  /*
+    En el celular el buscador NO se enfoca solo (Alex, 21-dic-2026): en el iPhone abria el teclado
+    al aparecer el modal, el teclado tapaba la mitad de la lista y la lista no se dejaba subir ni
+    bajar. Casi siempre se elige tocando un flujo; si se quiere buscar, se toca la casilla. En la
+    compu sigue enfocandose para escribir de una.
+  */
+  const [enfocarAlAbrir] = React.useState(
+    () => typeof window !== "undefined" && !window.matchMedia("(pointer: coarse)").matches,
+  );
 
   React.useEffect(() => {
     if (!open) {
@@ -88,11 +97,11 @@ export function SendFlowDialog({
             onChange={(evento) => setBusqueda(evento.target.value)}
             placeholder="Buscar…"
             className="pl-8"
-            autoFocus
+            autoFocus={enfocarAlAbrir}
           />
         </div>
 
-        <div className="max-h-[45vh] min-h-[120px] overflow-y-auto">
+        <div className="max-h-[55dvh] min-h-[120px] touch-pan-y overflow-y-auto overscroll-contain">
           {cargando ? (
             <p className="py-8 text-center text-sm text-muted-foreground">Cargando…</p>
           ) : visibles.length === 0 ? (
