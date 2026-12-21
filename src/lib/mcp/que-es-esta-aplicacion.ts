@@ -978,6 +978,8 @@ async function automatizaciones(
       descarteTras === "off"
         ? "apagada (crm:descarte-tras-seguimientos = off)"
         : "activa: descarta a quien no contesta 24 h despues del seguimiento de 7 dias (redes) (o lo pasa a LLAMAR si mostro ganas de comprar); no hace nada mientras no exista ese seguimiento",
+    // Corre en el webhook (Evolution, WAHA y API oficial), en cada mensaje de una clienta en Descartado.
+    vuelve_de_descartado: sinInterruptor,
     etapa_automatica:
       etapaAuto === "off"
         ? "apagada (crm:etapa-automatica:<negocio> = off)"

@@ -22,6 +22,7 @@ import {
 import { marcarCierreDeCompra, moverEtapaDesdeAgente, syncCrmStageFromCommercialStage } from "@/lib/crm-stage-sync";
 import { syncFunnelStageFromCommercialStage } from "@/lib/funnel-stage-sync";
 import { recalentarLeadSiRespondio } from "@/features/crm/services/lead-temperature";
+import { sacarDeDescartadoSiVolvio } from "@/features/crm/services/vuelve-de-descartado";
 import { etapaPorLectura } from "@/features/crm/services/etapa-por-lectura";
 import { agendarSeguimientoDeEtapa } from "@/features/crm/services/stage-follow-up";
 import {
@@ -1677,6 +1678,23 @@ export async function POST(request: NextRequest) {
         closedAt: null,
         lastMessageAt: new Date(),
       },
+    });
+  }
+
+  /*
+    La clienta DESCARTADA que vuelve a escribir sale de Descartado (Alex, 20-dic-2026): pasa a Frío,
+    se le quita la asesora para que la rueda la reparta (sin la que la descartó), se le prenden los
+    seguimientos y lleva la etiqueta "Volvió". Se ESPERA aquí, antes del agente y del reparto, para
+    que si el agente pide asesora en este mismo mensaje el chat ya esté sin dueña.
+  */
+  if (direction === "INBOUND" && !fromMe && !isCallEvent && !existingMessage && !messageWasEdited && !messageWasDeleted) {
+    await sacarDeDescartadoSiVolvio({
+      workspaceId: channel.workspaceId,
+      contactId: contact.id,
+      vieneDeAnuncio: Boolean(adLeadOrigin),
+      conversacion: conversation.id
+        ? { id: conversation.id, channelId: channel.id, repartir: channel.purpose !== "ADMIN" }
+        : null,
     });
   }
 

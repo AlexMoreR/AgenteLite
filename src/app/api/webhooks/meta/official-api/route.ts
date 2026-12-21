@@ -33,6 +33,7 @@ import { notifyRealtimeUpdate } from "@/lib/realtime-notify";
 import { normalizeMetaAppSecret } from "@/lib/official-api-graph";
 import { downloadOfficialApiMedia } from "@/lib/official-api-media";
 import { ensureCrmContactForOfficialApi } from "@/lib/official-api-crm-bridge";
+import { sacarDeDescartadoSiVolvio } from "@/features/crm/services/vuelve-de-descartado";
 import { registrarOrigenAnuncio } from "@/lib/origen-anuncio";
 import { detectarOrigenMarketplace, leerReferralOficial, type AnuncioDelLead } from "@/lib/origen-de-venta";
 import { registrarOrigenMarketplace } from "@/lib/origen-marketplace";
@@ -719,6 +720,10 @@ async function syncInboundMessages(
             WHERE "id" = ${officialContactId}
           `
           .catch(() => 0);
+
+        // Si estaba descartada y vuelve a escribir, sale de Descartado (Alex, 20-dic-2026). Por esta
+        // linea no hay chat de Evolution: solo cambia la etapa y lleva la etiqueta "Volvió".
+        await sacarDeDescartadoSiVolvio({ workspaceId, contactId: crmContactId, vieneDeAnuncio: Boolean(message.anuncio), conversacion: null });
 
         /*
           ORIGEN DEL LEAD por la API oficial (07-10-2026). Antes este webhook no leia `referral` ni

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { quienesNoReciben } from "@/features/crm/domain/vuelve-de-descartado";
 import { calcularReparto } from "@/lib/channel-collaborators";
 import { recordConversationActivity } from "@/lib/conversation-activity";
 import { filtrarEnLinea, filtrarSinPausaManual, leerAsesoraDeRespaldo } from "@/lib/en-linea";
@@ -39,7 +40,7 @@ export async function autoAssignConversationToCollaborator(args: {
   const [conversation, channel] = await Promise.all([
     prisma.conversation.findUnique({
       where: { id: args.conversationId },
-      select: { assignedToUserId: true },
+      select: { assignedToUserId: true, contact: { select: { metadata: true } } },
     }),
     prisma.whatsAppChannel.findUnique({
       where: { id: args.channelId },
@@ -92,7 +93,7 @@ export async function autoAssignConversationToCollaborator(args: {
   const enHorario = await filtrarPorHorario(args.workspaceId, validIds);
   const ventana = ventanaDeMadrugada(ahora);
   const conTope = madrugadaConTope(ahora);
-  const [disponibles, disponiblesParaTurno, respaldo, marcadaDeMadrugada] = await Promise.all([
+  const [disponiblesTodas, disponiblesParaTurnoTodas, respaldo, marcadaDeMadrugada] = await Promise.all([
     filtrarEnLinea(args.workspaceId, enHorario, ahora),
     filtrarSinPausaManual(args.workspaceId, enHorario, ahora),
     leerAsesoraDeRespaldo(args.workspaceId),
@@ -101,6 +102,16 @@ export async function autoAssignConversationToCollaborator(args: {
     !args.deMadrugada && conTope ? tieneMarcaDeMadrugada(args.conversationId, ventana) : Promise.resolve(false),
   ]);
   const deMadrugada = Boolean(args.deMadrugada) || marcadaDeMadrugada;
+
+  // La clienta descartada que volvió no le vuelve a la que la descartó (ver
+  // features/crm/domain/vuelve-de-descartado.ts). Si sacarla deja a nadie, se reparte como siempre.
+  const noReciben = quienesNoReciben({
+    metadata: conversation.contact?.metadata,
+    disponibles: disponiblesParaTurnoTodas,
+    ahora,
+  });
+  const disponibles = new Set([...disponiblesTodas].filter((id) => !noReciben.has(id)));
+  const disponiblesParaTurno = new Set([...disponiblesParaTurnoTodas].filter((id) => !noReciben.has(id)));
 
   // Siguiente colaborador tras el último asignado (round-robin cíclico). La rueda sigue siendo la
   // lista completa: saltar a alguien por horario no le cambia el lugar a nadie en el turno.

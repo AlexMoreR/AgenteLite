@@ -1,0 +1,5 @@
+## Automatizaciones
+- `vuelve_de_descartado`: cuando una clienta en Descartado vuelve a escribir (webhook de Evolution, WAHA y API oficial), sale sola de Descartado: pasa a Frío (las descartadas por "Sin respuesta" vuelven a la etapa en que estaban), deja la nota "Volvió a escribir después de descartada (motivo: …)", le quita la asesora para que la rueda la reparta sin la que la tenía ni la que la descartó (por 3 días, y solo si queda alguien más en turno), le prende otra vez los seguimientos y le pone la etiqueta "Volvió". No cuenta lo que escribe en las 12 h siguientes al descarte (la despedida), salvo que entre por un anuncio. No toca bloqueadas, contactos fuera del CRM ni ventas (Ganado). En la línea Administrativa no reparte; en la API oficial solo cambia la etapa y pone la etiqueta. Sin interruptor. Código: `src/features/crm/domain/vuelve-de-descartado.ts`.
+
+## Advertencias de operación
+- `vuelve_de_descartado`: la marca de "no se la des a la que la descartó" queda en `Contact.metadata.volvioDeDescartado`; si alguien la asigna a mano, manda la asignación a mano.
