@@ -2138,6 +2138,16 @@ export const ConversationPanel = memo(function ConversationPanel({
         {/* @container/chathdr: la cabecera y la barra de abajo deciden por el ANCHO DEL CHAT, no
             de la pantalla, asi reaccionan tambien a la ficha del contacto abierta. */}
         <div className="@container/chathdr flex min-h-0 h-full min-w-0 flex-1 flex-col overflow-x-clip">
+          {/*
+            La franja de la hora del iPhone, fija y del color del encabezado (Alex, 20-dic-2026).
+
+            En iOS 26 la app de la pantalla de inicio busca una barra FIJA pegada arriba para pintar la
+            zona de la hora con su color. El encabezado del chat no es fijo (va dentro de una columna),
+            asi que el iPhone no encontraba nada y ponia su propio difuminado, que bajaba hasta tapar el
+            numero del cliente: la "sombra arriba". Con esta franja fija ya tiene de donde tomar el
+            color. Mide lo mismo que la zona de la hora: en Android y en la compu mide 0.
+          */}
+          <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-card md:hidden" />
           <div className="shrink-0 border-b border-border bg-card px-3 pb-2 pt-[max(env(safe-area-inset-top),0.5rem)] min-h-[3.25rem] md:min-h-0 md:px-[10px] md:py-[10px]">
             {/*
               Los accesos rapidos de la seleccion, en el lugar de la cabecera.
@@ -3459,7 +3469,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                           className="order-1 inline-flex min-w-0 shrink items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
                         >
                           <MessageSquareText className="size-4 shrink-0 text-[#10b981]" />
-                          <span className="truncate">Respuestas rápidas</span>
+                          <span className="truncate">Mis respuestas</span>
                         </button>
                         <span aria-hidden="true" className="order-1 min-w-1 flex-1 md:hidden" />
                         {mediaConfig && !composerHasText ? (

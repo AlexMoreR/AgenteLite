@@ -155,7 +155,7 @@ Para emoticones: toca la carita junto a la casilla y elige uno.
 5. Toca enviar (la flecha).
 
 ### Las opciones del + en el celular
-En el celular la casilla es como la de WhatsApp: arriba escribes y abajo están "Respuestas rápidas", el +, la carita, la cámara y el micrófono. Al tocar el + salen abajo las opciones en círculos (Fotos y videos, Documento, Ubicación del local, Subir audio, Qué decir ahora, Enviar flujos, Biblioteca, Colores, Nota interna, Agendar seguimiento) y arriba el interruptor "Firmar mensajes". El + se vuelve un teclado: tócalo para volver a escribir.
+En el celular la casilla es como la de WhatsApp: arriba escribes y abajo están "Mis respuestas" (abre las respuestas rápidas), el +, la carita, la cámara y el micrófono. Al tocar el + salen abajo las opciones en círculos (Fotos y videos, Documento, Ubicación del local, Subir audio, Qué decir ahora, Enviar flujos, Biblioteca, Colores, Nota interna, Agendar seguimiento) y arriba el interruptor "Firmar mensajes". El + se vuelve un teclado: tócalo para volver a escribir.
 
 ### Enviar un documento (PDF)
 1. Toca + ("Adjuntar") → "Documento".

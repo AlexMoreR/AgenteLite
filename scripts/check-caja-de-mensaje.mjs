@@ -71,7 +71,7 @@ assert.ok(panel.includes('<ComposerSendButton enviando={enviandoTexto} bloqueado
 // 4. (20-dic-2026, pedido de Alex) En el celular la caja es como la de WhatsApp en iPhone: el texto arriba a todo el
 // ancho y abajo Respuestas rapidas, +, carita, camara y microfono; el + abre la hoja de circulos.
 assert.ok(panel.includes("max-md:order-first max-md:basis-full"), "en el celular el texto va arriba a todo el ancho");
-assert.ok(panel.includes('<span className="truncate">Respuestas rápidas</span>'), "la pastilla de Respuestas rapidas");
+assert.ok(panel.includes('<span className="truncate">Mis respuestas</span>'), "la pastilla Mis respuestas (abre las respuestas rapidas)");
 assert.ok(panel.includes('aria-label="Fotos y videos"'), "la camara del celular");
 assert.ok(panel.includes('aria-label={hojaAbierta ? "Volver al teclado" : "Más opciones"}'), "el + del celular abre la hoja");
 for (const opcion of ["Fotos y videos", "Documento", "Subir audio", "Qué decir ahora", "Enviar flujos", "Biblioteca", "Colores", "Nota interna", "Agendar seguimiento"]) {
