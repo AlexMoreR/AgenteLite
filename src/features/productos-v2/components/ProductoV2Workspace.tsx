@@ -25,6 +25,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import type { ProductoV2Item } from "../types";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductBasicsForm } from "./ProductBasicsForm";
+import { ProductColorsEditor } from "./ProductColorsEditor";
 import { ProductFunnelEditor } from "./ProductFunnelEditor";
 import { ProductInsightsCard } from "./ProductInsightsCard";
 import { ProductMatchForm } from "./ProductMatchForm";
@@ -243,6 +244,14 @@ export function ProductoV2Workspace({
             price={selected?.price ?? null}
             sells={Boolean(selected?.sells)}
           />
+
+          {selected ? (
+            <ProductColorsEditor
+              key={`${selected.id}:${selected.colors.map((c) => `${c.nombre}|${c.foto ?? ""}`).join(",")}`}
+              productId={selected.id}
+              colors={selected.colors}
+            />
+          ) : null}
 
           {selected ? (
             <ProductMatchForm

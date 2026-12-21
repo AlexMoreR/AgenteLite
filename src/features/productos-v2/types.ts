@@ -58,9 +58,16 @@ export type ProductoV2Item = {
     ejemplos: Array<{ conversationId: string; summary: string; motivo: string | null }>;
   } | null;
   playbookRules: ProductoV2PlaybookRule[];
+  /** El atributo Color: nombre y foto de cada color, en su orden. */
+  colors: ProductoV2Color[];
 };
 
 export type ProductoV2Flow = {
   id: string;
   title: string;
+};
+
+export type ProductoV2Color = {
+  nombre: string;
+  foto: string | null;
 };

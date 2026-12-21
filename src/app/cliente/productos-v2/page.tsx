@@ -32,6 +32,7 @@ export default async function ClienteProductoV2Page() {
         id: true,
         name: true,
         description: true,
+        colors: { orderBy: { sortOrder: "asc" }, select: { name: true, imageUrl: true } },
         price: true,
         agentKnowledge: {
           select: {
@@ -189,6 +190,7 @@ export default async function ClienteProductoV2Page() {
       funnelFromAgent: !tieneEmbudoPropio && embudoDelAgente.length > 0,
       leadProgress: avancePorProducto.get(product.id) ?? null,
       insights: insightsPorProducto.get(product.id) ?? null,
+      colors: product.colors.map((color) => ({ nombre: color.name, foto: color.imageUrl })),
       playbookRules: (playbook?.rules ?? []).map((rule) => ({
         id: rule.id,
         kind: rule.kind as "DECIR" | "NO_DECIR" | "OBJECION" | "BENEFICIO",

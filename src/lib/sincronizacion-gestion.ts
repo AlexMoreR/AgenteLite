@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { traerColoresDeGestion } from "@/lib/colores-de-producto";
 
 /**
  * SINCRONIZACIÓN DE PRODUCTOS DESDE GESTIÓN (magilus.com), la fuente de verdad del catálogo.
@@ -43,6 +44,8 @@ type ProductoDeGestion = {
   es_combo: boolean;
   oculto: boolean;
   imagenes: string[];
+  /** Colores con su foto (ComboFotoColor). Gestión puede no mandarlos todavía. */
+  colores?: Array<{ nombre: string; foto: string | null }>;
 };
 
 /**
@@ -218,7 +221,10 @@ export async function sincronizarConGestion(workspaceId: string): Promise<Resume
     }
 
     const catalogo = await traerCatalogo(conexion);
-    const todasLasImagenes = catalogo.flatMap((producto) => producto.imagenes);
+    const todasLasImagenes = catalogo.flatMap((producto) => [
+      ...producto.imagenes,
+      ...(producto.colores ?? []).flatMap((color) => (color.foto ? [color.foto] : [])),
+    ]);
     const imagenesQueCargan = await revisarImagenes(todasLasImagenes);
     resumen.imagenesDescartadas = new Set(todasLasImagenes).size - imagenesQueCargan.size;
 
@@ -251,7 +257,7 @@ export async function sincronizarConGestion(workspaceId: string): Promise<Resume
         resumen.conflictosDeCodigo.push(codigo!);
       }
 
-      await prisma.$transaction(async (tx) => {
+      const productoId = await prisma.$transaction(async (tx) => {
         const categoryId = await categoriaDelNegocio(tx, workspaceId, remoto.categoria);
         const deGestion = {
           name: remoto.nombre.trim(),
@@ -294,6 +300,17 @@ export async function sincronizarConGestion(workspaceId: string): Promise<Resume
             data: imagenes.map((url, orden) => ({ productId: productoId, url, order: orden })),
           });
         }
+        return productoId;
+      });
+
+      // Los colores con foto: solo se trae la foto que carga de verdad; el color queda creado igual.
+      await traerColoresDeGestion({
+        productId: productoId,
+        codigo,
+        deGestion: (remoto.colores ?? []).map((color) => ({
+          nombre: color.nombre,
+          foto: color.foto && imagenesQueCargan.has(color.foto) ? color.foto : null,
+        })),
       });
     }
 

@@ -417,6 +417,7 @@ model Product {
   specs              ProductSpec[]
   category           Category?               @relation(fields: [categoryId], references: [id])
   images             ProductImage[]
+  colors             ProductColor[]
   suppliers          ProductSupplier[]
   quoteItems         QuoteItem[]
 
@@ -443,6 +444,22 @@ model AgentKnowledgeProduct {
 
   @@id([agentId, productId])
   @@index([productId])
+}
+
+/// Un color del producto con la foto del producto en ese color (atributo Color). La foto es opcional:
+/// un color sin foto queda creado y se marca "sin foto". El nombre es unico por producto.
+model ProductColor {
+  id        String   @id @default(cuid())
+  productId String
+  name      String
+  imageUrl  String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, name])
+  @@index([productId, sortOrder])
 }
 
 model ProductImage {
