@@ -35,6 +35,8 @@ import {
 import { PREFIJO_FOLLOW_INTELIGENTE, revisarConvivencia } from "@/features/seguimiento-inteligente/servicios/convivencia";
 import { PREFIJO_FOLLOW_TRAS_ASESORA } from "@/features/seguimiento-inteligente/dominio/tras-asesora";
 import { tipoDeSeguimiento, type TipoDeSeguimiento } from "@/features/seguimientos/dominio/apagado";
+import { esFollowDelAgente } from "@/features/agente-de-seguimiento/dominio/escalera";
+import { conTextoNuevo } from "@/features/seguimientos/dominio/seguimientos-del-cliente";
 import { anotarSeguimientosApagados, revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
 import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motores-viejos";
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
@@ -1413,6 +1415,47 @@ export async function cancelarSeguimientoPendiente(input: {
   return cambiadas > 0;
 }
 
+/**
+ * Edita UN seguimiento pendiente de este negocio: la hora y, si lleva texto propio, el texto (botón "Editar" de "Ver seguimientos"
+ * en el chat). Si ya salió, se canceló o lo está mandando el reloj en este momento, no lo toca.
+ */
+export async function editarSeguimientoPendiente(input: {
+  workspaceId: string;
+  followId: string;
+  executeAt: Date;
+  /** null = dejar el texto como está. */
+  texto: string | null;
+}): Promise<"ok" | "no-esta-pendiente" | "sin-texto"> {
+  const hasActionsColumn = await hasFollowActionsColumn("Follow");
+  const [fila] = await prisma.$queryRaw<Array<{ messageType: FollowMessageType; content: string | null; mediaUrl: string | null; actions: Prisma.JsonValue | null }>>(Prisma.sql`
+    SELECT "messageType", "content", "mediaUrl", ${hasActionsColumn ? Prisma.sql`"actions"` : Prisma.sql`NULL::jsonb AS "actions"`}
+    FROM public."Follow"
+    WHERE "id" = ${input.followId} AND "workspaceId" = ${input.workspaceId} AND "status" = 'PENDING' AND "lockedAt" IS NULL
+  `);
+  if (!fila) return "no-esta-pendiente";
+  const guardadas = parseStoredFollowActions(fila.actions);
+  const acciones = guardadas.length ? guardadas : [buildLegacyFollowAction({ messageType: fila.messageType, content: fila.content, mediaUrl: fila.mediaUrl })];
+  let nuevas = acciones;
+  if (input.texto !== null) {
+    const conTexto = conTextoNuevo(acciones, input.texto);
+    if (!conTexto) return "sin-texto";
+    nuevas = conTexto;
+  }
+  const principal = nuevas[0];
+  const now = new Date();
+  // El candado (status PENDING y sin lockedAt) va también en el UPDATE: si el reloj lo tomó entre la lectura y acá, no se toca.
+  const cambiadas = await prisma.$executeRaw(Prisma.sql`
+    UPDATE public."Follow"
+    SET
+      "executeAt" = ${input.executeAt},
+      "content" = ${normalizeText(principal.content) || null},
+      ${hasActionsColumn ? Prisma.sql`"actions" = ${JSON.stringify(nuevas)}::jsonb,` : Prisma.empty}
+      "updatedAt" = ${now}
+    WHERE "id" = ${input.followId} AND "workspaceId" = ${input.workspaceId} AND "status" = 'PENDING' AND "lockedAt" IS NULL
+  `);
+  return cambiadas > 0 ? "ok" : "no-esta-pendiente";
+}
+
 async function claimDueFollowsForExecution(input: {
   workspaceId?: string;
   limit: number;
@@ -1813,7 +1856,9 @@ async function revisarAntiBloqueoDelFollow(
 
   // Horario primero: lo de la noche se corre a la mañana y recién ahí se mira lo demás.
   const ahora = new Date();
-  if (config.horario.activo && !dentroDelHorario(ahora, config.horario)) {
+  // El agente de seguimientos tiene su propio horario (dominio/horario.ts, issue 60): sus seguimientos no esperan al general.
+  const delAgente = esFollowDelAgente(follow.name);
+  if (!delAgente && config.horario.activo && !dentroDelHorario(ahora, config.horario)) {
     return {
       motivo: "fuera_de_horario",
       reprogramarPara: reprogramarFueraDeHorario(ahora, config.horario),
@@ -1881,7 +1926,7 @@ async function revisarAntiBloqueoDelFollow(
     workspaceId: follow.workspaceId,
     contactId: follow.contactId,
     channelId: follow.channelId,
-    medidas: { dueno: esAutomatico && !esToqueDeCadencia && !esTrasAsesora, tope: esAutomatico || esAutomatizacion, etapa: esTrasAsesora },
+    medidas: { dueno: esAutomatico && !esToqueDeCadencia && !esTrasAsesora, tope: esAutomatico || esAutomatizacion, etapa: esTrasAsesora, sinHorario: delAgente },
     ahora,
   });
   return resultado.enviar ? null : resultado;

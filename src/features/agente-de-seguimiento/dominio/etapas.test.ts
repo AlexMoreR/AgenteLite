@@ -156,12 +156,12 @@ test("tiempos iniciales: los del pedido y sin errores", () => {
     textoDeLosTiempos(TIEMPOS_INICIALES),
     [
       "Primer seguimiento: 15 min si solo recibió la bienvenida; 1 h si venía conversando con la asesora (también con cotización)",
-      "Después (igual para todas): 1 día, 3 días",
-      "Pasa a Perdido a los 7 días",
+      "Después (igual para todas): 3 días, 7 días",
+      "Pasa a Perdido a los 8 días",
     ].join("\n"),
   );
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[1], [{ valor: 15, unidad: "min" }, { valor: 1, unidad: "d" }, { valor: 3, unidad: "d" }]);
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[2], [{ valor: 1, unidad: "h" }, { valor: 1, unidad: "d" }, { valor: 3, unidad: "d" }]);
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[1], [{ valor: 15, unidad: "min" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }]);
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[2], [{ valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }]);
   assert.deepEqual(TIEMPOS_INICIALES.etapas[3], TIEMPOS_INICIALES.etapas[2]);
 });
 

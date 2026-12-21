@@ -14,6 +14,7 @@ import {
   createFollow,
   createFollowRule,
   deleteFollowRule,
+  editarSeguimientoPendiente,
   updateFollowRule,
   type FollowActionInput,
 } from "@/features/seguimientos/services/follows";
@@ -614,6 +615,51 @@ export async function cancelarSeguimientoDelChatAction(followId: string): Promis
   }
   revalidatePath("/cliente/seguimientos");
   return { ok: true };
+}
+
+/** Edita UN seguimiento pendiente (texto y hora) desde "Ver seguimientos" del chat. `fechaExacta` es la hora de Colombia (AAAA-MM-DDTHH:mm). */
+export async function editarSeguimientoDelChatAction(input: {
+  followId: string;
+  fechaExacta: string;
+  texto: string | null;
+}): Promise<{ ok: true; executeAt: string } | { error: string }> {
+  const session = await auth();
+  if (!session?.user?.id || !isAllowedRole(session.user.role)) {
+    return { error: "No autorizado" };
+  }
+  await requireClientWorkspaceAccess("chats");
+  const id = typeof input?.followId === "string" ? input.followId.trim() : "";
+  if (!id || id.length > 64) {
+    return { error: "Seguimiento no encontrado" };
+  }
+  const texto = typeof input.texto === "string" ? input.texto.trim() : null;
+  if (texto !== null && (texto.length < 2 || texto.length > 5000)) {
+    return { error: "Escribe el mensaje" };
+  }
+  const fecha = typeof input.fechaExacta === "string" ? horaDeBogotaAUtc(input.fechaExacta) : null;
+  // 2 minutos de holgura: la asesora pudo tardar en apretar Guardar después de elegir la hora.
+  const validacion = fecha ? validarFechaExacta(fecha, new Date(), 2 * 60_000) : null;
+  if (!fecha || !validacion || !validacion.ok) {
+    return {
+      error:
+        validacion && !validacion.ok && validacion.motivo === "muy lejana"
+          ? "Escoge una fecha dentro de los próximos 90 días"
+          : "Escoge una fecha y hora que todavía no haya pasado",
+    };
+  }
+  const membership = await getPrimaryWorkspaceForUser(session.user.id);
+  if (!membership) {
+    return { error: "Workspace no encontrado" };
+  }
+  const resultado = await editarSeguimientoPendiente({ workspaceId: membership.workspace.id, followId: id, executeAt: fecha, texto });
+  if (resultado === "no-esta-pendiente") {
+    return { error: "Ese seguimiento ya salió o ya estaba cancelado" };
+  }
+  if (resultado === "sin-texto") {
+    return { error: "Este seguimiento no lleva texto para cambiar" };
+  }
+  revalidatePath("/cliente/seguimientos");
+  return { ok: true, executeAt: fecha.toISOString() };
 }
 
 export async function cancelFollowsByContactAction(formData: FormData): Promise<void> {

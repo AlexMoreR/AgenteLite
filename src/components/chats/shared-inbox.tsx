@@ -4093,6 +4093,7 @@ export function SharedInbox({
         label={conversation.label}
         phone={conversation.secondaryLabel}
         conversationId={conversation.id}
+        contactId={conversation.contactId ?? null}
         puedeTraerHistorial={Boolean(conversation.canImportHistory)}
       />
     );

@@ -28,7 +28,18 @@ import {
   toquePorEtapa,
   yaSalioUnoHoy,
 } from "./calendario";
-import { TIEMPOS_INICIALES, codigoDelToque, type TiemposPorEtapa } from "./tiempos";
+import { TIEMPOS_INICIALES, armarTiempos, codigoDelToque, type TiemposPorEtapa } from "./tiempos";
+
+// Estas pruebas miran el horario, no los tiempos de fábrica (15 min / 1 h / 3 d / 7 d desde #58): usan 1 y 3 días.
+const TIEMPOS_DE_1_Y_3_DIAS = armarTiempos({
+  primeroBienvenida: { valor: 15, unidad: "min" },
+  primeroConversando: { valor: 1, unidad: "h" },
+  despues: [
+    { valor: 1, unidad: "d" },
+    { valor: 3, unidad: "d" },
+  ],
+  perdidoDias: 7,
+});
 import {
   HORARIO_DE_FABRICA,
   HORARIO_LUNES_A_SABADO,
@@ -190,18 +201,19 @@ test("números: solo cuentan los enviados", () => {
   assert.deepEqual(numeros, { enviados: 3, respondieron: 2, calientes: 1, ventas: 1 });
 });
 
-test("tiempos de fábrica: el primero según el grupo (15 min bienvenida, 1 h conversando o cotización), después 1 y 3 días", () => {
-  // Etapa 1 (solo bienvenida): 15 min, 1 día, 3 días.
+test("tiempos de fábrica: el primero según el grupo (15 min bienvenida, 1 h conversando o cotización), después 3 y 7 días", () => {
+  // Etapa 1 (solo bienvenida): 15 min, 3 días, 7 días.
   assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceMin(10), AHORA), null);
   assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceMin(16), AHORA)?.codigo, codigo(1, 1));
-  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(1, 2));
-  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(1, 3));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(1, 1));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(1, 2));
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, haceDias(7.1), AHORA)?.codigo, codigo(1, 3));
   // Etapas 2 y 3 (venía conversando): nada a los 16 min, el primero a la 1 h.
   for (const etapa of [2, 3] as const) {
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(16), AHORA), null);
     assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceMin(61), AHORA)?.codigo, codigo(etapa, 1));
-    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(1.1), AHORA)?.codigo, codigo(etapa, 2));
-    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 3));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(3.1), AHORA)?.codigo, codigo(etapa, 2));
+    assert.equal(toquePorEtapa(etapa, TIEMPOS_INICIALES, haceDias(7.1), AHORA)?.codigo, codigo(etapa, 3));
   }
 });
 
@@ -354,7 +366,7 @@ test("los seguimientos programados y el primer día después de prenderlo siguen
   // El de 15 minutos no mira el horario (issue 60): sábado 7:05 p. m. El de 1 día sí: el domingo a la misma hora
   // (6:50 p. m.) cae fuera de 9 a 6, así que pasa al lunes a las 9:00.
   assert.equal(horaProgramadaDelToque(codigoDelToque(1, 1), sabado650, TIEMPOS_INICIALES, CON_DOMINGOS)?.toISOString(), "2026-12-13T00:05:00.000Z");
-  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 2), sabado650, TIEMPOS_INICIALES, CON_DOMINGOS)?.toISOString(), "2026-12-14T14:00:00.000Z");
+  assert.equal(horaProgramadaDelToque(codigoDelToque(1, 2), sabado650, TIEMPOS_DE_1_Y_3_DIAS, CON_DOMINGOS)?.toISOString(), "2026-12-14T14:00:00.000Z");
   // Prendido el sábado a las 8 p. m.: de fábrica el primer día es el lunes; con domingos, el domingo.
   const prendido = new Date("2026-12-20T01:00:00Z");
   assert.equal(primerDiaDeEnvios(prendido, LS).toISOString(), "2026-12-21T05:00:00.000Z");
@@ -401,7 +413,7 @@ test("el horario guardado se lee y se valida: días por nombre, al menos uno, y 
    y cualquier día; los de días, a la misma hora en que escribió la clienta. Ninguno queda vencido sin salir.
 ------------------------------------------------------------------------------------------------ */
 
-const T60 = TIEMPOS_INICIALES; // 15 min (bienvenida) / 1 h (conversando), después 1 día y 3 días
+const T60 = TIEMPOS_DE_1_Y_3_DIAS; // 15 min (bienvenida) / 1 h (conversando), después 1 día y 3 días
 const DE_15 = codigoDelToque(1, 1);
 const DE_1_HORA = codigoDelToque(2, 1);
 const DE_1_DIA = codigoDelToque(1, 2);
