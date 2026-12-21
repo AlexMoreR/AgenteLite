@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { CrmKanbanBoard } from "@/features/crm/components/CrmKanbanBoard";
-import { CrmStatsCards } from "@/features/crm/components/CrmPagePrimitives";
 import { SelectorDeAsesora } from "@/features/crm/components/SelectorDeAsesora";
 import { getAuthorizedCrmKanbanData } from "../_lib";
 
@@ -25,9 +24,8 @@ export default async function ClienteCrmKanbanPage({ searchParams }: PageProps) 
 
   return (
     <section className="space-y-3 p-6">
-      <CrmStatsCards data={data} />
-
-      {/* Los filtros van debajo de las estadisticas, en la misma fila que el Registro. */}
+      {/* Sin barra de totales arriba (la pidio quitar Alex; el Registro la conserva). Los filtros van
+          en la misma fila que en el Registro. */}
       <CrmKanbanBoard
         columns={data.columns}
         referenceNow={data.generatedAt}

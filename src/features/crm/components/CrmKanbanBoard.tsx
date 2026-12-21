@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, MessageCircle, Pencil, Phone, Search, X } from 
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  CRM_DATE_RANGE_DEFAULT,
+  CRM_KANBAN_DATE_RANGE_DEFAULT,
   CRM_DATE_RANGE_OPTIONS,
   getCrmDateRangeLabel,
   isInCrmDateRange,
@@ -395,7 +395,7 @@ export function CrmKanbanBoard({
   const searchParams = useSearchParams();
   const [localColumns, setLocalColumns] = React.useState(columns);
   const [query, setQuery] = React.useState("");
-  const [dateRange, setDateRange] = React.useState<CrmDateRange>(CRM_DATE_RANGE_DEFAULT);
+  const [dateRange, setDateRange] = React.useState<CrmDateRange>(CRM_KANBAN_DATE_RANGE_DEFAULT);
 
   // Se filtra al dibujar y no sobre localColumns: arrastrar y guardar siguen trabajando con todo.
   const visibleColumns = React.useMemo(() => {
