@@ -57,6 +57,8 @@ export async function recordConversationActivity(input: {
    * para contar despues por asesora sin leer nombres (ver services/demora-de-asesora.ts).
    */
   reasignadoDeUserId?: string | null;
+  /** Por qué se movió el chat: manual, admin, supervisora-por-demora (ver tomar-chat-ajeno.ts). */
+  motivo?: string | null;
   /** Android, iPhone, Windows... Sale de la cabecera del navegador. */
   dispositivo?: string | null;
 }) {
@@ -83,6 +85,7 @@ export async function recordConversationActivity(input: {
           ...(input.assigneeUserId ? { assigneeUserId: input.assigneeUserId } : {}),
           ...(input.origen ? { origen: input.origen } : {}),
           ...(input.reasignadoDeUserId ? { reasignadoDeUserId: input.reasignadoDeUserId } : {}),
+          ...(input.motivo ? { motivo: input.motivo } : {}),
           ...(input.dispositivo ? { dispositivo: input.dispositivo } : {}),
         } as never,
       },

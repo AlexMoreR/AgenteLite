@@ -44,6 +44,7 @@ import { AVISO_MODO_MONITOREO, estaEnModoMonitoreo } from "@/lib/modo-monitoreo"
 import { leerFichaDelContacto, type FichaDelContacto } from "@/lib/ficha-del-contacto";
 import { leerColaboradores, leerMonitores, leerPausadosDeReparto } from "@/lib/channel-collaborators";
 import { esSupervisora } from "@/lib/permisos-del-equipo";
+import { avisarChatQuitado, decidirTomaDeChat } from "@/features/chats/services/tomar-chat-ajeno";
 import { revisarFrenoDeAutomatico } from "@/lib/freno-de-automaticos";
 import { sanitizeClientModuleAccess } from "@/lib/client-workspace-modules";
 import { normalizeInternalPath } from "@/lib/app-url";
@@ -2113,6 +2114,7 @@ async function assignOfficialApiChat(input: {
   /** Asigna como el jefe (ver permisos-del-equipo.ts). */
   esSupervisora?: boolean;
   actorId: string;
+  actorName: string;
 }): Promise<{
   ok?: boolean;
   error?: string;
@@ -2124,15 +2126,18 @@ async function assignOfficialApiChat(input: {
   });
   if (!conversation) return { error: "Conversacion no encontrada" };
 
-  const isManager = input.role === "OWNER" || input.role === "ADMIN" || input.esSupervisora === true;
-  if (!isManager) {
-    const esChatPropio =
-      !conversation.assignedToUserId || conversation.assignedToUserId === input.actorId;
-    const seLoDaAOtra = input.targetUserId !== null && input.targetUserId !== input.actorId;
-    if ((seLoDaAOtra || input.targetUserId === null) && !esChatPropio) {
-      return { error: "Ese chat es de otra persona. Pidele a un administrador que lo mueva." };
-    }
-  }
+  // La supervisora reparte pero no se queda con el chat de otra asesora (salvo demora): ver tomar-chat-ajeno.ts.
+  const decision = await decidirTomaDeChat(
+    {
+      workspaceId: input.workspaceId,
+      actorId: input.actorId,
+      esAdmin: input.role === "OWNER" || input.role === "ADMIN",
+      esSupervisora: input.esSupervisora === true,
+    },
+    { id: conversation.id, source: "official", assignedToUserId: conversation.assignedToUserId },
+    input.targetUserId,
+  );
+  if (!decision.permitido) return { error: decision.error };
 
   let assignedTo: { id: string; name: string | null } | null = null;
   if (input.targetUserId) {
@@ -2148,6 +2153,11 @@ async function assignOfficialApiChat(input: {
     where: { id: conversation.id },
     data: { assignedToUserId: input.targetUserId },
   });
+
+  // Se le avisa por push a la asesora a la que le quitaron el chat (nunca a la clienta).
+  if (decision.deQuien) {
+    avisarChatQuitado({ conversationId: conversation.id, asesoraId: decision.deQuien, quienLoMovio: input.actorName });
+  }
 
   // Igual que en el canal viejo: asignar un chat resuelto lo reabre (ver assignChatAction).
   if (input.targetUserId && conversation.status !== "OPEN") {
@@ -2223,6 +2233,7 @@ export async function assignChatAction(input: {
       role: membership.role,
       esSupervisora: await esSupervisora(membership.workspace.id, session.user.id),
       actorId: session.user.id,
+      actorName: session.user.name?.trim() || "Alguien",
     });
   }
 
@@ -2236,21 +2247,20 @@ export async function assignChatAction(input: {
   // que no tienen dueño): puede tomarlos, soltarlos y pasarlos a una companera —a alguien con
   // mas experiencia, por ejemplo—, pero no puede meterse con el chat de otra ni quitarselo.
   // La supervisora asigna como el jefe (ver permisos-del-equipo.ts).
-  const isManager =
-    membership.role === "OWNER" ||
-    membership.role === "ADMIN" ||
-    (await esSupervisora(membership.workspace.id, session.user.id));
-  if (!isManager) {
-    const esChatPropio =
-      !conversation.assignedToUserId || conversation.assignedToUserId === session.user.id;
-    // Pasarselo a OTRA persona (o soltarlo) solo se puede con un chat propio o sin dueno: asi
-    // una asesora le entrega el cliente a una companera con mas experiencia, pero nadie le
-    // arrebata un chat a nadie. Tomarlo para si misma se sigue permitiendo, como siempre.
-    const seLoDaAOtra = targetUserId !== null && targetUserId !== session.user.id;
-    if ((seLoDaAOtra || targetUserId === null) && !esChatPropio) {
-      return { error: "Ese chat es de otra persona. Pidele a un administrador que lo mueva." };
-    }
-  }
+  // Excepcion (Alex, 21-12-2026): la supervisora NO se asigna a si misma el chat que ya tiene
+  // asesora, salvo que lleve los minutos de la demora sin contestar. Solo OWNER/ADMIN mueven sin
+  // restriccion. La regla vive en tomar-chat-ajeno.ts (funcion pura probada).
+  const decision = await decidirTomaDeChat(
+    {
+      workspaceId: membership.workspace.id,
+      actorId: session.user.id,
+      esAdmin: membership.role === "OWNER" || membership.role === "ADMIN",
+      esSupervisora: await esSupervisora(membership.workspace.id, session.user.id),
+    },
+    { id: conversation.id, source: "agent", assignedToUserId: conversation.assignedToUserId },
+    targetUserId,
+  );
+  if (!decision.permitido) return { error: decision.error };
 
   let assignedTo: { id: string; name: string | null } | null = null;
   if (targetUserId) {
@@ -2308,9 +2318,15 @@ export async function assignChatAction(input: {
     actorUserId: session.user.id,
     assigneeUserId: targetUserId,
     origen: input?.origen ?? null,
+    reasignadoDeUserId: decision.deQuien,
+    motivo: decision.motivo,
     dispositivo: leerDispositivo((await headers()).get("user-agent")),
     text: activityText,
   });
+  // Se le avisa por push a la asesora a la que le quitaron el chat (nunca a la clienta).
+  if (decision.deQuien) {
+    avisarChatQuitado({ conversationId: conversation.id, asesoraId: decision.deQuien, quienLoMovio: actorName });
+  }
   if (reabrir) {
     await recordConversationActivity({
       workspaceId: membership.workspace.id,
