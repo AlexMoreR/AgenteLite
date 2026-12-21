@@ -107,8 +107,10 @@ assert.equal(await abrirCliente({ role: "CLIENTE", access: acceso({ moduleAccess
 assert.equal(await abrirCliente({ role: "EMPLEADO", access: acceso({ moduleAccess: ["contacts"] }) }), "bienvenida");
 // Dueño que todavía no creó su negocio: bienvenida, con el botón "Comenzar".
 assert.equal(await abrirCliente({ role: "CLIENTE", access: null }), "bienvenida");
-// ADMIN que abre /cliente a mano: no cambia, ve la bienvenida.
-assert.equal(await abrirCliente({ role: "ADMIN", access: acceso({ role: "ADMIN" }) }), "bienvenida");
+// ADMIN con negocio (el dueño, que abre la app instalada en /cliente): va a Chats (20-dic-2026).
+assert.equal(await abrirCliente({ role: "ADMIN", access: acceso({ isOwner: true, role: "OWNER" }) }), "/cliente/chats");
+// ADMIN sin negocio: se queda en la bienvenida.
+assert.equal(await abrirCliente({ role: "ADMIN", access: null }), "bienvenida");
 
 // Recién creado el negocio llega con ?ok=: se queda en la bienvenida para que se vea el aviso.
 assert.equal(

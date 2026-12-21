@@ -39,13 +39,15 @@ export default async function ClientePage({ searchParams }: PageProps) {
    * Si la persona no puede ver Chats se prueba con "Mi día" (módulo CRM), y si tampoco, se queda
    * acá en la bienvenida (mejor una bienvenida que un "no autorizado"). El dueño que todavía no
    * creó su negocio no tiene acceso (access es null) y también se queda acá, porque necesita el
-   * botón "Comenzar". El rol ADMIN no cambia: entra por /admin.
+   * botón "Comenzar". El rol ADMIN con negocio también va a Chats: la app instalada abre en /cliente y
+   * el dueño (que es ADMIN) caía en esta bienvenida cada vez que la abría (Alex, 20-dic-2026). Un ADMIN
+   * sin negocio (access null) se queda acá.
    * Tampoco se redirige si llega un aviso (?ok=, p. ej. "Negocio configurado" al crear el negocio):
    * se muestra acá la bienvenida con el aviso, para que no se pierda.
    */
   const params = await searchParams;
   const okMessage = typeof params.ok === "string" ? params.ok : "";
-  if (session.user.role !== "ADMIN" && !okMessage) {
+  if (!okMessage) {
     const access = await getClientWorkspaceAccessForUser(session.user.id);
     if (access) {
       if (canAccessClientModule(access, "chats")) {
