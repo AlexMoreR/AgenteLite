@@ -397,6 +397,10 @@ export async function avisarAsignacionPorPush(input: {
   userId: string;
   /** Le llegó porque nadie estaba recibiendo clientes: el aviso se lo dice. */
   porRespaldo?: boolean;
+  /** Para avisos que no son "te asignaron" (p. ej. a la asesora a la que le quitaron el chat). */
+  titulo?: string;
+  /** Texto antes de la vista previa del mensaje de la clienta. */
+  cuerpoPrefijo?: string;
 }): Promise<void> {
   try {
     const ahora = Date.now();
@@ -433,8 +437,8 @@ export async function avisarAsignacionPorPush(input: {
     const entregados = await sendPushToUser({
       userId: input.userId,
       payload: {
-        title: input.porRespaldo ? "Nuevo chat (respaldo: nadie en línea)" : "Nuevo chat asignado",
-        body: `${quien}: ${vistaPrevia(ultimoDelCliente)}`,
+        title: input.titulo ?? (input.porRespaldo ? "Nuevo chat (respaldo: nadie en línea)" : "Nuevo chat asignado"),
+        body: `${input.cuerpoPrefijo ? `${input.cuerpoPrefijo}. ` : ""}${quien}: ${vistaPrevia(ultimoDelCliente)}`,
         // Tag propio: con `chat:<id>` lo reemplazaría el aviso del próximo mensaje.
         tag: `asignado:${input.conversationId}`,
         // Mismo formato que los push de mensajes del webhook: abre ESE chat, no la lista.

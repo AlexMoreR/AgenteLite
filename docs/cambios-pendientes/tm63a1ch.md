@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `asignacion_supervisora`: la supervisora ya no puede asignarse a sí misma un chat que ya tiene asesora, salvo que esa asesora lleve los minutos de la regla de demora (10 por defecto, hábiles) sin contestar el último mensaje de la clienta; sí puede repartirlo a otra asesora y tomar chats sin asesora. Solo OWNER/ADMIN mueve chats sin restricción. Cada cambio guarda quién, de quién a quién y el motivo (`manual`, `admin`, `supervisora-por-demora`) y avisa por push a la asesora a la que le quitaron el chat (nunca por WhatsApp a la clienta).

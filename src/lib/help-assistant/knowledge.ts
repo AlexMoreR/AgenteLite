@@ -188,6 +188,7 @@ Abre el panel del contacto (toca la foto en la cabecera) y busca "Agente asignad
 1. Toca ese botón ("Asignar chat").
 - Si eres colaborador: "Tomar este chat" para asignártela, o "Soltar chat" para dejarla libre.
 - Si eres administrador: elige "Sin asignar" o el nombre de la persona (tu nombre aparece con "(tú)").
+- Si eres supervisora: puedes asignar un chat a otra asesora y tomar los chats sin asesora, pero no puedes asignártelo tú si ya es de otra asesora. Solo puedes tomarlo si esa asesora lleva 10 minutos (los de la configuración de demora) sin contestar el último mensaje de la clienta; si no, sale "Este chat es de [asesora]. Solo puedes tomarlo si lleva 10 minutos sin contestar." Solo el dueño o un administrador mueve chats sin esa restricción. A la asesora a la que le quitan el chat le llega un aviso.
 
 ### WhatsApp para avisos de una persona
 Solo el dueño. En Mi empresa → Equipo, abre el menú de la persona, toca "Editar" y escribe su número en "WhatsApp para avisos" (con código de país, por ejemplo +57 300 123 4567). Toca "Guardar".
