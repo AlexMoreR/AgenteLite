@@ -39,7 +39,8 @@ import {
  * pestaña, el flujo sale completo igual.
  */
 
-export type FlowChoice = { id: string; title: string };
+/** veces: cuantas veces ESTA asesora lo mandó con «Enviar flujos» (0 si nunca). */
+export type FlowChoice = { id: string; title: string; veces: number };
 
 export async function listFlowsForChatAction(): Promise<FlowChoice[]> {
   const session = await auth();
@@ -53,14 +54,34 @@ export async function listFlowsForChatAction(): Promise<FlowChoice[]> {
     return [];
   }
 
-  const items = await getCreatedFlowItems({
-    workspaceId: membership.workspace.id,
-    includeOfficialApi: true,
-  });
+  /*
+    Primero los que más manda ESTA persona (Alex, 21-dic-2026): cada asesora ve arriba los suyos y
+    casi nunca tiene que bajar. Se cuentan las filas de EnvioDeFlujo (una por cada toque en «Enviar
+    flujos»); lo mandado antes de que existiera esa tabla no cuenta. Si el conteo falla, la lista
+    sale igual, en orden alfabético.
+  */
+  const [items, usos] = await Promise.all([
+    getCreatedFlowItems({
+      workspaceId: membership.workspace.id,
+      includeOfficialApi: true,
+    }),
+    prisma.envioDeFlujo
+      .groupBy({
+        by: ["flowId"],
+        where: { workspaceId: membership.workspace.id, userId: session.user.id },
+        _count: { _all: true },
+      })
+      .catch(() => []),
+  ]);
+  const vecesPorFlujo = new Map(usos.map((uso) => [uso.flowId, uso._count._all]));
 
   return items
-    .map((item) => ({ id: item.id, title: item.title?.trim() || "Flujo sin nombre" }))
-    .sort((a, b) => a.title.localeCompare(b.title, "es"));
+    .map((item) => ({
+      id: item.id,
+      title: item.title?.trim() || "Flujo sin nombre",
+      veces: vecesPorFlujo.get(item.id) ?? 0,
+    }))
+    .sort((a, b) => b.veces - a.veces || a.title.localeCompare(b.title, "es"));
 }
 
 export type SendFlowResult =

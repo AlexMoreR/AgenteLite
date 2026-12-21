@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Search, Workflow } from "lucide-react";
+import { ChevronLeft, Search, Workflow, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { listFlowsForChatAction, type FlowChoice } from "@/app/actions/flow-send-actions";
@@ -83,25 +83,54 @@ export function SendFlowDialog({
     enviarFlujoAlChat({ source, conversationId, flowId: flujo.id, titulo: flujo.title, agentId, alTerminar: onEnviado });
   };
 
+  // Arriba los que esta asesora más manda (vienen ordenados del servidor); el resto, de la A a la Z.
+  const masUsados = visibles.filter((flujo) => flujo.veces > 0);
+  const demas = visibles.filter((flujo) => flujo.veces === 0);
+
   return (
     <Dialog open={open} onOpenChange={(valor) => !valor && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Enviar flujos</DialogTitle>
+      {/*
+        En el celular ocupa TODA la pantalla (Alex, 21-dic-2026): como ventanita la lista quedaba
+        cortada y en el iPhone no se dejaba bajar para ver el resto. El alto sale de
+        --app-viewport-height, que descuenta el teclado si se abre el buscador. Arriba lleva la flecha
+        para volver y la X (las dos cierran sin mandar nada). En la compu sigue siendo una ventanita.
+      */}
+      <DialogContent
+        showCloseButton={false}
+        className="gap-3 sm:max-w-md max-md:inset-0 max-md:top-0 max-md:left-0 max-md:flex max-md:h-[var(--app-viewport-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:overflow-hidden max-md:rounded-none max-md:p-0 max-md:pt-[env(safe-area-inset-top)] max-md:ring-0"
+      >
+        <DialogHeader className="flex-row items-center gap-1 max-md:px-2 max-md:pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Volver"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-foreground transition hover:bg-muted md:hidden"
+          >
+            <ChevronLeft className="size-6" />
+          </button>
+          <DialogTitle className="min-w-0 flex-1 truncate max-md:text-lg">Enviar flujos</DialogTitle>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-foreground transition hover:bg-muted md:-mr-2 md:-mt-2 md:size-8"
+          >
+            <X className="size-6 md:size-4" />
+          </button>
         </DialogHeader>
 
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="relative shrink-0 max-md:px-3.5">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground max-md:left-6 max-md:size-5" />
           <Input
             value={busqueda}
             onChange={(evento) => setBusqueda(evento.target.value)}
             placeholder="Buscar…"
-            className="pl-8"
+            className="pl-8 max-md:h-11 max-md:rounded-xl max-md:pl-10 max-md:text-base"
             autoFocus={enfocarAlAbrir}
           />
         </div>
 
-        <div className="max-h-[55dvh] min-h-[120px] touch-pan-y overflow-y-auto overscroll-contain">
+        <div className="max-h-[55dvh] min-h-[120px] touch-pan-y overflow-y-auto overscroll-contain max-md:max-h-none max-md:min-h-0 max-md:flex-1 max-md:px-3.5 max-md:pb-[calc(env(safe-area-inset-bottom)+1rem)]">
           {cargando ? (
             <p className="py-8 text-center text-sm text-muted-foreground">Cargando…</p>
           ) : visibles.length === 0 ? (
@@ -109,24 +138,62 @@ export function SendFlowDialog({
               {flujos.length === 0 ? "Todavía no hay flujos creados." : "Ninguno coincide."}
             </p>
           ) : (
-            <ul className="divide-y divide-border">
-              {visibles.map((flujo) => (
-                <li key={flujo.id}>
-                  <button
-                    type="button"
-                    onClick={() => enviar(flujo)}
-                    className="flex w-full items-center gap-3 px-1 py-2.5 text-left transition hover:bg-muted"
-                  >
-                    <Workflow className="size-4 shrink-0 text-[var(--primary)]" />
-                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{flujo.title}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              {masUsados.length > 0 ? (
+                <GrupoDeFlujos titulo="Los que más mandas" flujos={masUsados} onElegir={enviar} conVeces />
+              ) : null}
+              <GrupoDeFlujos
+                titulo={masUsados.length > 0 ? "Todos los demás" : null}
+                flujos={demas}
+                onElegir={enviar}
+              />
+            </>
           )}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function GrupoDeFlujos({
+  titulo,
+  flujos,
+  onElegir,
+  conVeces = false,
+}: {
+  titulo: string | null;
+  flujos: FlowChoice[];
+  onElegir: (flujo: FlowChoice) => void;
+  conVeces?: boolean;
+}) {
+  if (flujos.length === 0) return null;
+  return (
+    <section>
+      {titulo ? (
+        <p className="px-1 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground first:pt-1">
+          {titulo}
+        </p>
+      ) : null}
+      <ul className="divide-y divide-border">
+        {flujos.map((flujo) => (
+          <li key={flujo.id}>
+            <button
+              type="button"
+              onClick={() => onElegir(flujo)}
+              className="flex w-full items-center gap-3 px-1 py-2.5 text-left transition hover:bg-muted max-md:py-3.5"
+            >
+              <Workflow className="size-4 shrink-0 text-[var(--primary)] max-md:size-5" />
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground max-md:text-base">{flujo.title}</span>
+              {conVeces ? (
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                  {flujo.veces === 1 ? "1 vez" : `${flujo.veces} veces`}
+                </span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
