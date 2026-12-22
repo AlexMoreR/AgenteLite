@@ -3468,7 +3468,16 @@ export const ConversationPanel = memo(function ConversationPanel({
                             setHojaDelChat(null);
                             setIsQuickRepliesOpen(true);
                           }}
-                          className="order-1 inline-flex min-w-0 shrink items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
+                          /*
+                            basis-0 + grow + max-w-max (Alex, 22-dic-2026): en Android, con la letra
+                            más grande, el micrófono se caía a una tercera fila. En una fila que se
+                            parte (flex-wrap) el navegador decide el salto con el ANCHO ENTERO de
+                            cada botón, antes de achicar nada: «Mis respuestas» completo + los 4
+                            botones no cabían y el último bajaba. Con base 0 la pastilla no ocupa
+                            nada al decidir el salto, después crece hasta su texto y, si no hay
+                            lugar, se corta con «…». En el iPhone se ve igual que antes.
+                          */
+                          className="order-1 inline-flex min-w-0 max-w-max shrink grow basis-0 items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
                         >
                           <MessageSquareText className="size-4 shrink-0 text-[#10b981]" />
                           <span className="truncate">Mis respuestas</span>
@@ -3577,8 +3586,11 @@ export const ConversationPanel = memo(function ConversationPanel({
                             }}
                             className="flex flex-col items-center gap-1.5 px-0.5 text-center text-[12px] leading-tight text-foreground"
                           >
-                            <span className={`inline-flex size-14 items-center justify-center rounded-full bg-muted ${color}`}>
-                              <Icono className="size-7" />
+                            {/* Pastilla aplastada con el ícono chico, como en WhatsApp de Android (Alex, 22-dic-2026). */}
+                            <span
+                              className={`inline-flex h-10 w-full max-w-[4.75rem] items-center justify-center rounded-full border border-border bg-muted/40 ${color}`}
+                            >
+                              <Icono className="size-5" />
                             </span>
                             {texto}
                           </button>
