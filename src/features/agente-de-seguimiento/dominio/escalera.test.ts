@@ -22,9 +22,10 @@ const bogota = (dia: number, hora: number, minuto = 0) => new Date(Date.UTC(2026
 
 test("escalera: 15 min, 1 h, 3 d y 7 d, con su nombre corto", () => {
   assert.deepEqual(ESCALERA.map(enMinutos).map(etiquetaDelPaso), ["15 min", "1 h", "3 d", "7 d"]);
-  // Lo que sale de fábrica: el primero (15 min o 1 h según el grupo) y después 3 y 7 días.
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[1].map(enMinutos).map(etiquetaDelPaso), ["15 min", "3 d", "7 d"]);
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[2].map(enMinutos).map(etiquetaDelPaso), ["1 h", "3 d", "7 d"]);
+  // Lo que sale de fábrica (22-dic-2026): la misma escalera para todas.
+  for (const etapa of [1, 2, 3] as const) {
+    assert.deepEqual(TIEMPOS_INICIALES.etapas[etapa].map(enMinutos).map(etiquetaDelPaso), ["15 min", "1 h", "3 d", "7 d"]);
+  }
 });
 
 test("hora de envío: con el horario de lunes a sábado de 8 a. m. a 7 p. m., fuera de ahí espera a la próxima apertura", () => {
@@ -63,8 +64,8 @@ test("el agente solo programa: texto, foto y flujo salen como un Follow con hora
 
 test("si la clienta escribe, los pendientes se cancelan y la escalera empieza de nuevo desde ese momento", () => {
   const escribio1 = bogota(14, 9);
-  // Silencio viejo: a los 3 días toca el de 3 d (posición 2) de la etapa 1.
-  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, escribio1, new Date(escribio1.getTime() + 3.1 * 86_400_000), [11])?.codigo, 12);
+  // Silencio viejo: a los 3 días toca el de 3 d (posición 3) de la etapa 1.
+  assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, escribio1, new Date(escribio1.getTime() + 3.1 * 86_400_000), [11])?.codigo, 13);
   // Ella escribe de nuevo: es otro silencio (otro inicio), sin toques vistos: vuelve a tocar el de 15 min.
   const escribio2 = new Date(escribio1.getTime() + 3.2 * 86_400_000);
   assert.equal(toquePorEtapa(1, TIEMPOS_INICIALES, escribio2, new Date(escribio2.getTime() + 16 * 60_000), [])?.codigo, 11);

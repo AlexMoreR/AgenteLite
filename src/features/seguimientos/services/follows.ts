@@ -812,6 +812,8 @@ async function persistFollowMessage(input: {
   result: FollowSendResult;
   /** Seguimientos que escuchan: lo que se guarda si el texto no es el fijo (ver marcaDelSeguimiento). */
   marca?: Record<string, unknown> | null;
+  /** El Follow que lo mandó: queda en el mensaje para medir sin adivinar por la hora (22-dic-2026). */
+  followId?: string | null;
 }) {
   const conversation = await resolveFollowConversation({
     workspaceId: input.workspaceId,
@@ -840,6 +842,7 @@ async function persistFollowMessage(input: {
     sentAt: now,
     rawPayload: {
       source: "follow",
+      ...(input.followId ? { followId: input.followId } : {}),
       evolution: input.result.raw,
       ...(input.marca ?? {}),
     } as Prisma.InputJsonValue,
@@ -1631,6 +1634,7 @@ async function enviarFlujoDelSeguimiento(input: {
         ...mensaje,
         result: enviado,
         marca: marcaDelSeguimiento(redactado),
+        followId: input.followId ?? null,
       });
     } catch (persistError) {
       // Igual que con un texto: el paso ya salio; no se marca como fallido para no reenviarlo.
@@ -2317,6 +2321,7 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
           mediaUrl: action.mediaUrl,
           result: sendResult,
           marca: marcaDelSeguimiento(redactado),
+          followId: follow.id,
         });
       } catch (persistError) {
         console.error("[follows] No se pudo persistir el mensaje de seguimiento en chats", {

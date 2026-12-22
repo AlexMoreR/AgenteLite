@@ -200,10 +200,12 @@ export function textoDeLosTiempos(tiempos: TiemposPorEtapa): string {
 
 /** Los de fábrica (versión 0). Al final del archivo: arma la lista con funciones y constantes de arriba. */
 export const TIEMPOS_INICIALES: TiemposPorEtapa = armarTiempos({
+  // La escalera de Alexander (22-dic-2026): 15 min → 1 h → 3 d → 7 d para todas. El de 7 días es el cierre amable y 24 h
+  // después sin respuesta pasa a Descarte (8 días). El papel de cada paso está en dominio/variantes.ts (prueba A/B).
   primeroBienvenida: { valor: 15, unidad: "min" },
-  primeroConversando: { valor: 1, unidad: "h" },
-  // La escalera de #58 (15 min, 1 h, 3 d, 7 d): el de 7 días es el último y 24 h después sin respuesta pasa a Descarte (8 días).
+  primeroConversando: { valor: 15, unidad: "min" },
   despues: [
+    { valor: 1, unidad: "h" },
     { valor: 3, unidad: "d" },
     { valor: 7, unidad: "d" },
   ],

@@ -585,6 +585,11 @@ export async function redactarSeguimientoDelAgente(input: {
   flujosPosibles?: readonly FlujoPosible[];
   /** Una orden del dueño ("pídeles la ciudad"): el mensaje cumple la orden y solo vale un texto escrito por la IA. */
   orden?: string | null;
+  /**
+   * El papel del paso de la escalera con la guía de su variante A o B (prueba A/B, 22-dic-2026). La guía la escribió el
+   * dueño: cuenta como el texto agendado, así que si habla del pago (50 %) o de la contraentrega, ese tema puede salir.
+   */
+  guiaDelPaso?: { paso: string; texto: string } | null;
 }): Promise<SeguimientoDelAgente> {
   try {
     if (!(await proveedorDeIA(input.workspaceId))) return { enviar: false, motivo: "sin clave de IA: no se manda nada" };
@@ -627,14 +632,16 @@ export async function redactarSeguimientoDelAgente(input: {
       puedeMandarFoto: input.puedeMandarFoto,
       flujos: input.flujosPosibles,
       ...(input.orden ? { orden: input.orden } : {}),
+      guiaDelPaso: input.orden ? null : (input.guiaDelPaso ?? null),
     });
+    const guiaAgendada = input.orden ? "" : (input.guiaDelPaso?.texto ?? "");
     const revision: RevisionDelSeguimiento = {
       conversacion: chat.lineas,
       yaEnviados: yaEnviados.textos,
       textoDelLibro: [datosDelLibro ?? "", producto?.nombre ?? ""].join("\n"),
       producto: producto?.nombre ?? null,
-      // Sin texto agendado: ninguna promesa de envío, llegada, pago o contraentrega es válida.
-      textoAgendado: "",
+      // Sin texto agendado ninguna promesa de envío, llegada, pago o contraentrega es válida; la guía del paso cuenta como agendado.
+      textoAgendado: guiaAgendada,
     };
     const fotos: boolean[] = [];
     const fallas: string[] = [];
@@ -657,7 +664,7 @@ export async function redactarSeguimientoDelAgente(input: {
     }
     const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
     if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
-    if (revisarAntesDeEnviar(elegido.texto, "").length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
+    if (revisarAntesDeEnviar(elegido.texto, guiaAgendada).length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
     const indice = propuestas.indexOf(elegido.texto);
     const foto = input.puedeMandarFoto && fotos[indice] === true;
     return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto, flujo: flujos?.elegidos[indice] ?? null };

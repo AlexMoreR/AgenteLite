@@ -1,6 +1,6 @@
 "use client";
 
-import { ClockIcon, FilmIcon, MoreHorizontalIcon, NotebookPenIcon } from "lucide-react";
+import { ClockIcon, FilmIcon, MoreHorizontalIcon, NotebookPenIcon, SplitIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -11,17 +11,20 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
 import { textoCortoDelHorario, type HorarioDelAgente } from "../dominio/horario";
 import type { TiemposPorEtapa } from "../dominio/tiempos";
+import type { ResultadosDelPaso } from "../dominio/variantes";
 import { FlujosDelAgenteDeSeguimiento } from "./FlujosDelAgenteDeSeguimiento";
 import { InstruccionesDelAgenteDeSeguimiento } from "./InstruccionesDelAgenteDeSeguimiento";
 import { InterruptorDelAgenteDeSeguimiento } from "./InterruptorDelAgenteDeSeguimiento";
+import { PruebaABDelAgente } from "./PruebaABDelAgente";
 import { TiemposDelAgenteDeSeguimiento } from "./TiemposDelAgenteDeSeguimiento";
 
-type Modal = "instrucciones" | "tiempos" | "flujos" | null;
+type Modal = "instrucciones" | "tiempos" | "flujos" | "prueba" | null;
 
 /**
  * La tarjeta del agente: el interruptor y los tres puntos con "Instrucciones", "Tiempos" y "Flujos", cada uno en su modal
  * (pedido de Alex del 14-dic-2026: antes eran dos tarjetas sueltas en la pantalla). Debajo del interruptor, el horario en que
  * escribe (20-dic-2026): solo se muestra; se cambia por MCP (cambiar_horario_del_agente_de_seguimientos).
+ * "Prueba A/B" (22-dic-2026): la A y la B de cada paso con sus números, ganadora y retadora.
  * El menú es Base UI: las opciones usan onClick (onSelect se ignora).
  */
 export function TarjetaDelAgenteDeSeguimiento({
@@ -31,6 +34,7 @@ export function TarjetaDelAgenteDeSeguimiento({
   horario,
   flujos,
   flujosDisponibles,
+  pruebaAB,
 }: {
   activo: boolean;
   instrucciones: string;
@@ -38,6 +42,7 @@ export function TarjetaDelAgenteDeSeguimiento({
   horario: HorarioDelAgente;
   flujos: FlujosPorEtapa;
   flujosDisponibles: FlujoDelCrm[];
+  pruebaAB: ResultadosDelPaso[];
 }) {
   const [abierto, setAbierto] = useState<Modal>(null);
   const cerrarSi = (abrir: boolean) => {
@@ -79,6 +84,10 @@ export function TarjetaDelAgenteDeSeguimiento({
               <FilmIcon />
               Flujos
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setAbierto("prueba")}>
+              <SplitIcon />
+              Prueba A/B
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </CardContent>
@@ -110,6 +119,17 @@ export function TarjetaDelAgenteDeSeguimiento({
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto">
             <FlujosDelAgenteDeSeguimiento flujos={flujos} disponibles={flujosDisponibles} />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={abierto === "prueba"} onOpenChange={cerrarSi}>
+        <DialogContent className="flex! max-h-[88vh] flex-col sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Prueba A/B</DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto">
+            <PruebaABDelAgente pasos={pruebaAB} />
           </div>
         </DialogContent>
       </Dialog>

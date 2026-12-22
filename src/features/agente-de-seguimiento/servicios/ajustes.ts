@@ -25,6 +25,7 @@ import {
   normalizarTiempos,
   type TiemposPorEtapa,
 } from "../dominio/tiempos";
+import { VARIANTES_DE_FABRICA, erroresDeLasVariantes, leerVariantesCrudas, mismasVariantes, type VariantesPorPaso } from "../dominio/variantes";
 
 /**
  * AGENTE DE SEGUIMIENTOS V2: donde se guardan las instrucciones y los tiempos por etapa (AppSetting, una fila por negocio y
@@ -80,6 +81,17 @@ export const AJUSTE_HORARIO: Definicion<HorarioDelAgente> = {
   leerValor: leerHorarioCrudo,
   errores: erroresDelHorario,
   iguales: mismoHorario,
+};
+
+/** La prueba A/B por paso (22-dic-2026): la guía A y B de cada paso de la escalera (dominio/variantes.ts). */
+export const AJUSTE_VARIANTES: Definicion<VariantesPorPaso> = {
+  nombre: "variantes",
+  clave: (workspaceId) => `agente-seguimiento:variantes:${workspaceId}`,
+  claveHistorial: (workspaceId) => `agente-seguimiento:variantes-historial:${workspaceId}`,
+  inicial: VARIANTES_DE_FABRICA,
+  leerValor: leerVariantesCrudas,
+  errores: erroresDeLasVariantes,
+  iguales: mismasVariantes,
 };
 
 function leerGuardado<T>(definicion: Definicion<T>, crudo: string | null | undefined): Guardado<T> | null {
@@ -255,4 +267,10 @@ export const leerFlujosDelAgente = (workspaceId: string) => leerAjusteParaUsar(w
 export async function leerHorarioDelAgente(workspaceId: string): Promise<HorarioDelAgente> {
   const horario = normalizarHorario(await leerAjusteParaUsar(workspaceId, AJUSTE_HORARIO));
   return erroresDelHorario(horario).length ? HORARIO_DE_FABRICA : horario;
+}
+
+/** Las variantes vigentes, siempre válidas (si lo guardado no sirve, las de fábrica). */
+export async function leerVariantesDelAgente(workspaceId: string): Promise<VariantesPorPaso> {
+  const variantes = await leerAjusteParaUsar(workspaceId, AJUSTE_VARIANTES);
+  return erroresDeLasVariantes(variantes).length ? VARIANTES_DE_FABRICA : variantes;
 }

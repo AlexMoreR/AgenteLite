@@ -155,13 +155,14 @@ test("tiempos iniciales: los del pedido y sin errores", () => {
   assert.equal(
     textoDeLosTiempos(TIEMPOS_INICIALES),
     [
-      "Primer seguimiento: 15 min si solo recibió la bienvenida; 1 h si venía conversando con la asesora (también con cotización)",
-      "Después (igual para todas): 3 días, 7 días",
+      "Primer seguimiento: 15 min si solo recibió la bienvenida; 15 min si venía conversando con la asesora (también con cotización)",
+      "Después (igual para todas): 1 h, 3 días, 7 días",
       "Pasa a Perdido a los 8 días",
     ].join("\n"),
   );
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[1], [{ valor: 15, unidad: "min" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }]);
-  assert.deepEqual(TIEMPOS_INICIALES.etapas[2], [{ valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }]);
+  const escalera = [{ valor: 15, unidad: "min" }, { valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }];
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[1], escalera);
+  assert.deepEqual(TIEMPOS_INICIALES.etapas[2], escalera);
   assert.deepEqual(TIEMPOS_INICIALES.etapas[3], TIEMPOS_INICIALES.etapas[2]);
 });
 
@@ -197,7 +198,7 @@ test("tiempos: validación, orden y lectura de lo guardado", () => {
   assert.equal(erroresDeLosEditables({ ...base, despues: [{ valor: 10, unidad: "d" }] }).length, 1);
   assert.equal(erroresDeLosEditables({ ...base, primeroConversando: { valor: 1.5, unidad: "h" } }).length, 1);
   // Lo de después tiene que ir después de los dos primeros.
-  assert.equal(erroresDeLosEditables({ ...base, despues: [{ valor: 30, unidad: "min" }, { valor: 1, unidad: "d" }] }).length, 1);
+  assert.equal(erroresDeLosEditables({ ...base, despues: [{ valor: 10, unidad: "min" }, { valor: 1, unidad: "d" }] }).length, 1);
   assert.equal(erroresDeLosEditables({ ...base, despues: [] }).length, 0);
 
   const armado = armarTiempos({ ...base, despues: [{ valor: 3, unidad: "d" }, { valor: 1, unidad: "d" }, { valor: 24, unidad: "h" }] });

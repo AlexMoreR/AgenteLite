@@ -6,7 +6,15 @@ import { auth } from "@/auth";
 import { leerTiemposCrudos, normalizarTiempos } from "@/features/agente-de-seguimiento/dominio/tiempos";
 import { limpiarInstrucciones } from "@/features/agente-de-seguimiento/dominio/instrucciones";
 import { leerFlujosCrudos } from "@/features/agente-de-seguimiento/dominio/flujos";
-import { AJUSTE_FLUJOS, AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, guardarAjuste } from "@/features/agente-de-seguimiento/servicios/ajustes";
+import { aplicarCambio, type CambioDeVariantes } from "@/features/agente-de-seguimiento/dominio/variantes";
+import {
+  AJUSTE_FLUJOS,
+  AJUSTE_INSTRUCCIONES,
+  AJUSTE_TIEMPOS,
+  AJUSTE_VARIANTES,
+  guardarAjuste,
+  leerAjuste,
+} from "@/features/agente-de-seguimiento/servicios/ajustes";
 import { guardarInterruptor } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { getClientWorkspaceAccessForUser } from "@/lib/client-workspace-access";
 import { puedeSupervisar } from "@/lib/permisos-del-equipo";
@@ -104,6 +112,32 @@ export async function guardarTiemposDelAgenteAction(tiempos: unknown): Promise<R
     });
   } catch (error) {
     if (!ES_IGUAL.test(error instanceof Error ? error.message : "")) return { ok: false, error: mensajeCorto(error) };
+  }
+  revalidatePath("/cliente/agente-de-seguimiento");
+  return { ok: true };
+}
+
+/** La prueba A/B por paso (22-dic-2026): cambiar la A o la B (o cargar la retadora), declarar ganadora o quitar la B. */
+export async function cambiarVarianteDelAgenteAction(cambio: CambioDeVariantes): Promise<ResultadoDeGuardar> {
+  const quien = await quienPuede();
+  if (!quien) return { ok: false, error: "Sin permiso." };
+  const accion = cambio?.accion;
+  if (accion !== "cambiar" && accion !== "declarar_ganadora" && accion !== "quitar_b") return { ok: false, error: "Cambio no válido." };
+  if (typeof cambio.paso !== "string" || !cambio.paso.trim()) return { ok: false, error: "Falta el paso." };
+  if (accion !== "quitar_b" && cambio.letra !== "A" && cambio.letra !== "B") return { ok: false, error: "Falta la letra." };
+  if (accion === "cambiar" && typeof cambio.texto !== "string") return { ok: false, error: "Falta el texto." };
+  try {
+    const actual = await leerAjuste(quien.workspaceId, AJUSTE_VARIANTES);
+    const nuevo = aplicarCambio(actual.valor, cambio, new Date());
+    const resumen =
+      accion === "cambiar"
+        ? `${cambio.paso}: variante ${cambio.letra} nueva (pantalla)`
+        : accion === "declarar_ganadora"
+          ? `${cambio.paso}: ganó la ${cambio.letra} (pantalla)`
+          : `${cambio.paso}: sin B (pantalla)`;
+    await guardarAjuste({ workspaceId: quien.workspaceId, definicion: AJUSTE_VARIANTES, versionLeida: actual.version, valorNuevo: nuevo, quien: quien.nombre, resumen });
+  } catch (error) {
+    return { ok: false, error: mensajeCorto(error) };
   }
   revalidatePath("/cliente/agente-de-seguimiento");
   return { ok: true };

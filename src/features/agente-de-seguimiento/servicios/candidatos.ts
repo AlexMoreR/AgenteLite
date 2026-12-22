@@ -9,6 +9,7 @@ import {
   claveInterruptor,
   chatCalienteSinCierre,
   DIAS_MAXIMOS_DE_SILENCIO,
+  inicioDelSilencio as calcularInicioDelSilencio,
   interpretarInterruptor,
   OPCIONES_DE_ARRANQUE,
   puedeEscribir,
@@ -68,7 +69,7 @@ export type CandidatoDeSeguimiento = {
   etapa: string;
   producto: string | null;
   temperatura: string | null;
-  /** La hora del último mensaje del cliente: de ahí cuenta el silencio. */
+  /** Desde cuándo cuenta el silencio: el último mensaje de la clienta o, si después escribió la asesora, el de la asesora. */
   inicioDelSilencio: Date;
   /** El toque que toca hoy (etapa * 10 + posición; los del arranque son 1, 3 y 7); null si ninguno. */
   toque: number | null;
@@ -97,7 +98,8 @@ export type OpcionesDeBusqueda = OpcionesDeEscritura & {
 };
 
 export const BUSQUEDA_DE_ARRANQUE: OpcionesDeBusqueda = { ...OPCIONES_DE_ARRANQUE, calendarioCompleto: false };
-export const BUSQUEDA_COMPLETA: OpcionesDeBusqueda = { soloProducto: null, calendarioCompleto: true };
+/** La de verdad: calendario completo y el silencio desde el último mensaje, de la clienta o de la asesora (22-dic-2026). */
+export const BUSQUEDA_COMPLETA: OpcionesDeBusqueda = { soloProducto: null, calendarioCompleto: true, esperarALaAsesora: false };
 
 export async function buscarCandidatos(
   workspaceId: string,
@@ -181,6 +183,9 @@ export async function buscarCandidatos(
     const dichos = porMensajes.get(chat.id);
     if (!dichos?.ultimoCliente) continue;
     const ultimoCliente = new Date(dichos.ultimoCliente);
+    const ultimaAsesora = dichos.ultimaAsesora ? new Date(dichos.ultimaAsesora) : null;
+    // Desde dónde corre el silencio: con la búsqueda completa, el último mensaje de la clienta o de la asesora.
+    const inicio = opciones.calendarioCompleto ? calcularInicioDelSilencio(ultimoCliente, ultimaAsesora, opciones) : ultimoCliente;
     const lead = porLead.get(chat.id) ?? null;
     const suyos = toques.filter((t) => t.conversationId === chat.id);
     const enviados = suyos.filter((t) => t.estado === "ENVIADO");
@@ -189,11 +194,11 @@ export async function buscarCandidatos(
       null,
     );
     // Los toques de ESTE silencio (cualquier estado): cada uno sale una sola vez.
-    const deEsteSilencio = suyos.filter((t) => t.inicioDelSilencio.getTime() === ultimoCliente.getTime()).map((t) => t.toque);
+    const deEsteSilencio = suyos.filter((t) => t.inicioDelSilencio.getTime() === inicio.getTime()).map((t) => t.toque);
     const producto = lead?.productoInteres ?? lead?.productoActual ?? null;
     const foto: FotoDelChat = {
       ultimoMensajeDelClienteEn: ultimoCliente,
-      ultimoMensajeDeAsesoraEn: dichos.ultimaAsesora ? new Date(dichos.ultimaAsesora) : null,
+      ultimoMensajeDeAsesoraEn: ultimaAsesora,
       ultimoToqueEnviadoEn: ultimoEnviado,
       etapa: chat.contact.crmStage,
       ventaPagada: conVenta.has(chat.contactId),
@@ -213,16 +218,16 @@ export async function buscarCandidatos(
     if (dejoDeContestar && !opciones.calendarioCompleto) {
       toque = toqueQueToca(ultimoCliente, ahora, deEsteSilencio);
       permiso = toque !== null ? puedeEscribir(foto, ahora, opciones) : null;
-    } else if (dejoDeContestar && ahora.getTime() - ultimoCliente.getTime() >= silencioMinimoMs) {
+    } else if (dejoDeContestar && ahora.getTime() - inicio.getTime() >= silencioMinimoMs) {
       // ¿Le tocaría un toque en alguna etapa? Solo entonces se clasifica el chat (lee el chat y puede usar la IA).
-      const tocaEnAlguna = ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, ultimoCliente, ahora, deEsteSilencio) !== null);
+      const tocaEnAlguna = ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, inicio, ahora, deEsteSilencio) !== null);
       if (tocaEnAlguna) {
         permiso = puedeEscribir(foto, ahora, opciones);
         if (permiso.puede) {
           const clasificada = await etapaDeLaConversacion(workspaceId, chat.id, clasificacionesConIA < CLASIFICACIONES_CON_IA_POR_BUSQUEDA);
           if (clasificada.usoIA) clasificacionesConIA += 1;
           etapaDelChat = clasificada.etapa;
-          toque = toquePorEtapa(etapaDelChat, tiempos, ultimoCliente, ahora, deEsteSilencio)?.codigo ?? null;
+          toque = toquePorEtapa(etapaDelChat, tiempos, inicio, ahora, deEsteSilencio)?.codigo ?? null;
         }
       }
     }
@@ -239,7 +244,7 @@ export async function buscarCandidatos(
       etapa: chat.contact.crmStage,
       producto,
       temperatura: foto.temperatura,
-      inicioDelSilencio: ultimoCliente,
+      inicioDelSilencio: inicio,
       toque,
       etapaDelChat,
       resueltoPorElAgente: resueltosPorElAgente.has(chat.id),

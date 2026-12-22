@@ -38,6 +38,7 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
         horario={datos.horario}
         flujos={datos.flujos}
         flujosDisponibles={datos.flujosDisponibles}
+        pruebaAB={datos.pruebaAB}
       />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

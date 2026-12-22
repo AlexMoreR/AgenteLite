@@ -91,6 +91,11 @@ export type FotoDelChat = {
 export type OpcionesDeEscritura = {
   /** Producto al que se le escribe en el arranque. null = a cualquiera. */
   soloProducto: string | null;
+  /**
+   * false = el silencio cuenta desde el último mensaje, de la clienta o de la asesora, y no se espera 24 h a la asesora
+   * (Alexander, 22-dic-2026: los de 15 min y 1 h no salían en casi ningún chat asignado). Sin el dato, se espera (como antes).
+   */
+  esperarALaAsesora?: boolean;
 };
 
 export const OPCIONES_DE_ARRANQUE: OpcionesDeEscritura = { soloProducto: CLAVE_COMBO };
@@ -109,19 +114,40 @@ export function puedeEscribir(
   if (foto.etapa === "PERDIDO" || (foto.accion !== null && ACCIONES_QUE_DICEN_NO.includes(foto.accion))) {
     return { puede: false, motivo: "dijo_que_no" };
   }
+  const esperarALaAsesora = opciones.esperarALaAsesora !== false;
+  // Si después de su respuesta le escribió la asesora y ella se volvió a callar, es un silencio nuevo (sin esperar a la asesora).
+  const laAsesoraLeContesto =
+    !esperarALaAsesora &&
+    foto.ultimoMensajeDeAsesoraEn !== null &&
+    foto.ultimoMensajeDelClienteEn !== null &&
+    foto.ultimoMensajeDeAsesoraEn.getTime() > foto.ultimoMensajeDelClienteEn.getTime();
   if (
     foto.ultimoToqueEnviadoEn &&
     foto.ultimoMensajeDelClienteEn &&
-    foto.ultimoMensajeDelClienteEn.getTime() > foto.ultimoToqueEnviadoEn.getTime()
+    foto.ultimoMensajeDelClienteEn.getTime() > foto.ultimoToqueEnviadoEn.getTime() &&
+    !laAsesoraLeContesto
   ) {
     return { puede: false, motivo: "ya_respondio" };
   }
-  if (foto.ultimoMensajeDeAsesoraEn && ahora.getTime() - foto.ultimoMensajeDeAsesoraEn.getTime() < 24 * MS_HORA) {
+  if (esperarALaAsesora && foto.ultimoMensajeDeAsesoraEn && ahora.getTime() - foto.ultimoMensajeDeAsesoraEn.getTime() < 24 * MS_HORA) {
     return { puede: false, motivo: "asesora_24h" };
   }
   if (opciones.soloProducto && foto.producto !== opciones.soloProducto) return { puede: false, motivo: "otro_producto" };
   // iaPausada y asesoraAsignada NO frenan, a propósito (lo pide la tarjeta).
   return { puede: true };
+}
+
+/**
+ * Desde cuándo corre el silencio: el último mensaje de la clienta o, si después le escribió la asesora, el de la asesora
+ * (Alexander, 22-dic-2026: "desde el último mensaje"). Con `esperarALaAsesora` (lo de antes), siempre el de la clienta.
+ */
+export function inicioDelSilencio(
+  ultimoCliente: Date,
+  ultimaAsesora: Date | null,
+  opciones: Pick<OpcionesDeEscritura, "esperarALaAsesora"> = {},
+): Date {
+  if (opciones.esperarALaAsesora !== false || !ultimaAsesora) return ultimoCliente;
+  return ultimaAsesora.getTime() > ultimoCliente.getTime() ? ultimaAsesora : ultimoCliente;
 }
 
 /** Chat en CALIENTE, con 24 h o más como lead y sin cierre (ni GANADO ni venta pagada). */

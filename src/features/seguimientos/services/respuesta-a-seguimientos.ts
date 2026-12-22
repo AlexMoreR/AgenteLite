@@ -36,6 +36,11 @@ function marcaDeIA(rawPayload: unknown): boolean | null {
   return typeof marca?.deIA === "boolean" ? marca.deIA : null;
 }
 
+function followIdDe(rawPayload: unknown): string | null {
+  const followId = (rawPayload as { followId?: unknown } | null)?.followId;
+  return typeof followId === "string" && followId ? followId : null;
+}
+
 function origenDe(rawPayload: unknown): string {
   const source = (rawPayload as { source?: unknown } | null)?.source;
   return typeof source === "string" ? source : "";
@@ -64,7 +69,7 @@ async function leerRango(workspaceId: string, rango: Rango): Promise<Lectura> {
         status: "EXECUTED",
         executedAt: { gte: new Date(inicio - TOLERANCIA_DEL_FOLLOW_MS), lte: new Date(hasta.getTime() + TOLERANCIA_DEL_FOLLOW_MS) },
       },
-      select: { contactId: true, name: true, followRuleId: true, executedAt: true },
+      select: { id: true, contactId: true, name: true, followRuleId: true, executedAt: true },
     }),
   ]);
   return {
@@ -73,9 +78,10 @@ async function leerRango(workspaceId: string, rango: Rango): Promise<Lectura> {
       contactId: fila.contactId,
       en: fila.createdAt,
       origen: origenDe(fila.rawPayload),
+      followId: followIdDe(fila.rawPayload),
       marcaDeIA: marcaDeIA(fila.rawPayload),
     })),
-    follows: follows.flatMap((f) => (f.executedAt ? [{ contactId: f.contactId, name: f.name, followRuleId: f.followRuleId, executedAt: f.executedAt }] : [])),
+    follows: follows.flatMap((f) => (f.executedAt ? [{ id: f.id, contactId: f.contactId, name: f.name, followRuleId: f.followRuleId, executedAt: f.executedAt }] : [])),
     cortado: filas.length > SEGUIMIENTOS_MAXIMOS_POR_RANGO,
   };
 }

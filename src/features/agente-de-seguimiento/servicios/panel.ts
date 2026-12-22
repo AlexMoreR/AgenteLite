@@ -1,6 +1,9 @@
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { prisma } from "@/lib/prisma";
 
+import type { ResultadosDelPaso } from "../dominio/variantes";
+import { leerResultadosDelAgente } from "./resultados";
+
 import { armarNumeros, type Numeros } from "../dominio/calendario";
 import { descifrarToque, etiquetaDelToque, type Etapa, type TiemposPorEtapa } from "../dominio/tiempos";
 import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
@@ -57,6 +60,8 @@ export type DatosDelPanel = {
   /** Los flujos conectados a cada etapa y los que existen en el CRM para elegir (#45). */
   flujos: FlujosPorEtapa;
   flujosDisponibles: FlujoDelCrm[];
+  /** La prueba A/B por paso: las variantes de hoy con sus números (22-dic-2026). */
+  pruebaAB: ResultadosDelPaso[];
   fecha: string;
   proximos: ProximoAEscribir[];
   totalProximos: number;
@@ -70,7 +75,7 @@ const VISTAS_PREVIAS = 5;
 
 const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
 
-export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo" | "instrucciones" | "tiempos" | "horario" | "flujos" | "flujosDisponibles">> {
+export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: boolean; ahora?: Date }): Promise<Omit<DatosDelPanel, "activo" | "instrucciones" | "tiempos" | "horario" | "flujos" | "flujosDisponibles" | "pruebaAB">> {
   const ahora = opciones.ahora ?? new Date();
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
@@ -170,13 +175,28 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
 /** Los ajustes que se editan en la pantalla: las instrucciones y los tiempos por etapa. */
 export async function leerAjustesDelPanel(
   workspaceId: string,
-): Promise<{ instrucciones: string; tiempos: TiemposPorEtapa; horario: HorarioDelAgente; flujos: FlujosPorEtapa; flujosDisponibles: FlujoDelCrm[] }> {
-  const [instrucciones, tiempos, horario, flujos, flujosDisponibles] = await Promise.all([
+): Promise<{
+  instrucciones: string;
+  tiempos: TiemposPorEtapa;
+  horario: HorarioDelAgente;
+  flujos: FlujosPorEtapa;
+  flujosDisponibles: FlujoDelCrm[];
+  pruebaAB: ResultadosDelPaso[];
+}> {
+  const [instrucciones, tiempos, horario, flujos, flujosDisponibles, prueba] = await Promise.all([
     leerInstruccionesDelAgente(workspaceId),
     leerTiemposDelAgente(workspaceId),
     leerHorarioDelAgente(workspaceId),
     leerFlujosDelAgente(workspaceId),
     leerFlujosDelCrm(workspaceId).catch(() => [] as FlujoDelCrm[]),
+    leerResultadosDelAgente(workspaceId).catch(() => null),
   ]);
-  return { instrucciones, tiempos, horario, flujos, flujosDisponibles: [...flujosDisponibles].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) };
+  return {
+    instrucciones,
+    tiempos,
+    horario,
+    flujos,
+    flujosDisponibles: [...flujosDisponibles].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
+    pruebaAB: prueba?.resultados ?? [],
+  };
 }

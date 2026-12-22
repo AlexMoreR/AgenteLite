@@ -3046,6 +3046,9 @@ model SeguimientoDelAgente {
   followId             String?
   /// El paso de la escalera: 15 min, 1 h, 3 d o 7 d (#58).
   paso                 String?
+  /// La prueba A/B del paso (22-dic-2026): la letra ("A" o "B") y el id de la variante con que se escribió. null = antes de la prueba o sin guía.
+  variante             String?
+  varianteId           String?
   creadoEn          DateTime  @default(now())
 
   @@unique([conversationId, toque, inicioDelSilencio])

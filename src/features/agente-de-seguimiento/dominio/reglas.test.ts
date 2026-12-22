@@ -5,6 +5,7 @@ import {
   armarResumen,
   chatCalienteSinCierre,
   claveInterruptor,
+  inicioDelSilencio,
   interpretarInterruptor,
   puedeEscribir,
   toqueQueToca,
@@ -65,6 +66,26 @@ test("un chat normal puede recibir el toque", () => {
 test("bloqueo: la asesora escribió hace menos de 24 h", () => {
   assert.deepEqual(puedeEscribir(foto({ ultimoMensajeDeAsesoraEn: haceHoras(23) }), AHORA), { puede: false, motivo: "asesora_24h" });
   assert.deepEqual(puedeEscribir(foto({ ultimoMensajeDeAsesoraEn: haceHoras(25) }), AHORA), { puede: true });
+});
+
+test("sin esperar a la asesora (22-dic-2026): el silencio corre desde el último mensaje, de ella o de la asesora", () => {
+  const sinEsperar = { soloProducto: null, esperarALaAsesora: false };
+  // La asesora escribió hace 1 h y la clienta no contestó: ya no se bloquea por las 24 h.
+  assert.deepEqual(puedeEscribir(foto({ ultimoMensajeDeAsesoraEn: haceHoras(1) }), AHORA, sinEsperar), { puede: true });
+  // El silencio empieza en el mensaje de la asesora si es más nuevo que el de la clienta (chat cv04ed9…: audio de Ingrid 12 min después).
+  const clienta = new Date("2026-12-21T02:08:00Z");
+  const asesora = new Date("2026-12-21T02:20:00Z");
+  assert.equal(inicioDelSilencio(clienta, asesora, sinEsperar).toISOString(), asesora.toISOString());
+  assert.equal(inicioDelSilencio(asesora, clienta, sinEsperar).toISOString(), asesora.toISOString());
+  assert.equal(inicioDelSilencio(clienta, null, sinEsperar).toISOString(), clienta.toISOString());
+  // Lo de antes (sin el dato): siempre desde la clienta.
+  assert.equal(inicioDelSilencio(clienta, asesora).toISOString(), clienta.toISOString());
+  // Respondió un seguimiento, la asesora le contestó y se volvió a callar: es un silencio nuevo.
+  const respondioYLeContestaron = foto({ ultimoToqueEnviadoEn: haceDias(2), ultimoMensajeDelClienteEn: haceDias(1), ultimoMensajeDeAsesoraEn: haceHoras(20) });
+  assert.deepEqual(puedeEscribir(respondioYLeContestaron, AHORA, sinEsperar), { puede: true });
+  // Respondió y nadie le contestó: sigue la asesora.
+  const respondioSinContestar = foto({ ultimoToqueEnviadoEn: haceDias(2), ultimoMensajeDelClienteEn: haceDias(1) });
+  assert.deepEqual(puedeEscribir(respondioSinContestar, AHORA, sinEsperar), { puede: false, motivo: "ya_respondio" });
 });
 
 test("bloqueo: ya compró (GANADO o venta pagada)", () => {

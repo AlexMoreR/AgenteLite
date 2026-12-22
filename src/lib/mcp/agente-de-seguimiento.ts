@@ -54,12 +54,25 @@ import {
   AJUSTE_HORARIO,
   AJUSTE_INSTRUCCIONES,
   AJUSTE_TIEMPOS,
+  AJUSTE_VARIANTES,
   guardarAjuste,
   leerAjuste,
   leerHistorialDelAjuste,
   volverAjuste,
 } from "@/features/agente-de-seguimiento/servicios/ajustes";
 import { versionesDeInstrucciones } from "@/features/agente-de-seguimiento/servicios/versiones";
+import { DIAS_POR_DEFECTO, leerResultadosConEjemplos } from "@/features/agente-de-seguimiento/servicios/resultados";
+import {
+  aplicarCambio,
+  ENVIOS_MINIMOS_POR_VARIANTE,
+  ordenDelPaso,
+  TEXTO_MAXIMO_DE_LA_VARIANTE,
+  textoDeLosNumeros,
+  type CambioDeVariantes,
+  type Letra,
+  type VariantesPorPaso,
+} from "@/features/agente-de-seguimiento/dominio/variantes";
+import { puedeVerElSupervisor } from "@/lib/mcp/supervisor";
 import { prisma } from "@/lib/prisma";
 
 /*
@@ -337,6 +350,70 @@ export const HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO = [
     },
     annotations: SOLO_LECTURA,
   },
+  {
+    name: "resultados_de_seguimientos",
+    title: "Resultados de los seguimientos por paso y variante",
+    description:
+      "La prueba A/B del agente de seguimientos: por cada paso (15 min, 1 h, 3 d, 7 d) y cada variante (A y B, y las que ya se cambiaron), " +
+      `cuántos se enviaron, el % que respondió en 24 h (y antes del siguiente seguimiento) y el % que terminó en venta (GANADO o venta pagada). Con menos de ${ENVIOS_MINIMOS_POR_VARIANTE} envíos ` +
+      "por variante dice 'faltan datos'. Trae 5 chats que respondieron y 5 que no por variante, con lo que se les mandó y lo que contestaron. " +
+      `Por defecto mira los últimos ${DIAS_POR_DEFECTO} días. Solo lectura.`,
+    inputSchema: {
+      type: "object",
+      properties: { dias: { type: "number", description: `Cuántos días hacia atrás (1 a 120). Por defecto ${DIAS_POR_DEFECTO}.` } },
+      additionalProperties: false,
+    },
+    annotations: SOLO_LECTURA,
+  },
+  {
+    name: "ver_variantes_de_seguimientos",
+    title: "Ver las variantes A y B de cada paso de los seguimientos",
+    description:
+      "La guía de cada paso de la escalera del agente de seguimientos (15 min, 1 h, 3 d, 7 d): la variante A y, si hay prueba, la B, con su id, y la versión actual. " +
+      "El agente reparte mitad y mitad y la IA escribe cada mensaje leyendo el chat con la guía de su letra. Leer SIEMPRE antes de cambiar.",
+    inputSchema: SIN_ARGUMENTOS,
+    annotations: SOLO_LECTURA,
+  },
+  {
+    name: "cambiar_variantes_de_seguimientos",
+    title: "Cambiar las variantes de un paso de los seguimientos",
+    description:
+      "Cambia la prueba A/B de UN paso. accion: 'cambiar' (texto nuevo de la A o la B; si el paso no tiene B, la carga como retadora), " +
+      "'declarar_ganadora' (la ganadora queda como A y el paso se queda sin B hasta cargar otra retadora) o 'quitar_b'. Cambiar un texto le da un id nuevo: " +
+      "sus números empiezan de cero. Sin confirmado=true NO guarda: devuelve el antes y el después. Con confirmado=true y version_leida (la de " +
+      "ver_variantes_de_seguimientos) guarda y queda activo al instante para el siguiente seguimiento. Se deshace con volver_variantes_de_seguimientos. Solo dueño o administrador.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paso: { type: "string", description: "El paso: \"15 min\", \"1 h\", \"3 d\" o \"7 d\"." },
+        accion: { type: "string", enum: ["cambiar", "declarar_ganadora", "quitar_b"] },
+        letra: { type: "string", enum: ["A", "B"], description: "Con 'cambiar': cuál se cambia. Con 'declarar_ganadora': cuál ganó." },
+        texto: { type: "string", description: `Con 'cambiar': la guía nueva (qué toca decir en el paso y un ejemplo), máximo ${TEXTO_MAXIMO_DE_LA_VARIANTE} caracteres.` },
+        version_leida: { type: "number", description: "La versión que devolvió ver_variantes_de_seguimientos." },
+        confirmado: { type: "boolean", description: "true solo después de leerle el antes y el después y que diga que sí." },
+        resumen: { type: "string", description: "Qué cambia, en una línea (queda en el historial)." },
+      },
+      required: ["paso", "accion"],
+      additionalProperties: false,
+    },
+    annotations: ESCRIBE,
+  },
+  {
+    name: "historial_de_variantes_de_seguimientos",
+    title: "Historial de las variantes de los seguimientos",
+    description: "Cada cambio de las variantes A/B: versión, fecha, quién y resumen. La versión 0 son las de fábrica. Para volver: volver_variantes_de_seguimientos.",
+    inputSchema: SIN_ARGUMENTOS,
+    annotations: SOLO_LECTURA,
+  },
+  {
+    name: "volver_variantes_de_seguimientos",
+    title: "Volver a una versión de las variantes de los seguimientos",
+    description:
+      "Deshace en un paso: sin version vuelve a la anterior; con version, a esa (0 = las de fábrica). Volver también queda en el historial como una versión nueva " +
+      "y es activo al instante. Solo dueño o administrador.",
+    inputSchema: { type: "object", properties: { version: { type: "number" } }, additionalProperties: false },
+    annotations: ESCRIBE,
+  },
 ] as const;
 
 const NOMBRES = new Set<string>(HERRAMIENTAS_MCP_AGENTE_DE_SEGUIMIENTO.map((herramienta) => herramienta.name));
@@ -599,9 +676,10 @@ async function avisoDelAntiBloqueo(workspaceId: string, horario: HorarioDelAgent
   if (!config?.horario.activo) return null;
   const { desdeHora, hastaHora } = config.horario;
   if (horario.desdeHora >= desdeHora && horario.hastaHora <= hastaHora) return null;
+  // Desde el issue 60 el horario del anti-bloqueo NO frena al agente de seguimientos (sinHorario en ejecutar.ts y follows.ts).
   return (
-    `Ojo: el anti-bloqueo general tiene su propio horario prendido (${textoDeLaHora(desdeHora)} a ${textoDeLaHora(hastaHora)}) y frena todo lo ` +
-    "automático fuera de él: en las horas que quedan por fuera, el agente no va a poder mandar aunque su horario lo diga."
+    `El anti-bloqueo general tiene su propio horario (${textoDeLaHora(desdeHora)} a ${textoDeLaHora(hastaHora)}) para lo demás automático, ` +
+    "pero NO frena al agente de seguimientos: el agente solo mira su propio horario."
   );
 }
 
@@ -950,6 +1028,156 @@ async function verOrdenes(args: Argumentos, contexto: Contexto) {
   };
 }
 
+/* ------------------------------------------------------------------------------------------------
+   Prueba A/B por paso (22-dic-2026)
+------------------------------------------------------------------------------------------------ */
+
+function variantesParaLeer(valor: VariantesPorPaso) {
+  return Object.keys(valor.pasos)
+    .sort((a, b) => ordenDelPaso(a) - ordenDelPaso(b))
+    .map((paso) => ({
+      paso,
+      a: { id: valor.pasos[paso].a.id, texto: valor.pasos[paso].a.texto, desde: valor.pasos[paso].a.desde },
+      b: valor.pasos[paso].b ? { id: valor.pasos[paso].b?.id, texto: valor.pasos[paso].b?.texto, desde: valor.pasos[paso].b?.desde } : null,
+    }));
+}
+
+async function resultadosDeSeguimientos(args: Argumentos, contexto: Contexto) {
+  if (!(await puedeVerElSupervisor(contexto))) {
+    throw new Error("Esta clave no tiene permiso para ver los resultados: es solo del dueño, los administradores y la supervisora.");
+  }
+  const pedido = numeroODefecto(args.dias);
+  const dias = pedido === null ? DIAS_POR_DEFECTO : Math.min(120, Math.max(1, Math.round(pedido)));
+  const { resultados, ejemplos, cortado } = await leerResultadosConEjemplos(contexto.workspaceId, dias);
+  return {
+    dias,
+    pasos: resultados.map((r) => ({
+      paso: r.paso,
+      se_puede_comparar: r.sePuedeComparar,
+      va_ganando: r.vaGanando,
+      variantes: r.variantes.map((v) => ({
+        letra: v.letra,
+        variante_id: v.varianteId,
+        activa: v.activa,
+        texto: v.texto,
+        envios: v.envios,
+        respondieron_en_24h: v.respondieron,
+        porcentaje_de_respuesta: v.porcentajeDeRespuesta,
+        ventas: v.ventas,
+        porcentaje_de_venta: v.porcentajeDeVenta,
+        esperando_sus_24h: v.esperando,
+        resumen: textoDeLosNumeros(v),
+        ejemplos: ejemplos[`${r.paso}|${v.varianteId}`] ?? { respondieron: [], noRespondieron: [] },
+      })),
+    })),
+    como_se_cuenta:
+      `Cada seguimiento que mandó el agente de seguimientos con su paso y su variante. Respondió = la clienta escribió en las 24 h siguientes y antes del siguiente seguimiento. ` +
+      `Venta = GANADO o venta pagada después del seguimiento. Los enviados hace menos de 24 h sin respuesta todavía no cuentan. Con menos de ${ENVIOS_MINIMOS_POR_VARIANTE} envíos por variante no se da el %.`,
+    ...(cortado ? { advertencia: "Se leyeron 20.000 filas como máximo: pide menos días." } : {}),
+    para_cambiar: "ver_variantes_de_seguimientos y después cambiar_variantes_de_seguimientos (declarar_ganadora o cambiar la B para cargar una retadora).",
+  };
+}
+
+async function verVariantes(contexto: Contexto) {
+  const guardado = await leerAjuste(contexto.workspaceId, AJUSTE_VARIANTES);
+  return {
+    version: guardado.version,
+    actualizado_el: guardado.actualizadoEl,
+    actualizado_por: guardado.actualizadoPor,
+    es_el_de_fabrica: guardado.version === 0,
+    pasos: variantesParaLeer(guardado.valor),
+    ojo: [
+      "El agente reparte mitad y mitad entre A y B (siempre la misma letra para el mismo chat). Sin B, todo el paso sale con la A.",
+      "La guía cuenta como texto aprobado por el dueño: si habla del pago (50 %) o de la contraentrega, ese tema puede salir en ese paso (la contraentrega, solo en el Combo).",
+      "Para cambiar: cambiar_variantes_de_seguimientos con version_leida = la versión de arriba.",
+    ],
+  };
+}
+
+function cambioDelArgumento(args: Argumentos): CambioDeVariantes {
+  const paso = typeof args.paso === "string" ? args.paso.trim() : "";
+  if (!paso) throw new Error("Falta el paso (\"15 min\", \"1 h\", \"3 d\" o \"7 d\").");
+  const letra = args.letra === "A" || args.letra === "B" ? (args.letra as Letra) : null;
+  if (args.accion === "cambiar") {
+    if (!letra) throw new Error("Con 'cambiar' falta la letra (A o B).");
+    if (typeof args.texto !== "string") throw new Error("Con 'cambiar' falta el texto.");
+    if (args.texto.length > TEXTO_MAXIMO_DE_LA_VARIANTE) throw new Error(`El texto pasa de ${TEXTO_MAXIMO_DE_LA_VARIANTE} caracteres. No se guardó nada.`);
+    return { accion: "cambiar", paso, letra, texto: args.texto };
+  }
+  if (args.accion === "declarar_ganadora") {
+    if (!letra) throw new Error("Con 'declarar_ganadora' falta cuál ganó (A o B).");
+    return { accion: "declarar_ganadora", paso, letra };
+  }
+  if (args.accion === "quitar_b") return { accion: "quitar_b", paso };
+  throw new Error("La acción es 'cambiar', 'declarar_ganadora' o 'quitar_b'.");
+}
+
+async function cambiarVariantes(args: Argumentos, contexto: Contexto) {
+  const quien = await quienPuedeCambiar(contexto);
+  const cambio = cambioDelArgumento(args);
+  const actual = await leerAjuste(contexto.workspaceId, AJUSTE_VARIANTES);
+  const nuevo = aplicarCambio(actual.valor, cambio, new Date());
+  const antes = variantesParaLeer(actual.valor).find((p) => p.paso === cambio.paso) ?? null;
+  const despues = variantesParaLeer(nuevo).find((p) => p.paso === cambio.paso) ?? null;
+  const versionLeida = numeroODefecto(args.version_leida);
+  if (args.confirmado !== true) {
+    return {
+      guardado: false,
+      version_actual: actual.version,
+      paso: cambio.paso,
+      antes,
+      despues,
+      ...(versionLeida !== null && versionLeida !== actual.version
+        ? { version_distinta: `Leíste la versión ${versionLeida} y ahora es la ${actual.version}: vuelve a leer antes de confirmar.` }
+        : {}),
+      para_guardar: `Léele a la persona el antes y el después. Si dice que sí, llama otra vez igual con confirmado=true y version_leida=${actual.version}.`,
+    };
+  }
+  if (versionLeida === null) throw new Error("No se guardó: falta version_leida. Lee primero con ver_variantes_de_seguimientos y pásala.");
+  const resumenPorDefecto =
+    cambio.accion === "cambiar"
+      ? `${cambio.paso}: variante ${cambio.letra} nueva`
+      : cambio.accion === "declarar_ganadora"
+        ? `${cambio.paso}: ganó la ${cambio.letra}`
+        : `${cambio.paso}: sin B`;
+  const resumen = typeof args.resumen === "string" && args.resumen.trim() ? args.resumen : resumenPorDefecto;
+  const guardado = await guardarAjuste({ workspaceId: contexto.workspaceId, definicion: AJUSTE_VARIANTES, versionLeida, valorNuevo: nuevo, quien, resumen });
+  return {
+    guardado: true,
+    version: guardado.version,
+    anterior: versionLeida,
+    paso: cambio.paso,
+    antes,
+    despues,
+    activo: "Ya está activo: el siguiente seguimiento de ese paso lo usa. Los ya enviados no cambian; una variante con texto nuevo empieza sus números de cero.",
+    para_deshacer: "volver_variantes_de_seguimientos sin version vuelve a la anterior.",
+  };
+}
+
+async function historialDeVariantes(contexto: Contexto) {
+  const [actual, cambios] = await Promise.all([
+    leerAjuste(contexto.workspaceId, AJUSTE_VARIANTES).catch(() => null),
+    leerHistorialDelAjuste(contexto.workspaceId, AJUSTE_VARIANTES),
+  ]);
+  return {
+    version_actual: actual?.version ?? null,
+    cambios: cambios.map((c) => ({ version: c.version, anterior: c.anterior, fecha: c.fecha, quien: c.quien, resumen: c.resumen })),
+    nota: "La versión 0 son las variantes de fábrica. Para volver: volver_variantes_de_seguimientos.",
+  };
+}
+
+async function volverVariantes(args: Argumentos, contexto: Contexto) {
+  const quien = await quienPuedeCambiar(contexto);
+  const resultado = await volverAjuste({ workspaceId: contexto.workspaceId, definicion: AJUSTE_VARIANTES, version: versionDelArgumento(args), quien });
+  return {
+    guardado: true,
+    volvio_a: resultado.a,
+    version_nueva: resultado.guardado.version,
+    pasos: variantesParaLeer(resultado.guardado.valor),
+    activo: "Ya está activo: el siguiente seguimiento lo usa.",
+  };
+}
+
 export async function ejecutarHerramientaMcpAgenteDeSeguimiento(nombre: string, args: Argumentos, contexto: Contexto) {
   switch (nombre) {
     case "ver_instrucciones_del_agente_de_seguimientos":
@@ -988,6 +1216,16 @@ export async function ejecutarHerramientaMcpAgenteDeSeguimiento(nombre: string, 
       return ordenar(args, contexto);
     case "ver_ordenes_del_agente_de_seguimientos":
       return verOrdenes(args, contexto);
+    case "resultados_de_seguimientos":
+      return resultadosDeSeguimientos(args, contexto);
+    case "ver_variantes_de_seguimientos":
+      return verVariantes(contexto);
+    case "cambiar_variantes_de_seguimientos":
+      return cambiarVariantes(args, contexto);
+    case "historial_de_variantes_de_seguimientos":
+      return historialDeVariantes(contexto);
+    case "volver_variantes_de_seguimientos":
+      return volverVariantes(args, contexto);
     default:
       throw new Error(`No existe la herramienta "${nombre}".`);
   }

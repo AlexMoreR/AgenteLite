@@ -287,6 +287,32 @@ await prueba("MCP: sin permiso de Supervisor no lee nada", async () => {
   permiso.si = true;
 });
 
+await prueba("el agente de seguimientos cuenta: lo que mandó directo y lo que programó (22-dic-2026, salían en 0)", () => {
+  const r = medir({
+    seguimientos: [
+      // Del 18 al 20-dic el agente mandaba directo: rawPayload.source = "agente-de-seguimiento".
+      seguimiento("directo", 0, { origen: "agente-de-seguimiento" }),
+      // Desde el 20-dic programa un Follow "Agente de seguimientos · 1 h" (antes contaba como de una persona).
+      seguimiento("programado", 0, { origen: "follow" }),
+      // Con el followId en el mensaje se une por el id, aunque el follow diga otra hora.
+      seguimiento("conId", 0, { origen: "follow", followId: "f-con-id" }),
+    ],
+    follows: [
+      { id: "f-programado", contactId: "contacto-programado", name: "Agente de seguimientos · 1 h", followRuleId: null, executedAt: en(0) },
+      { id: "f-con-id", contactId: "contacto-conId", name: "Agente de seguimientos · 3 d", followRuleId: null, executedAt: en(-45) },
+    ],
+    chats: {
+      directo: chatQueRespondio([{ direction: "INBOUND", type: "TEXT", createdAt: en(30) }]),
+      programado: chatQueRespondio(),
+      conId: chatQueRespondio(),
+    },
+  });
+  assert.equal(r.total.envios, 3);
+  assert.equal(r.total.respondieron, 1);
+  assert.equal(r.no_se_cuentan.no_automaticos, 0);
+  assert.equal(r.no_se_cuentan.sin_su_follow, 0);
+});
+
 await prueba("MCP: la herramienta está registrada en herramientas.ts", () => {
   const codigo = fs.readFileSync(new URL("../src/lib/mcp/herramientas.ts", import.meta.url), "utf8");
   assert.match(codigo, /\.\.\.HERRAMIENTAS_MCP_RESPUESTA_A_SEGUIMIENTOS,/);

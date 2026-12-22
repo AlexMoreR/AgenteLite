@@ -951,7 +951,7 @@ await prueba("follows.ts: pide el texto al redactor antes de los 2 envíos de te
   assert.ok(codigo.indexOf("const redactar = clase") > codigo.indexOf("revisarFrenoDeAutomatico({"));
   // Los dos envíos (el flujo y el texto) guardan la marca, y el rawPayload la lleva.
   assert.equal(codigo.match(/marca: marcaDelSeguimiento\(redactado\)/g)?.length, 2);
-  assert.match(codigo, /source: "follow",\s*evolution: input\.result\.raw,\s*\.\.\.\(input\.marca \?\? \{\}\)/);
+  assert.match(codigo, /source: "follow",\s*\.\.\.\(input\.followId \? \{ followId: input\.followId \} : \{\}\),\s*evolution: input\.result\.raw,\s*\.\.\.\(input\.marca \?\? \{\}\)/);
   // enviar:false no se manda: se cancela o se corre a la vuelta siguiente, y se anota.
   assert.match(codigo, /if \(redactado && !redactado\.enviar\) throw new FrenoDelRedactor\(redactado\);/);
   assert.match(codigo, /error instanceof FrenoDelRedactor/);

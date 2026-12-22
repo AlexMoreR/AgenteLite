@@ -14,6 +14,7 @@
  * Compara dos semanas distintas, sin grupo de control: no prueba la causa.
  */
 
+import { esFollowDelAgente } from "@/features/agente-de-seguimiento/dominio/escalera";
 import { clasificarFollow } from "@/lib/anti-bloqueo/reglas";
 import { clienteRespondioLaBienvenida } from "@/features/seguimientos/dominio/sin-respuesta-a-la-bienvenida";
 
@@ -80,28 +81,46 @@ export type SeguimientoEnviado = {
   conversationId: string;
   contactId: string | null;
   en: Date;
-  /** "follow", "agente-v3-seguimiento" o "agente-v3-seguimiento-ia". */
+  /** "follow", "agente-v3-seguimiento", "agente-v3-seguimiento-ia" o "agente-de-seguimiento". */
   origen: string;
+  /** El Follow que lo mandó (rawPayload.followId, desde el 22-dic-2026); null en los anteriores: se busca por hora. */
+  followId?: string | null;
   /** rawPayload.seguimientoQueEscucha.deIA (null = sin marca: salio el texto fijo). */
   marcaDeIA: boolean | null;
 };
 
 /** Un follow ejecutado, para saber si el mensaje "follow" fue automatico. */
 export type FollowEjecutado = {
+  id?: string;
   contactId: string;
   name: string | null;
   followRuleId: string | null;
   executedAt: Date;
 };
 
+/** Los mensajes que el agente de seguimientos mandó directo (antes del 20-dic-2026 y sus órdenes): siempre automáticos. */
+const ORIGENES_DEL_AGENTE_DE_SEGUIMIENTOS = ["agente-de-seguimiento", "agente-de-seguimiento-flujo"];
+
+/** ¿El follow es automático? Los del agente de seguimientos ("Agente de seguimientos · 1 h") también. */
+function followAutomatico(follow: Pick<FollowEjecutado, "name" | "followRuleId">): boolean {
+  if (esFollowDelAgente(follow.name)) return true;
+  return clasificarFollow({ name: follow.name, followRuleId: follow.followRuleId }) === "automatico";
+}
+
 /**
- * ¿Es un seguimiento automatico? Los del reloj del V3 siempre. Un "follow" solo si el follow del mismo
- * contacto que se ejecuto mas cerca (a menos de 10 min) es de la clase "automatico". null = no se
- * encontro su follow (no se cuenta).
+ * ¿Es un seguimiento automatico? Los del reloj del V3 y los que mandó directo el agente de seguimientos, siempre. Un
+ * "follow": si el mensaje trae su followId, ese follow; si no, el follow del mismo contacto que se ejecuto mas cerca (a
+ * menos de 10 min). Es automático si es de la clase "automatico" o lo programó el agente de seguimientos (22-dic-2026:
+ * antes esos salían como de una persona y la medición daba 0). null = no se encontro su follow (no se cuenta).
  */
 export function esAutomatico(envio: SeguimientoEnviado, follows: readonly FollowEjecutado[]): boolean | null {
   if (envio.origen === "agente-v3-seguimiento" || envio.origen === "agente-v3-seguimiento-ia") return true;
+  if (ORIGENES_DEL_AGENTE_DE_SEGUIMIENTOS.includes(envio.origen)) return true;
   if (envio.origen !== "follow" || !envio.contactId) return null;
+  if (envio.followId) {
+    const suyo = follows.find((follow) => follow.id === envio.followId);
+    if (suyo) return followAutomatico(suyo);
+  }
   let elMasCerca: FollowEjecutado | null = null;
   let distancia = Infinity;
   for (const follow of follows) {
@@ -113,7 +132,7 @@ export function esAutomatico(envio: SeguimientoEnviado, follows: readonly Follow
     }
   }
   if (!elMasCerca) return null;
-  return clasificarFollow({ name: elMasCerca.name, followRuleId: elMasCerca.followRuleId }) === "automatico";
+  return followAutomatico(elMasCerca);
 }
 
 /** ¿Lo escribio la IA? El origen del V3 con IA o la marca del redactor. */

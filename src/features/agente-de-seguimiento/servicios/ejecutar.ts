@@ -35,11 +35,20 @@ import { flujosPosibles, type FlujoPosible } from "../dominio/flujos";
 import { armarElSeguimientoProgramado, etiquetaDelPaso, quienRecupero, textoDeLaRecuperacion } from "../dominio/escalera";
 import { descifrarToque, enMinutos, esToqueDeOrden, etiquetaDelToque, type Etapa } from "../dominio/tiempos";
 import { type HorarioDelAgente } from "../dominio/horario";
-import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerFlujosDelAgente, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
+import { elegirVariante, type VarianteElegida } from "../dominio/variantes";
+import {
+  AJUSTE_INSTRUCCIONES,
+  AJUSTE_TIEMPOS,
+  leerFlujosDelAgente,
+  leerHorarioDelAgente,
+  leerTiemposDelAgente,
+  leerVariantesDelAgente,
+  leerVersionDelAjuste,
+} from "./ajustes";
 import { flujosYaEnviados, leerFlujosDelCrm, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
-import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./resolver-el-chat";
+import { alResponderLaClienta, reabrirElChat } from "./resolver-el-chat";
 
 /**
  * AGENTE DE SEGUIMIENTOS (tarjeta T-1277): la vuelta que SÍ escribe. Cuelga del cron de siempre.
@@ -51,8 +60,9 @@ import { alResponderLaClienta, reabrirElChat, resolverTrasElToque } from "./reso
  *    lo manda en su minuto, de a varios a la vez (máximo uno por clienta al día). Si no lo aprueba, no manda nada;
  *  - cada 5 minutos mira quién respondió: con interés avisa a la asesora y la marca Caliente;
  *  - pasados los días de "Perdido" sin respuesta, el lead pasa a Perdido.
- * Desde el 14-dic-2026 cada seguimiento enviado RESUELVE el chat (sale de la bandeja) hasta que la clienta responda o
- * toque el siguiente; ver dominio/resolver-el-chat.ts.
+ * Del 14 al 22-dic-2026 cada seguimiento enviado RESOLVÍA el chat; desde el 22-dic (Alexander) ya no: el chat queda abierto,
+ * esperando la respuesta. Los que quedaron resueltos así vuelven a la bandeja cuando la clienta responde (dominio/resolver-el-chat.ts).
+ * Prueba A/B por paso (22-dic-2026): cada toque sale con la guía de su paso, variante A o B (dominio/variantes.ts).
  * Todo lo que intenta queda en `SeguimientoDelAgente` (una fila por chat, toque y silencio: nunca sale dos veces).
  */
 
@@ -226,13 +236,16 @@ async function escribirLosToques(
     select: { conversationId: true },
   });
   const yaRecibieronHoy = new Set(hoy.map((fila) => fila.conversationId));
+  // Máximo uno por clienta al día, pero solo para los de días: los de menos de un día (15 min y 1 h) salen a su minuto
+  // aunque hoy ya haya salido otro (Alexander, 22-dic-2026). El freno de "dos automáticos seguidos" sigue cuidando.
+  const esDeDias = (candidato: CandidatoDeSeguimiento) => minutosDelToqueEn(candidato.toque, tiempos) >= MINUTOS_DE_UN_DIA;
   // Con una orden del dueño en camino, sale la orden y no el seguimiento del reloj (uno por clienta al día).
   const conOrden = await contactosConOrdenEnCamino(workspaceId);
 
   // Cada seguimiento sale en su minuto: se escriben de a ENVIOS_A_LA_VEZ a la vez (no uno cada 5 minutos). Con 20 chats
   // que se vencen juntos salen todos en esta misma vuelta, con segundos de diferencia.
   const aEscribir = pendientes.filter((candidato) => {
-    if (yaRecibieronHoy.has(candidato.conversationId)) return false; // máximo uno por clienta al día
+    if (esDeDias(candidato) && yaRecibieronHoy.has(candidato.conversationId)) return false; // máximo uno por clienta al día
     if (conOrden.has(candidato.contactId)) return false;
     return Boolean(instanciaDe.get(candidato.channelId as string)); // solo líneas de ventas conectadas
   });
@@ -331,6 +344,9 @@ async function escribirUno(
   const toque = c.toque;
   if (toque === null) return "SALTADO";
   if (await frenoSinFila(workspaceId, c, ahora)) return "SALTADO";
+  // El paso (15 min, 1 h, 3 d, 7 d) y su variante de la prueba A/B: la guía va al redactor y la letra queda en la fila.
+  const paso = await pasoDelToque(workspaceId, toque);
+  const elegida = await varianteDelPaso(workspaceId, paso, c.conversationId);
 
   // Se reserva la fila ANTES de redactar y de mandar: es lo que garantiza "una sola vez por silencio".
   let filaId: string;
@@ -355,6 +371,9 @@ async function escribirUno(
         estado: "PROPUESTO",
         versionInstrucciones,
         versionTiempos,
+        paso,
+        variante: elegida?.letra ?? null,
+        varianteId: elegida?.variante.id ?? null,
       },
       select: { id: true },
     });
@@ -370,13 +389,13 @@ async function escribirUno(
     await prisma.seguimientoDelAgente
       .update({
         where: { id: filaId },
-        data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null, flujo: datos.flujo ?? null, followId: datos.followId ?? null, paso: datos.paso ?? null },
+        data: { estado, texto: datos.texto ?? null, motivo: datos.motivo ?? null, flujo: datos.flujo ?? null, followId: datos.followId ?? null, paso: datos.paso ?? paso },
       })
       .catch(() => null);
     return estado;
   };
 
-  const plan = await armarElMensaje(workspaceId, c);
+  const plan = await armarElMensaje(workspaceId, c, elegida ? { paso, texto: elegida.variante.texto } : null);
   if (!("tipo" in plan)) return cerrar("BLOQUEADO", { motivo: plan.motivo });
 
   // La clienta pudo escribir mientras la IA redactaba: entonces ya no es un silencio.
@@ -387,7 +406,6 @@ async function escribirUno(
 
   // El agente NO envía (#58): programa el seguimiento en el sistema de seguimientos (Follow). Ese sistema lo manda en su minuto
   // (el horario ya lo miró `toqueSaleAhora` al elegirlo; issue 60) y lo cancela solo si la clienta escribe antes. Cuando sale, `sincronizarProgramados` lo pasa a ENVIADO.
-  const paso = await pasoDelToque(workspaceId, toque);
   const programado = armarElSeguimientoProgramado({
     plan: plan.tipo === "flujo" ? { tipo: "flujo", flujoId: plan.flujo.id, flujoNombre: plan.flujo.nombre, texto: plan.texto } : plan,
     paso,
@@ -420,6 +438,25 @@ async function escribirUno(
   }
 }
 
+/** La variante (A o B) de este chat en este paso. Nunca lanza: si no se pueden leer las variantes, sale sin guía, como antes. */
+async function varianteDelPaso(workspaceId: string, paso: string, conversationId: string): Promise<VarianteElegida | null> {
+  try {
+    const variantes = await leerVariantesDelAgente(workspaceId);
+    return elegirVariante(variantes.pasos[paso], conversationId);
+  } catch {
+    return null;
+  }
+}
+
+const MINUTOS_DE_UN_DIA = 1_440;
+
+/** Los minutos de silencio de un toque según los tiempos de hoy (0 si no se sabe: cuenta como de menos de un día). */
+function minutosDelToqueEn(toque: number | null, tiempos: Awaited<ReturnType<typeof leerTiemposDelAgente>>): number {
+  const descifrado = toque === null ? null : descifrarToque(toque);
+  const tiempo = descifrado ? tiempos.etapas[descifrado.etapa][descifrado.posicion - 1] : undefined;
+  return tiempo ? enMinutos(tiempo) : 0;
+}
+
 /** El nombre corto del paso de la escalera (15 min, 1 h, 3 d, 7 d) según los tiempos de este negocio. */
 async function pasoDelToque(workspaceId: string, toque: number): Promise<string> {
   const descifrado = descifrarToque(toque);
@@ -431,8 +468,8 @@ async function pasoDelToque(workspaceId: string, toque: number): Promise<string>
 
 /**
  * Lo que el sistema de seguimientos ya resolvió de lo que el agente programó: salió (ENVIADO, con la hora en que salió) o se
- * canceló (la clienta escribió o una persona lo canceló). Aquí se hace lo que antes seguía al envío: resolver el chat y avisar
- * a la asesora de la cotización enfriada. No manda nada.
+ * canceló (la clienta escribió o una persona lo canceló). Aquí se hace lo que antes seguía al envío: avisar a la asesora de la
+ * cotización enfriada. Desde el 22-dic-2026 el chat NO se resuelve: queda abierto, esperando la respuesta. No manda nada.
  */
 export async function sincronizarProgramados(workspaceId: string, ahora: Date): Promise<{ enviados: number; cancelados: number }> {
   const cuenta = { enviados: 0, cancelados: 0 };
@@ -486,17 +523,7 @@ export async function sincronizarProgramados(workspaceId: string, ahora: Date): 
         telefono: chat.contact.phoneNumber,
       });
     }
-    // Sale de la bandeja hasta que la clienta responda o toque el siguiente (salvo venta, etapa 3 o asesora en 24 h).
-    await resolverTrasElToque({
-      workspaceId,
-      filaId: fila.id,
-      conversationId: chat.id,
-      contactId: chat.contactId,
-      channelId: chat.channelId,
-      etapaDelChat,
-      etapaCrm: fila.etapa,
-      ahora: salioEn,
-    });
+    // Ya no se resuelve el chat tras el seguimiento (Alexander, 22-dic-2026): queda abierto, esperando la respuesta.
   }
   return cuenta;
 }
@@ -570,7 +597,12 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
  * El texto (o la foto con su precio) que sale. Precios y productos solo del catálogo de Gestión (tabla Product).
  * { motivo } = no se manda nada.
  */
-export async function armarElMensaje(workspaceId: string, c: Pick<CandidatoDeSeguimiento, "conversationId" | "etapaDelChat">): Promise<PlanDelMensaje | { motivo: string }> {
+export async function armarElMensaje(
+  workspaceId: string,
+  c: Pick<CandidatoDeSeguimiento, "conversationId" | "etapaDelChat">,
+  /** El paso de la escalera con la guía de su variante A o B (prueba A/B); null = sin guía. */
+  guiaDelPaso: { paso: string; texto: string } | null = null,
+): Promise<PlanDelMensaje | { motivo: string }> {
   // La IA lee el chat completo y decide: texto, o la foto del producto con su precio del catálogo.
   const foto = await fotoDelProducto(workspaceId, c.conversationId);
   const etapa = c.etapaDelChat ?? 2;
@@ -581,6 +613,7 @@ export async function armarElMensaje(workspaceId: string, c: Pick<CandidatoDeSeg
     etapa,
     puedeMandarFoto: foto !== null,
     flujosPosibles: flujos.map((f) => ({ id: f.id, nombre: f.nombre })),
+    guiaDelPaso,
   });
   if (!redactado.enviar) return { motivo: redactado.motivo };
   // La IA eligió un flujo (solo vale uno de los posibles): sale el flujo y, si la hay, su pregunta corta ya revisada.
