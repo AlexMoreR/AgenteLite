@@ -2106,6 +2106,14 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
     return { ok: true as const, executionError: null };
   }
   /*
+    Con el agente APAGADO tampoco sale lo que él dejó programado (issue 67, 22-12-2026: siguieron saliendo después de
+    apagarlo). Se cancela, no se borra.
+  */
+  if (esFollowDelAgente(follow.name) && !(await agenteDeSeguimientoActivo(follow.workspaceId))) {
+    await cancelarFollowFrenado(follow, "agente_de_seguimiento_apagado");
+    return { ok: true as const, executionError: null, frenado: "agente_de_seguimiento_apagado" as const };
+  }
+  /*
     Agente de seguimientos (T-1277): con él PRENDIDO, los seguimientos automáticos viejos (el menú Seguimientos, los de
     producto y paso, tras asesora, inteligentes) se apagan para que la clienta nunca reciba dos mensajes. Se cancelan,
     no se borran. Los que agendó una persona y las campañas siguen como siempre. Con el agente apagado esto no hace nada.

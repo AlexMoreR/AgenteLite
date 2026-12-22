@@ -189,7 +189,9 @@ export type MotivoAntiBloqueo =
   /* Chat de la asesora (lib/chat-de-la-asesora.ts, 27-11-2026): pausado, o asignado y ya le escribió una persona. */
   | "chat_de_la_asesora"
   /* El agente de seguimientos está prendido y es el único que escribe seguimientos (features/agente-de-seguimiento). */
-  | "agente_de_seguimiento";
+  | "agente_de_seguimiento"
+  /* El agente de seguimientos se apagó: lo que él dejó programado no sale. */
+  | "agente_de_seguimiento_apagado";
 
 /** Los que solo CORREN el envío (se reprograma); el resto lo cancela. */
 export const MOTIVOS_QUE_REPROGRAMAN: readonly MotivoAntiBloqueo[] = ["fuera_de_horario", "espaciado"];
