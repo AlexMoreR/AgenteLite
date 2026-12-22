@@ -76,6 +76,7 @@ import { LIMITE_GATEWAY_TEXTO_MS, idDeMensajeValido } from "@/lib/chat-envio-rei
 import { anotarErrorDeEnvio } from "@/lib/chat-errores-de-envio";
 import { AD_CAMPAIGN_ROUTING_METADATA_KEY } from "@/lib/ad-campaign-routing";
 import { alCambiarEstadoDelChat } from "@/lib/al-resolver-chat";
+import { alCambiarEtiquetasDelContacto } from "@/lib/al-cambiar-etiquetas";
 import { getVisibleChannelIds } from "@/lib/channel-visibility";
 import { prisma } from "@/lib/prisma";
 import { getPrimaryWorkspaceForUser } from "@/lib/workspace";
@@ -284,6 +285,10 @@ export async function updateContactAction(
         }),
       ),
     );
+  }
+
+  if (tagIdsToAdd.length || tagIdsToRemove.length) {
+    alCambiarEtiquetasDelContacto({ workspaceId: membership.workspace.id, contactId: contact.id });
   }
 
   revalidatePath("/cliente/chats");
@@ -2597,6 +2602,9 @@ export async function toggleContactTagAction(
       sourceId: tagId,
     });
   }
+
+  // EQUIPO / PROVEEDOR sale (o vuelve) del seguimiento de una vez.
+  alCambiarEtiquetasDelContacto({ workspaceId: membership.workspace.id, contactId });
 
   // Registro de actividad en la conversación más reciente del contacto.
   const recentConversation = await prisma.conversation.findFirst({

@@ -1,3 +1,5 @@
+import { idsDeContactosInternos, sqlSinInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
+import { Prisma } from "@prisma/client";
 import { WHERE_CHAT_ABIERTO } from "@/lib/chat-resuelto-sql";
 import { prisma } from "@/lib/prisma";
 import { consultaPesada } from "@/lib/consulta-pesada";
@@ -94,12 +96,13 @@ async function leerChatsSinEtapa(input: {
   visibleChannelIds?: string[] | null;
 }): Promise<MiDiaData["sinEtapa"]> {
   try {
+    const internos = await idsDeContactosInternos(input.workspaceId);
     const [agente, oficial] = await Promise.all([
       prisma.conversation.findMany({
         where: {
           workspaceId: input.workspaceId,
           assignedToUserId: input.userId,
-          contact: { crmStage: "NUEVO", excludedFromCrm: false },
+          contact: { crmStage: "NUEVO", excludedFromCrm: false, id: { notIn: internos } },
           ...WHERE_CHAT_ABIERTO,
           ...(input.visibleChannelIds ? { channelId: { in: input.visibleChannelIds } } : {}),
         },
@@ -117,6 +120,7 @@ async function leerChatsSinEtapa(input: {
           AND oc."status"::text IN ('OPEN', 'PENDING')
           AND c."crmStage"::text = 'NUEVO'
           AND c."excludedFromCrm" = false
+          ${sqlSinInternos(Prisma.sql`c."id"`, internos)}
         ORDER BY oc."lastMessageAt" DESC NULLS LAST
       `,
     ]);
@@ -171,10 +175,13 @@ async function computeMiDiaData(input: {
   const maxAge = new Date(now - MAX_DAYS_SINCE_CONTACT * 24 * 60 * 60 * 1000);
   const minAge = new Date(now - MIN_HOURS_SINCE_CONTACT * 60 * 60 * 1000);
 
+  // El equipo, los proveedores y los ocultos del CRM no son clientes por atender (issue #69).
+  const internos = await idsDeContactosInternos(input.workspaceId);
+
   const conversations = await prisma.conversation.findMany({
     where: {
       workspaceId: input.workspaceId,
-      contact: { crmStage: { in: PIPELINE_STAGES } },
+      contact: { crmStage: { in: PIPELINE_STAGES }, excludedFromCrm: false, id: { notIn: internos } },
       lastMessageAt: { lte: minAge, gte: maxAge },
       /*
         Un chat RESUELTO no es trabajo de hoy (ver lib/chat-resuelto). Si la asesora le agendo una
@@ -267,7 +274,7 @@ async function computeMiDiaData(input: {
     const extra = await prisma.conversation.findMany({
       where: {
         workspaceId: input.workspaceId,
-        contactId: { in: faltantes },
+        contactId: { in: faltantes.filter((id) => !internos.includes(id)) },
         // Cerrado es cerrado: una llamada agendada de un lead Ganado o Perdido no lo revive.
         // Sin esto aparecia "Llamada vencida - Cerrado/Perdido" arriba de todo, que no se hace.
         contact: { excludedFromCrm: false, crmStage: { notIn: ["GANADO", "PERDIDO"] } },

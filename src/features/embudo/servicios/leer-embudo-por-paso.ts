@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { CacheConTtl } from "@/lib/cache-en-memoria";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 
 import type { CambioDePaso } from "../dominio/eventos";
@@ -58,6 +59,7 @@ export function leerLeadsPorPaso(workspaceId: string, desde: string, hasta: stri
 async function cargar(workspaceId: string, desde: string, hasta: string): Promise<LeadPorPaso[]> {
   const inicio = new Date(`${desde}T00:00:00.000-05:00`);
   const fin = new Date(`${sumarDiasBogota(hasta, 1)}T00:00:00.000-05:00`);
+  const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`ct."id"`);
   const filas = await prisma.$queryRaw<FilaPorPaso[]>(Prisma.sql`
     SELECT el."conversationId" AS "id", ct."id" AS "contactId", ct."wonAt", el."channelId" AS "canalId", w."name" AS "canal", el."entradaEn",
            el."anuncioTitulo", el."productoEntrada", el."productoActual", el."productoInteres",
@@ -79,6 +81,7 @@ async function cargar(workspaceId: string, desde: string, hasta: string): Promis
       )
       AND el."exterior" = false
       AND ct."excludedFromCrm" = false
+      ${sinInternos}
   `);
 
   const dentro = (cuando: Date) => cuando.getTime() >= inicio.getTime() && cuando.getTime() < fin.getTime();

@@ -76,6 +76,7 @@
     "test:demora-asesora-ajuste": "npx tsx --test src/lib/demora-de-asesora-ajuste.test.ts",
     "test:velocidad-bandeja": "node scripts/check-velocidad-bandeja.mjs",
     "test:bandeja-sin-internos": "node scripts/check-bandeja-sin-internos.mjs",
+    "test:seguimiento-sin-internos": "node scripts/check-seguimiento-sin-internos.mjs",
     "test:chats-celular": "node scripts/check-chats-celular.mjs",
     "test:caja-de-mensaje": "node scripts/check-caja-de-mensaje.mjs",
     "test:sin-sesion-en-after": "node scripts/check-sin-sesion-en-after.mjs",

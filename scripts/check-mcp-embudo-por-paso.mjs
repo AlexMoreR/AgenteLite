@@ -60,6 +60,8 @@ const prisma = new Proxy(prismaBase, {
 const mocks = {
   "@/lib/prisma": { prisma },
   "@prisma/client": { Prisma: { sql: (...a) => a, join: (x) => x } },
+  // Los internos (equipo, proveedores) no entran al embudo: aqui no hay ninguno.
+  "@/features/chats/services/contactos-fuera-del-seguimiento": { sqlSinContactosInternos: async () => "" },
   react: { cache: (f) => f },
   "@/lib/cache-de-permisos": {
     cacheDeSupervisoras: { obtener: (_c, fn) => fn(), invalidar: () => {}, vaciar: () => {} },

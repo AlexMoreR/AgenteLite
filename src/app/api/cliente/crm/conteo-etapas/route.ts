@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
 import { getClientWorkspaceAccessForUserCached } from "@/lib/client-workspace-access";
+import { idsDeContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -28,9 +29,11 @@ export async function GET() {
     return NextResponse.json({ ok: true, conteo: {} });
   }
 
+  // El equipo y los proveedores no cuentan como clientes del embudo (issue #69).
+  const internos = await idsDeContactosInternos(access.workspaceId);
   const filas = await prisma.contact.groupBy({
     by: ["crmStage"],
-    where: { workspaceId: access.workspaceId, excludedFromCrm: false },
+    where: { workspaceId: access.workspaceId, excludedFromCrm: false, id: { notIn: internos } },
     _count: { _all: true },
   });
 

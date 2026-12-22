@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { Prisma } from "@prisma/client";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 import { recordConversationActivity } from "@/lib/conversation-activity";
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
@@ -48,6 +50,7 @@ type Fila = { contactId: string; etapa: string; enviadoEn: Date };
 
 /** Los leads cuyo seguimiento de 7 días salió hace 24 h o más y siguen sin respuesta de nadie. */
 async function buscarCandidatos(workspaceId: string, limite: number): Promise<Candidato[]> {
+  const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`c."id"`);
   const filas = await prisma.$queryRaw<Fila[]>`
     WITH enviados AS (
       SELECT DISTINCT ON (f."contactId") f."contactId", e."createdAt" AS enviado_en
@@ -64,6 +67,7 @@ async function buscarCandidatos(workspaceId: string, limite: number): Promise<Ca
     JOIN "Contact" c ON c."id" = en."contactId"
     WHERE c."workspaceId" = ${workspaceId}
       AND c."excludedFromCrm" = false
+      ${sinInternos}
       AND c."crmStage"::text NOT IN ('GANADO', 'PERDIDO')
       AND en.enviado_en <= NOW() - (${HORAS_DE_ESPERA} || ' hours')::interval
       AND NOT EXISTS (

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import { avisoSiNoSePuedeDescartar } from "@/features/crm/services/candado-descarte-sin-respuesta";
+import { contactoFueraDelSeguimiento, sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import type { EventoDelEmbudo } from "@/features/embudo/dominio/eventos";
 import { enSegundoPlano, registrarEventos } from "@/features/embudo/servicios/eventos";
 import { cancelarAutomaticosPendientesDelContacto, createFollow } from "@/features/seguimientos/services/follows";
@@ -120,6 +121,8 @@ async function agendarMensajeUtil(ctx: FichaConContexto, decision: Decision): Pr
 }
 
 export const MOTIVO_DESCARTE_CADENCIA = "sin_respuesta";
+/** Motivo con el que se cierra la tarea de un contacto del equipo, proveedor, interno u oculto. */
+const MOTIVO_CONTACTO_INTERNO = "contacto_interno";
 
 /**
  * Descarte por la cadencia: PERDIDO con motivo "Sin respuesta", por la misma puerta y con la misma
@@ -175,6 +178,12 @@ export async function revisarLead(conversationId: string, opciones: { ahora?: Da
   try {
     const ctx = await leerFicha(conversationId);
     if (!ctx) return null;
+    // Equipo, proveedor, numero interno u oculto del CRM: no se evalua, no se crean tareas y las
+    // abiertas se cierran (issue #69).
+    if (await contactoFueraDelSeguimiento(ctx.workspaceId, ctx.contactId)) {
+      await cerrarTareasDeContactoInterno(conversationId, ctx, opciones.ahora ?? new Date());
+      return null;
+    }
     const config = await leerConfigSeguimiento(ctx.workspaceId);
     if (!algoPrendido(config)) return null;
     const ahora = opciones.ahora ?? new Date();
@@ -337,6 +346,32 @@ export async function revisarLead(conversationId: string, opciones: { ahora?: Da
   }
 }
 
+/**
+ * Un contacto del equipo / proveedor / interno / oculto con una tarea abierta (tarea de asesora o
+ * recuperacion): se cierra con un SIGUIENTE_ACCION "no_insistir", la misma puerta que usa un chat
+ * resuelto, y no se vuelve a mirar en una semana. Sin tarea abierta no escribe nada. Nunca lanza.
+ */
+async function cerrarTareasDeContactoInterno(conversationId: string, ctx: FichaConContexto, ahora: Date): Promise<void> {
+  try {
+    const anterior = ctx.lead?.accionDatos ?? null;
+    if (!ctx.lead) return;
+    const abierta = anterior?.accion === "tarea_asesora" && anterior?.modo === "activo";
+    if (abierta) {
+      await registrarEventos({ workspaceId: ctx.workspaceId, conversationId: conversationId, contactId: ctx.contactId, channelId: ctx.channelId }, [
+        {
+          tipo: "SIGUIENTE_ACCION",
+          origen: "motor",
+          createdAt: ahora,
+          datos: { accion: "no_insistir", motivo: MOTIVO_CONTACTO_INTERNO, modo: "activo", prioridad: null, vence: null, clave: MOTIVO_CONTACTO_INTERNO },
+        },
+      ]);
+    }
+    await prisma.embudoLead.updateMany({ where: { conversationId: conversationId }, data: { revisarEn: new Date(ahora.getTime() + 7 * 86_400_000) } });
+  } catch (error) {
+    anotarError("no se pudo cerrar la tarea de un contacto interno", error, { conversationId: conversationId });
+  }
+}
+
 /** Las llamadas registradas del contacto (CallAttempt) de los últimos 30 días. */
 async function leerLlamadas(workspaceId: string, contactId: string) {
   const filas = await prisma.callAttempt.findMany({
@@ -439,6 +474,7 @@ export async function barrerRecuperacion(workspaceId: string, config: ConfigSegu
   try {
     const desde = new Date(ahora.getTime() - (rc.horas * 3_600_000 + rc.diasMaximos * 86_400_000));
     const hasta = new Date(ahora.getTime() - rc.horas * 3_600_000);
+    const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`ct."id"`);
     const candidatos = await prisma.$queryRaw<Array<{ id: string; revisarEn: Date | null; motivo: string | null }>>(Prisma.sql`
       WITH charlas AS MATERIALIZED (
         SELECT c."id",
@@ -449,6 +485,8 @@ export async function barrerRecuperacion(workspaceId: string, config: ConfigSegu
           JOIN "WhatsAppChannel" w ON w."id" = c."channelId"
          WHERE c."workspaceId" = ${workspaceId}
            AND ct."crmStage"::text NOT IN ('GANADO', 'PERDIDO')
+           AND ct."excludedFromCrm" = false
+           ${sinInternos}
            ${SQL_CHAT_ABIERTO}
            AND (w."metadata"->>'agenteV3') = 'true'
            AND c."lastMessageAt" >= ${desde}

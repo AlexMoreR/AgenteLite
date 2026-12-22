@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { SQL_CHAT_ABIERTO } from "@/lib/chat-resuelto-sql";
 import { prisma } from "@/lib/prisma";
 
@@ -93,6 +94,7 @@ async function leerTareas(input: {
   // "Llamar solo las de 7 días o menos" (config en memoria: no va a la base en cada pedido).
   const config = await leerConfigSeguimiento(input.workspaceId).catch(() => null);
   const corte = config ? corteDeLaConfig(config) : null;
+  const sinInternos = await sqlSinContactosInternos(input.workspaceId, Prisma.sql`ct."id"`);
   const filas = await prisma.$queryRaw<Fila[]>(Prisma.sql`
     SELECT l."conversationId", ct."name" AS "nombre", ct."phoneNumber" AS "telefono", l."tareaPrioridad", l."tareaVence",
            l."accionDatos", l."temperatura", l."productoInteres", c."assignedToUserId" AS "asesoraId", u."name" AS "asesoraNombre",
@@ -107,6 +109,8 @@ async function leerTareas(input: {
        AND l."accion" = 'tarea_asesora'
        AND l."exterior" = false
        AND ct."crmStage"::text NOT IN ('GANADO', 'PERDIDO')
+       AND ct."excludedFromCrm" = false
+       ${sinInternos}
        ${SQL_CHAT_ABIERTO}
        AND (l."tareaVence" IS NULL OR l."tareaVence" <= ${input.hasta})
        ${input.soloActivas ? Prisma.sql`AND l."accionDatos"->>'modo' = 'activo'` : Prisma.empty}
