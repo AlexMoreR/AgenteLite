@@ -41,7 +41,7 @@ import { anotarSeguimientosApagados, revisarApagadoDelChat } from "@/features/se
 import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motores-viejos";
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { revisarDiaSiguienteAlEnviar } from "@/features/seguimiento-inteligente/servicios/dia-siguiente-al-enviar";
-import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarAntesDeEnviar, revisarPuertaDelAgente } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { revisarTextosAlEnviar } from "@/features/seguimientos/services/revisor-al-enviar";
 import {
   marcaDelSeguimiento,
@@ -2350,7 +2350,7 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
       }
       // Lo que programó el agente se revisa otra vez al salir (issue 67).
       if (esFollowDelAgente(follow.name)) {
-        const problema = revisarAntesDeEnviar(contenido ?? "", "")[0]
+        const problema = revisarPuertaDelAgente(contenido ?? "", "")[0]
           ?? (await revisarTextosAlEnviar({ workspaceId: follow.workspaceId, contactId: follow.contactId, textos: [contenido] }));
         if (problema) return frenarPorElRevisor(follow, actions, action, problema, clase);
       }

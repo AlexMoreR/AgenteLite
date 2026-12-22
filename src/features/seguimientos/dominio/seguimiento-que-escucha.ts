@@ -146,6 +146,8 @@ export type RevisionDelSeguimiento = {
   textoAgendado?: string | null;
   /** El saludo que toca por la hora de Colombia (saludoDeLaHora). Ausente = no se revisa el saludo. */
   saludoQueToca?: string | null;
+  /** El Agente de seguimientos con instrucciones del dueño: se revisa con las suyas, no con los candados del texto global. */
+  mandanLasDelDueno?: boolean;
 };
 
 /**
@@ -192,6 +194,7 @@ function problemaDelSaludo(texto: string, saludoQueToca: string | null | undefin
  * en revisarPropuestaDeLaIA: los textos de respaldo (como el cierre de apartar) no las cumplen.
  */
 export function revisarSeguimiento(texto: string, contexto: RevisionDelSeguimiento): string[] {
+  if (contexto.mandanLasDelDueno) return revisarConLasInstruccionesDelDueno(texto, contexto);
   const limpio = sinNegrita(texto);
   if (!limpio) return ["está vacío"];
 
@@ -225,16 +228,20 @@ export function revisarSeguimiento(texto: string, contexto: RevisionDelSeguimien
   // Lo que un seguimiento automatico nunca promete: envio gratis, llegada, pago o contraentrega.
   problemas.push(...revisarAntesDeEnviar(limpio, contexto.textoAgendado ?? null));
 
+  problemas.push(...problemasDeCifras(limpio, contexto));
+
+  return [...new Set(problemas)];
+}
+
+/** Precios, cifras y fechas que no están ni en el libro (o las instrucciones) ni en la conversación. */
+function problemasDeCifras(limpio: string, contexto: RevisionDelSeguimiento): string[] {
   const fuente = [contexto.textoDelLibro ?? "", ...contexto.conversacion.map((l) => l.texto)].join("\n");
   const indice = indiceDeLaFuente(fuente);
   // El "50 %" del cierre de apartar es la regla del anticipo, no una cifra inventada. Solo esa forma:
   // "50 mil" sigue siendo un precio y se revisa.
-  for (const dato of cifrasYFechas(limpio.replace(/\b50\s?%/g, " "))) {
-    const esta = dato.variantes.some((v) => indice.digitos.has(v) || indice.palabras.has(v));
-    if (!esta) problemas.push(`trae «${dato.muestra}», que no está ni en el libro ni en la conversación`);
-  }
-
-  return [...new Set(problemas)];
+  return cifrasYFechas(limpio.replace(/\b50\s?%/g, " "))
+    .filter((dato) => !dato.variantes.some((v) => indice.digitos.has(v) || indice.palabras.has(v)))
+    .map((dato) => `trae «${dato.muestra}», que no está ni en el libro ni en la conversación`);
 }
 
 /**
@@ -258,6 +265,8 @@ const LO_QUE_NO_SE_SUPONE: { patron: RegExp; palabra: string }[] = [
   { patron: /\bconsultorios?\b/, palabra: "consultorio" },
 ];
 
+const EMPIEZA_COMO_ANUNCIO = /^(hola )?(me interesa el|quiero (mas )?informacion|quisiera (mas )?informacion|me gustaria (mas )?informacion)\b/;
+
 /** El primer mensaje que llega de un anuncio de Meta (texto predefinido): no es algo que el cliente haya dicho. */
 function esTextoDelAnuncio(texto: string): boolean {
   const t = normalizar(texto);
@@ -276,7 +285,7 @@ export function problemasDeTrato(texto: string, conversacion: Linea[]): string[]
   const primera = delCliente[0];
   const suyas = normalizar(
     delCliente
-      .filter((l) => !(l === primera && esTextoDelAnuncio(l.texto)))
+      .filter((l) => !(l === primera && esTextoDelAnuncio(l.texto)) && !EMPIEZA_COMO_ANUNCIO.test(normalizar(l.texto)))
       .map((l) => l.texto)
       .join("\n"),
   );
@@ -349,11 +358,42 @@ function problemasDeLaPropuesta(texto: string): string[] {
   return problemas;
 }
 
+const SALUDOS_EN_EL_TEXTO = /\b(hola|holi|buen dia|buenos dias|buenas tardes|buenas noches)\b/g;
+
+/**
+ * El Agente de seguimientos con instrucciones del dueño (Alexander, 22-dic-2026): mandan las suyas. No van los candados del
+ * texto global de siempre (pregunta por el proyecto, negrita, no pedir apartar, no hablar de envío ni de pago). Queda: no
+ * inventar precios, envíos ni fechas, más lo que sus propias instrucciones prohíben (apelativos, supuestos, saludo, una sola
+ * pregunta, máximo 2 líneas) y no repetir un mensaje idéntico.
+ */
+export function revisarConLasInstruccionesDelDueno(texto: string, contexto: RevisionDelSeguimiento): string[] {
+  const limpio = sinNegrita(texto);
+  if (!limpio) return ["está vacío"];
+  const problemas: string[] = [];
+  const lineas = contarLineas(limpio);
+  if (lineas > LINEAS_MAXIMAS) problemas.push(`tiene ${lineas} líneas (máximo ${LINEAS_MAXIMAS})`);
+  if ((limpio.match(/\?/g) ?? []).length > 1) problemas.push("hace más de una pregunta");
+  const igual = normalizar(limpio);
+  if (contexto.yaEnviados.some((enviado) => normalizar(sinNegrita(enviado)) === igual)) problemas.push("es igual a un seguimiento ya enviado");
+
+  problemas.push(...problemasDeTrato(limpio, contexto.conversacion));
+  if ((igual.match(SALUDOS_EN_EL_TEXTO) ?? []).length > 1) problemas.push("saluda dos veces: un solo saludo");
+  const saludo = problemaDelSaludo(limpio, contexto.saludoQueToca);
+  if (saludo) problemas.push(saludo);
+
+  // Envíos inventados: el valor del envío, gratis o incluido, promesas de llegada y contraentrega fuera del Combo.
+  problemas.push(...problemasConElLibro(limpio, contexto.producto ?? null));
+  problemas.push(...revisarPuertaDelAgente(limpio, contexto.textoAgendado ?? null));
+  problemas.push(...problemasDeCifras(limpio, contexto));
+  return [...new Set(problemas)];
+}
+
 /**
  * La revision de una propuesta de la IA: la de todo seguimiento (revisarSeguimiento) mas las reglas
  * del texto de la IA (negrita, pregunta corta, no pedir apartar). Vacio = puede salir.
  */
 export function revisarPropuestaDeLaIA(texto: string, contexto: RevisionDelSeguimiento): string[] {
+  if (contexto.mandanLasDelDueno) return revisarConLasInstruccionesDelDueno(texto, contexto);
   const problemas = revisarSeguimiento(texto, contexto);
   if (problemas.includes("está vacío")) return problemas;
   return [...new Set([...problemas, ...problemasDeLaPropuesta(texto)])];
@@ -515,6 +555,16 @@ function hablaDelPago(texto: string): boolean {
  * V3). `textoAgendado` es lo que estaba programado: si ya hablaba de la llegada, del pago o de la
  * contraentrega, ese tema puede salir; "gratis" no sale nunca.
  */
+export function revisarPuertaDelAgente(texto: string, textoAgendado: string | null | undefined): string[] {
+  const t = paraLaPuerta(texto ?? "");
+  if (!t) return [];
+  const problemas = SIEMPRE_PROHIBIDO.filter(({ patron }) => patron.test(t)).map(({ problema }) => problema);
+  if (hablaDeLlegada(texto) && !hablaDeLlegada(textoAgendado ?? "")) {
+    problemas.push("promete que le llega o a qué ciudades enviamos: no inventes envíos");
+  }
+  return problemas;
+}
+
 export function revisarAntesDeEnviar(texto: string, textoAgendado: string | null | undefined): string[] {
   const t = paraLaPuerta(texto ?? "");
   if (!t) return [];
@@ -1125,6 +1175,8 @@ export function elegirTexto(
     textoDelLibro: [input.textoDelLibro ?? "", input.producto ?? ""].join("\n"),
     producto: input.producto,
     textoAgendado: input.textoAgendado ?? input.textoFijo,
+    saludoQueToca: input.saludoQueToca,
+    mandanLasDelDueno: input.mandanLasDelDueno,
   };
 
   for (const propuesta of input.propuestas.slice(0, INTENTOS_MAXIMOS)) {
@@ -1132,6 +1184,9 @@ export function elegirTexto(
     if (!problemas.length) return { enviar: true, texto: propuesta.trim(), origen: "ia", descartados };
     descartados.push({ texto: propuesta, problemas });
   }
+
+  // Con las instrucciones del dueño no salen los textos de respaldo (preguntaban la fecha aunque él pidiera la ciudad).
+  if (input.mandanLasDelDueno) return { enviar: false, motivo: "ningún texto de la IA cumplió", descartados };
 
   const dicho = loQueDijoElCliente(input.conversacion);
   const delProyecto = preguntaDelProyecto(dicho);

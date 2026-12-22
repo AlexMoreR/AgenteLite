@@ -97,14 +97,14 @@ test("las instrucciones del dueño entran al pedido antes de las reglas fijas", 
   assert.ok(bloque);
   assert.match(bloque, /INSTRUCCIONES DEL DUEÑO/);
   assert.match(bloque, /Háblale de tú, corto, con un emoji\./);
-  assert.match(bloque, /nunca sobre los candados/);
+  assert.match(bloque, /mandan sobre todo lo demás/);
   assert.equal(bloqueDeInstrucciones("   "), null);
   assert.equal(bloqueDeInstrucciones(null), null);
   assert.deepEqual(erroresDeLasInstrucciones("a".repeat(INSTRUCCIONES_MAXIMAS)), []);
   assert.equal(erroresDeLasInstrucciones("a".repeat(INSTRUCCIONES_MAXIMAS + 1)).length, 1);
 });
 
-test("el redactor recibe las instrucciones, la etapa y los candados al final", () => {
+test("con instrucciones del dueño el redactor no recibe el texto global: solo formato y el candado de no inventar", () => {
   const pedido = armarPedidoDelAgente({
     lineas: [
       { de: "cliente", texto: "¿Envían a Pasto?", en: new Date("2026-12-12T15:00:00Z") },
@@ -120,9 +120,10 @@ test("el redactor recibe las instrucciones, la etapa y los candados al final", (
     puedeMandarFoto: true,
   });
   const lugarDeLasInstrucciones = pedido.instrucciones.indexOf("dile siempre el nombre del producto");
-  const lugarDeLosCandados = pedido.instrucciones.indexOf(CANDADOS[0]);
   assert.ok(lugarDeLasInstrucciones >= 0);
-  assert.ok(lugarDeLosCandados > lugarDeLasInstrucciones, "los candados van después de las instrucciones");
+  assert.ok(pedido.instrucciones.indexOf("ÚNICO CANDADO") > lugarDeLasInstrucciones, "el candado va después de las instrucciones");
+  // Los candados del texto global no van (solo se parece el de "responde solo con el texto").
+  assert.doesNotMatch(pedido.instrucciones, /No hables del envío|SU PROYECTO|ya lo pagó|ya pagó/);
   assert.match(pedido.instrucciones, /ETAPA 2 · Conversó y se calló/);
   assert.match(pedido.instrucciones, /\[FOTO\]/);
   assert.match(pedido.contexto, /ETAPA DEL CHAT: 2/);

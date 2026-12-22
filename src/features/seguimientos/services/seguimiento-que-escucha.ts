@@ -15,6 +15,7 @@ import {
   parecido,
   quitarTemaDeEnvioYPago,
   revisarAntesDeEnviar,
+  revisarPuertaDelAgente,
   revisarPropuestaDeLaIA,
   saludoDeLaHora,
   type RevisionDelSeguimiento,
@@ -639,6 +640,7 @@ export async function redactarSeguimientoDelAgente(input: {
       guiaDelPaso: input.orden ? null : (input.guiaDelPaso ?? null),
     });
     const guiaAgendada = input.orden ? "" : (input.guiaDelPaso?.texto ?? "");
+    const mandanLasDelDueno = Boolean(instruccionesDelAgente?.trim());
     const revision: RevisionDelSeguimiento = {
       conversacion: chat.lineas,
       yaEnviados: yaEnviados.textos,
@@ -647,7 +649,10 @@ export async function redactarSeguimientoDelAgente(input: {
       // Sin texto agendado ninguna promesa de envío, llegada, pago o contraentrega es válida; la guía del paso cuenta como agendado.
       textoAgendado: guiaAgendada,
       saludoQueToca: saludo,
+      mandanLasDelDueno,
     };
+    // Los precios que el dueño escribió en sus instrucciones no son inventados.
+    if (mandanLasDelDueno) revision.textoDelLibro += "\n" + instruccionesDelAgente;
     const fotos: boolean[] = [];
     const fallas: string[] = [];
     const flujos = input.flujosPosibles?.length
@@ -669,7 +674,7 @@ export async function redactarSeguimientoDelAgente(input: {
     }
     const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
     if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
-    if (revisarAntesDeEnviar(elegido.texto, guiaAgendada).length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
+    if ((mandanLasDelDueno ? revisarPuertaDelAgente : revisarAntesDeEnviar)(elegido.texto, guiaAgendada).length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
     const indice = propuestas.indexOf(elegido.texto);
     const foto = input.puedeMandarFoto && fotos[indice] === true;
     return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto, flujo: flujos?.elegidos[indice] ?? null };

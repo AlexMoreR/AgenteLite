@@ -20,7 +20,7 @@ export function bloqueDeInstrucciones(texto: string | null | undefined): string 
   const limpio = limpiarInstrucciones(texto ?? "");
   if (!limpio) return null;
   return [
-    "INSTRUCCIONES DEL DUEÑO PARA ESTE AGENTE (léelas antes de escribir; mandan sobre tu estilo, nunca sobre los candados del final):",
+    "INSTRUCCIONES DEL DUEÑO PARA ESTE AGENTE (léelas antes de escribir; mandan sobre todo lo demás; no se puede inventar precios, envíos ni fechas):",
     limpio,
   ].join("\n");
 }

@@ -5,7 +5,7 @@ import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { revisarApagadoDelChat } from "@/features/seguimientos/services/apagado";
 import { cancelPendingFollowsByContact, createFollow } from "@/features/seguimientos/services/follows";
 import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
-import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarPuertaDelAgente } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { PREFIJO_FOLLOW_DE_ORDEN } from "@/lib/anti-bloqueo/reglas";
 import { revisarAntiBloqueo, marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
 import { recordConversationActivity } from "@/lib/conversation-activity";
@@ -622,7 +622,7 @@ export async function armarElMensaje(
   if (redactado.texto === "") return { motivo: "la IA no escribió texto: no se manda nada" };
   if (redactado.foto && foto) {
     const texto = `*${foto.nombre}*${foto.precio ? ` - ${foto.precio}` : ""}\n${redactado.texto}`;
-    if (revisarAntesDeEnviar(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
+    if (revisarPuertaDelAgente(texto, "").length === 0) return { tipo: "foto", imageUrl: foto.imageUrl, texto };
     return { motivo: "la puerta de envío rechazó el texto de la foto: no se manda nada" };
   }
   return { tipo: "texto", texto: redactado.texto };

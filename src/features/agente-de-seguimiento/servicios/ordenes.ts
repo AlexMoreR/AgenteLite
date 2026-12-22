@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { hoyEnBogota } from "@/features/agentes-de-area/dominio/reglas";
 import { createFollow } from "@/features/seguimientos/services/follows";
-import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarPuertaDelAgente } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
 import { redactarSeguimientoDelAgente } from "@/features/seguimientos/services/seguimiento-que-escucha";
 import { PREFIJO_FOLLOW_DE_ORDEN } from "@/lib/anti-bloqueo/reglas";
 import { marcarEnvioAutomatico } from "@/lib/anti-bloqueo/servicio";
@@ -503,7 +503,7 @@ async function enviar(input: { followId: string; workspaceId: string; texto: str
   if (motivo) return cancelar(motivo);
   if (ultimaAsesora && ultimaAsesora.getTime() > (mensaje.orden.confirmadaEn ?? mensaje.creadoEn).getTime()) return cancelar("la asesora le escribió después de la orden");
   // La puerta de siempre, también por si alguien editó el texto ya programado: ni envío gratis, ni pagos, ni promesas.
-  const problemas = revisarAntesDeEnviar(texto, "");
+  const problemas = revisarPuertaDelAgente(texto, "");
   if (problemas.length) return cancelar(`el texto no pasa la revisión: ${problemas[0]}`.slice(0, 300));
   const problema = await revisarTextosAlEnviar({ workspaceId, contactId: chat.contactId, textos: [texto] });
   if (problema) return cancelar(`el texto no pasa la revisión: ${problema}`.slice(0, 300));
