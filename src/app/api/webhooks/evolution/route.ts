@@ -61,6 +61,7 @@ import { etapaAlAsignar } from "@/lib/etapa-automatica-crm";
 import { prisma } from "@/lib/prisma";
 import { avisarAsesorPorWhatsApp, esNumeroDelEquipo } from "@/features/agente-v3/servicios/avisos";
 import { responderConElRedactor } from "@/features/agente-v3/servicios/redactor";
+import { buscarEnvioParaElV3 } from "@/features/agente-v3/servicios/envio-gestion";
 import {
   buscarFlujoDeLaLinea,
   resultadoParaElMotor,
@@ -3346,6 +3347,8 @@ export async function POST(request: NextRequest) {
         avisarAsesor: avisarAsesorDelV3,
         // Issue #50: con «Datos antes de la asesora» prendido, tras la ciudad se pide el formulario.
         pedirDatosDeCotizacion: async () => (await leerConfigDeDatosAntes(channel.workspaceId)).activo,
+        // Issue #65: la ciudad que dijo la clienta, con envío y total desde Gestión (nunca lanza).
+        buscarEnvio: (ciudad, productoId) => buscarEnvioParaElV3(channel.workspaceId, ciudad, productoId),
         cambiarEtapa: async (etapa) => {
           await cambiarEtapaDesdeV3({
             workspaceId: channel.workspaceId,

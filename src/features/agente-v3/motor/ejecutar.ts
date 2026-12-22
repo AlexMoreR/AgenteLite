@@ -22,6 +22,7 @@ import { decidir, siguienteEstado, type EstadoDeLaCharla } from "./decidir";
 import { mandarRespaldo, TITULO_FICHA_CAMILLA, type ResultadoDelRespaldo } from "./respaldo";
 import { fotoDelClienteReciente, type MensajeReciente } from "./foto-y-precio";
 import { guardarEstado, leerEstado } from "./estado";
+import { accionesConEnvio, type BusquedaDeEnvio } from "./envio-por-ciudad";
 import type { Accion, LibroDeReglas, ReglaV3 as Regla } from "../domain/reglas";
 
 /**
@@ -94,6 +95,11 @@ export type Herramientas = {
    * formulario de cotización en vez de pasar el chat a una asesora. Opcional: sin esto, todo igual que antes.
    */
   pedirDatosDeCotizacion?: () => Promise<boolean>;
+  /**
+   * Issue #65: busca la ciudad que dijo la clienta en Gestión (envío y total del producto de la charla).
+   * Devuelve null si Gestión no responde. Opcional: sin esto, la regla de la ciudad pasa a la asesora como antes.
+   */
+  buscarEnvio?: (ciudad: string, productoId: string | null) => Promise<BusquedaDeEnvio | null>;
   cambiarEtapa: (etapa: string) => Promise<void>;
   pausarIa: () => Promise<void>;
   /** Cuando la regla dice "que conteste la IA": recibe la guía escrita en el libro. */
@@ -472,9 +478,20 @@ async function evaluar(
   });
 
   const decision = decidir({ libro, mensaje: input.mensaje, estado, intencionesReconocidas, fotoDelCliente });
+  // Issue #65: con la ciudad, primero el envío y el total de Gestión; recién ahí la asesora.
+  const buscarEnvio = input.herramientas.buscarEnvio;
+  const conEnvio = await accionesConEnvio(
+    decision.regla,
+    decision.acciones,
+    input.mensaje,
+    buscarEnvio ? (ciudad) => buscarEnvio(ciudad, estado.productoActivo) : undefined,
+  );
   const acciones = [
     ...decision.saludo,
-    ...(await accionesConFormulario(decision.regla, decision.acciones, input.herramientas.pedirDatosDeCotizacion)),
+    // Si el envío ya salió, no se manda además el formulario del #50.
+    ...(conEnvio.respondio
+      ? conEnvio.acciones
+      : await accionesConFormulario(decision.regla, conEnvio.acciones, input.herramientas.pedirDatosDeCotizacion)),
   ];
   traza.intenciones = [...intencionesReconocidas];
   traza.tiposDeAccion = acciones.map((accion) => accion.tipo);
