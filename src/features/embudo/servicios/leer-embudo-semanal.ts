@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { CacheConTtl } from "@/lib/cache-en-memoria";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -77,6 +78,7 @@ async function cargarSemana(workspaceId: string, lunes: string): Promise<Lectura
   const empezo = Date.now();
   const { inicio, fin } = rangoDeSemana(lunes);
 
+  const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`ct."id"`);
   const filas = await prisma.$queryRaw<FilaLead[]>(Prisma.sql`
     WITH cand AS MATERIALIZED (
       SELECT DISTINCT m."conversationId"
@@ -113,6 +115,7 @@ async function cargarSemana(workspaceId: string, lunes: string): Promise<Lectura
     LEFT JOIN "User" u ON u."id" = l."assignedToUserId"
     LEFT JOIN "EmbudoLead" el ON el."conversationId" = l."id"
     WHERE ct."excludedFromCrm" = false AND COALESCE(el."exterior", false) = false
+    ${sinInternos}
   `);
 
   const ids = filas.map((fila) => fila.id);

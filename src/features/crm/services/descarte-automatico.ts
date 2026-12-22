@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
 import { prisma } from "@/lib/prisma";
 import { recordConversationActivity } from "@/lib/conversation-activity";
 
@@ -97,6 +98,7 @@ export async function guardarBanderaDeDescarte(workspaceId: string, encendido: b
  * se corrija y la otra no.
  */
 async function buscarCandidatos(workspaceId: string, tope: number): Promise<CandidatoAlDescarte[]> {
+  const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`c."id"`);
   return prisma.$queryRaw<CandidatoAlDescarte[]>`
     WITH candidatos AS (
       SELECT c."id"        AS "contactId",
@@ -107,6 +109,7 @@ async function buscarCandidatos(workspaceId: string, tope: number): Promise<Cand
       FROM "Contact" c
       WHERE c."workspaceId" = ${workspaceId}
         AND c."excludedFromCrm" = false
+        ${sinInternos}
         AND c."crmStage"::text IN (${ETAPAS_SQL})
     )
     SELECT ca."contactId", ca.nombre, ca.etapa,

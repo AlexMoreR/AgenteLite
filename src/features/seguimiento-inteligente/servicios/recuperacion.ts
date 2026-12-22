@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import { avisoSiNoSePuedeDescartar } from "@/features/crm/services/candado-descarte-sin-respuesta";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
 import { registrarEventos } from "@/features/embudo/servicios/eventos";
 import { cancelarAutomaticosPendientesDelContacto } from "@/features/seguimientos/services/follows";
 import { recordConversationActivity } from "@/lib/conversation-activity";
@@ -388,6 +389,7 @@ async function leerRecuperaciones(input: { workspaceId: string; asesoraId?: stri
   // "Llamar solo las de 7 días o menos": las tareas con el cliente callado hace más van a reactivación.
   const config = await leerConfigSeguimiento(input.workspaceId).catch(() => null);
   const corte = config ? corteDeLaConfig(config) : null;
+  const sinInternos = await sqlSinContactosInternos(input.workspaceId, Prisma.sql`ct."id"`);
   const filas = await prisma.$queryRaw<FilaRec[]>(Prisma.sql`
     SELECT l."conversationId", c."contactId", c."channelId", ct."name" AS "nombre", ct."phoneNumber" AS "telefono", ct."metadata",
            l."accion", l."tareaPrioridad", l."tareaVence", l."accionDatos", l."productoInteres",
@@ -401,6 +403,8 @@ async function leerRecuperaciones(input: { workspaceId: string; asesoraId?: stri
        AND l."accionDatos"->>'motivo' = ${MOTIVO_RECUPERACION}
        AND l."accionDatos"->>'modo' = 'activo'
        AND ct."crmStage"::text NOT IN ('GANADO', 'PERDIDO')
+       AND ct."excludedFromCrm" = false
+       ${sinInternos}
        ${SQL_CHAT_ABIERTO}
        ${filtroSinReactivar(corte)}
        ${input.fases?.length ? Prisma.sql`AND l."accionDatos"->>'toque' IN (${Prisma.join(input.fases)})` : Prisma.empty}

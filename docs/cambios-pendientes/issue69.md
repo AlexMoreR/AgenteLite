@@ -1,0 +1,2 @@
+## Advertencias de operación
+- `seguimiento_sin_internos`: los contactos con etiqueta EQUIPO o PROVEEDOR, los números internos (avisos y líneas del negocio) y los ocultos del CRM no entran a la recuperación 72 h, las tareas de Mi día, los chats sin etapa, el descarte, el agente de seguimientos ni los conteos del embudo; sus tareas abiertas se cierran al revisarlas y al cambiar sus etiquetas. La lista de internos se guarda un minuto, salvo al cambiar etiquetas desde el chat (se renueva al instante).

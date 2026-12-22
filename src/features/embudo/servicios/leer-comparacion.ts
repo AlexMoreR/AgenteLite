@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { CacheConTtl } from "@/lib/cache-en-memoria";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -73,6 +74,7 @@ export function leerLeadsParaComparar(workspaceId: string, desde: string, hasta:
 async function cargar(workspaceId: string, desde: string, hasta: string): Promise<LeadParaComparar[]> {
   const inicio = new Date(`${desde}T00:00:00.000-05:00`);
   const fin = new Date(`${sumarDiasBogota(hasta, 1)}T00:00:00.000-05:00`);
+  const sinInternos = await sqlSinContactosInternos(workspaceId, Prisma.sql`ct."id"`);
   const filas = await prisma.$queryRaw<FilaComparar[]>(Prisma.sql`
     SELECT el."conversationId" AS "id", el."channelId" AS "canalId", w."name" AS "canal", el."entradaEn",
            el."anuncioId", el."anuncioTitulo", el."productoEntrada", el."productoActual", el."productoInteres",
@@ -104,6 +106,7 @@ async function cargar(workspaceId: string, desde: string, hasta: string): Promis
       AND el."entradaEn" >= ${inicio} AND el."entradaEn" < ${fin}
       AND el."exterior" = false
       AND ct."excludedFromCrm" = false
+      ${sinInternos}
   `);
 
   return filas.map((fila): LeadParaComparar => {
