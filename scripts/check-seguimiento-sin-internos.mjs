@@ -94,7 +94,10 @@ const mocks = {
   "./config": { leerConfigSeguimiento: async () => { throw new Error("sin config en la prueba"); } },
 };
 
-const internos = cargar("src/features/chats/services/contactos-internos.ts", mocks);
+const internos = {
+  ...cargar("src/features/chats/services/contactos-internos.ts", mocks),
+  ...cargar("src/features/chats/services/contactos-fuera-del-seguimiento.ts", mocks),
+};
 const rec = cargar("src/features/seguimiento-inteligente/servicios/recuperacion.ts", mocks);
 const tar = cargar("src/features/seguimiento-inteligente/servicios/tareas.ts", mocks);
 
@@ -162,7 +165,7 @@ await prueba("las demas lecturas del seguimiento usan el mismo filtro (una sola 
   ];
   for (const archivo of archivos) {
     const texto = fs.readFileSync(archivo, "utf8");
-    assert.match(texto, /idsDeContactosInternos|sqlSinContactosInternos|contactoFueraDelSeguimiento/, archivo);
+    assert.match(texto, /contactos-fuera-del-seguimiento/, archivo);
   }
 });
 

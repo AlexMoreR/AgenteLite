@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 
-import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { SQL_CHAT_ABIERTO } from "@/lib/chat-resuelto-sql";
 import { prisma } from "@/lib/prisma";
 

@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { CacheConTtl } from "@/lib/cache-en-memoria";
-import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 
 import type { CambioDePaso } from "../dominio/eventos";

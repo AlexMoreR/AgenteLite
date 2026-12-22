@@ -1,4 +1,4 @@
-import { idsDeContactosInternos, sqlSinInternos } from "@/features/chats/services/contactos-internos";
+import { idsDeContactosInternos, sqlSinInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { Prisma } from "@prisma/client";
 import { WHERE_CHAT_ABIERTO } from "@/lib/chat-resuelto-sql";
 import { prisma } from "@/lib/prisma";

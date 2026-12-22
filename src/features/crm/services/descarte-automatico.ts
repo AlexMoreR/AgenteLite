@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
-import { sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
+import { sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 import { recordConversationActivity } from "@/lib/conversation-activity";
 

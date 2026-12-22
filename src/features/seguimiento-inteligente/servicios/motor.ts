@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { registrarCambioDeEtapa } from "@/lib/historial-etapa";
 import { avisoSiNoSePuedeDescartar } from "@/features/crm/services/candado-descarte-sin-respuesta";
-import { contactoFueraDelSeguimiento, sqlSinContactosInternos } from "@/features/chats/services/contactos-internos";
+import { contactoFueraDelSeguimiento, sqlSinContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import type { EventoDelEmbudo } from "@/features/embudo/dominio/eventos";
 import { enSegundoPlano, registrarEventos } from "@/features/embudo/servicios/eventos";
 import { cancelarAutomaticosPendientesDelContacto, createFollow } from "@/features/seguimientos/services/follows";

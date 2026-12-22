@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
 import { getClientWorkspaceAccessForUserCached } from "@/lib/client-workspace-access";
-import { idsDeContactosInternos } from "@/features/chats/services/contactos-internos";
+import { idsDeContactosInternos } from "@/features/chats/services/contactos-fuera-del-seguimiento";
 import { prisma } from "@/lib/prisma";
 
 /**
