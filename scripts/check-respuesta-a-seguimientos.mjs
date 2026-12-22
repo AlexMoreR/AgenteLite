@@ -118,7 +118,7 @@ await prueba("no cuenta a quien no había respondido la bienvenida, ni los manua
   });
 });
 
-await prueba("un seguimiento sin respuesta cuyas 24 h no han pasado queda pendiente; fuera del rango no cuenta", () => {
+await prueba("un seguimiento cuyas 24 h no han pasado no cuenta, aunque ya haya respondido (22-dic-2026); fuera del rango no cuenta", () => {
   const ahora = en(5 * HORA);
   const r = medir({
     seguimientos: [seguimiento("a", 0), seguimiento("b", 0), seguimiento("fuera", -3 * 24 * HORA)],
@@ -130,9 +130,10 @@ await prueba("un seguimiento sin respuesta cuyas 24 h no han pasado queda pendie
     ahora,
     rango: { desde: "2026-11-03", hasta: "2026-11-03" },
   });
-  assert.equal(r.no_se_cuentan.todavia_sin_24_horas, 1);
-  assert.equal(r.total.envios, 1);
-  assert.equal(r.total.respondieron, 1);
+  // Antes contaba al que ya respondió y dejaba afuera al que todavía esperaba: el % salía inflado.
+  assert.equal(r.no_se_cuentan.todavia_sin_24_horas, 2);
+  assert.equal(r.total.envios, 0);
+  assert.equal(r.total.respondieron, 0);
 });
 
 await prueba("con 30 envíos o más da el % con un decimal, y la diferencia en puntos", () => {

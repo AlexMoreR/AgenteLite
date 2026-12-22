@@ -235,7 +235,8 @@ export function medirRango(input: {
       const respondio = mensajes.some(
         (m) => m.direction === "INBOUND" && TIPOS_DE_RESPUESTA.has(m.type) && m.createdAt.getTime() > en && m.createdAt.getTime() <= limite,
       );
-      if (!respondio && !siguiente && en + VENTANA_DE_RESPUESTA_MS > input.ahora.getTime()) {
+      // Solo cuentan los que ya cumplieron sus 24 h, respondidos o no (22-dic-2026): si no, el % sale inflado.
+      if (en + VENTANA_DE_RESPUESTA_MS > input.ahora.getTime()) {
         noSeCuentan.todavia_sin_24_horas += 1;
         continue;
       }

@@ -186,6 +186,9 @@ export function revisarSeguimiento(texto: string, contexto: RevisionDelSeguimien
   // Lo que el cliente ya dijo: no se le vuelve a preguntar.
   problemas.push(...problemasConLoQueDijo(limpio, loQueDijoElCliente(contexto.conversacion)));
 
+  // Trato neutro y nada supuesto: sin "reina", sin "me contaste", sin local/espacio/estética que el cliente no escribió.
+  problemas.push(...problemasDeTrato(limpio, contexto.conversacion));
+
   // Lo que el libro prohibe: valor del envio, envio gratis sin condicion, contraentrega fuera del Combo...
   problemas.push(...problemasConElLibro(limpio, contexto.producto ?? null));
 
@@ -202,6 +205,57 @@ export function revisarSeguimiento(texto: string, contexto: RevisionDelSeguimien
   }
 
   return [...new Set(problemas)];
+}
+
+/**
+ * TRATO NEUTRO Y NADA SUPUESTO (Alexander, 22-dic-2026, chat cv7b81337f38ad86e057ae58d5: "Reina, ¿ya tienes espacio listo en
+ * Cali para la camilla?"). Las instrucciones lo prohibían y la IA lo escribía igual: ahora lo frena el código.
+ * - Ningún apelativo: no sabemos si es hombre o mujer ("reina", "amiga", "amigo", "caballero"...).
+ * - Nada de "me contaste", "me comentaste", "me dijiste": casi siempre era el texto del anuncio.
+ * - No nombra local, espacio, estética, estudio, salón, negocio ni consultorio si el cliente no escribió esa palabra.
+ *   El texto del anuncio ("Hola, me interesa el COMBO de estética (camilla, ...)") NO cuenta como algo que dijo.
+ */
+const APELATIVOS =
+  /\b(reina|reinas|reinita|amiga|amigas|amigo|amigos|amiguita|amiguito|caballero|princesa|mamita|nena|querida|querido|corazon|mi amor|mi vida)\b/;
+const LE_ATRIBUYE_LO_QUE_NO_DIJO = /\b(me|nos) (contaste|comentaste|dijiste|mencionaste|contabas|comentabas|decias)\b/;
+const LO_QUE_NO_SE_SUPONE: { patron: RegExp; palabra: string }[] = [
+  { patron: /\blocal(es)?\b/, palabra: "local" },
+  { patron: /\bespacios?\b/, palabra: "espacio" },
+  { patron: /\bestetic\w*/, palabra: "estética" },
+  { patron: /\bestudios?\b/, palabra: "estudio" },
+  { patron: /\bsalon(es)?\b/, palabra: "salón" },
+  { patron: /\bnegocios?\b/, palabra: "negocio" },
+  { patron: /\bconsultorios?\b/, palabra: "consultorio" },
+];
+
+/** El primer mensaje que llega de un anuncio de Meta (texto predefinido): no es algo que el cliente haya dicho. */
+function esTextoDelAnuncio(texto: string): boolean {
+  const t = normalizar(texto);
+  return /^(hola )?(me interesa|quiero (mas )?informacion|quisiera (mas )?informacion|me gustaria (mas )?informacion)\b/.test(t) || /\(.+\)/.test(texto);
+}
+
+export function problemasDeTrato(texto: string, conversacion: Linea[]): string[] {
+  const t = normalizar(texto);
+  const problemas: string[] = [];
+  const apelativo = t.match(APELATIVOS);
+  if (apelativo) problemas.push(`le dice «${apelativo[0]}»: saludo neutro («Buen día», «Buenas tardes», «Buenas noches»), sin apelativos`);
+  const atribuye = t.match(LE_ATRIBUYE_LO_QUE_NO_DIJO);
+  if (atribuye) problemas.push(`dice «${atribuye[0]}»: no le atribuyas al cliente cosas que dijo; nunca uses esa frase`);
+
+  const delCliente = conversacion.filter((l) => l.de === "cliente" && l.texto?.trim());
+  const primera = delCliente[0];
+  const suyas = normalizar(
+    delCliente
+      .filter((l) => !(l === primera && esTextoDelAnuncio(l.texto)))
+      .map((l) => l.texto)
+      .join("\n"),
+  );
+  for (const { patron, palabra } of LO_QUE_NO_SE_SUPONE) {
+    if (patron.test(t) && !patron.test(suyas)) {
+      problemas.push(`habla de «${palabra}» y el cliente nunca lo escribió: no supongas que tiene local, espacio o estética`);
+    }
+  }
+  return problemas;
 }
 
 /** El texto sin la negrita de WhatsApp (un asterisco entre dos letras o numeros queda un espacio). */
@@ -546,7 +600,8 @@ export function cierreDeApartar(ciudad: string): string {
  */
 export function preguntaDelProyecto(dicho: LoQueDijoElCliente): string | null {
   if (!dicho.empezando || !dicho.servicio || dicho.fecha) return null;
-  return `Hola 🙌 Me contaste que vas a montar tu espacio de *${dicho.servicio}*. ¿Ya tienes fecha para empezar a atender?`;
+  // Sin "me contaste" ni "tu espacio" (22-dic-2026): solo lo que ella escribió, el servicio.
+  return `¿Ya tienes fecha para empezar a atender con *${dicho.servicio}*?`;
 }
 
 /**
@@ -859,7 +914,7 @@ const REGLAS_ORIGINALES: { texto: string; candado: boolean }[] = [
     candado: false,
   },
   {
-    texto: `Ejemplo: si dijo que va a montar su espacio de pestañas: "Hola 🙌 Me contaste que vas a montar tu espacio de *pestañas*. ¿Ya tienes fecha para empezar a atender?". Si ya te dijo la fecha o que sigue con el plan: "¿Te ayudo a dejar tu *combo* listo para esa fecha?"`,
+    texto: `Ejemplo: si ESCRIBIÓ que va a empezar con pestañas: "¿Ya tienes fecha para empezar a atender con *pestañas*?". Si ya te dijo la fecha o que sigue con el plan: "¿Te ayudo a dejar tu *combo* listo para esa fecha?"`,
     candado: false,
   },
   {

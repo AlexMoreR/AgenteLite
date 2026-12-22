@@ -18,6 +18,8 @@ import {
   ENVIOS_A_LA_VEZ,
   saleFueraDeHorario,
   minutosDelToque,
+  minutosDelMasAvanzado,
+  respetaLaDistancia,
   toqueSaleAhora,
   inicioDelDiaEnBogota,
   prendidoEnDelInterruptor,
@@ -476,4 +478,44 @@ test("ningún seguimiento queda vencido sin salir: a su hora programada el reloj
       }
     }
   }
+});
+
+test("distancia entre pasos (22-dic-2026): entre el de 15 min y el de 1 h pasan al menos 45 minutos", () => {
+  const envio = new Date("2026-12-22T13:58:00Z");
+  const a = (min: number) => new Date(envio.getTime() + min * 60_000);
+  // El de 1 h, 7 minutos después del de 15 min: no sale (cv91eb4446280982d615f79952, 8:58 y 9:05).
+  assert.equal(respetaLaDistancia({ minutosDelToque: 60, minutosDelUltimo: 15, ultimoEnvioEn: envio, ahora: a(7) }), false);
+  assert.equal(respetaLaDistancia({ minutosDelToque: 60, minutosDelUltimo: 15, ultimoEnvioEn: envio, ahora: a(44) }), false);
+  assert.equal(respetaLaDistancia({ minutosDelToque: 60, minutosDelUltimo: 15, ultimoEnvioEn: envio, ahora: a(45) }), true);
+  // Sin seguimiento antes, sale.
+  assert.equal(respetaLaDistancia({ minutosDelToque: 60, minutosDelUltimo: null, ultimoEnvioEn: null, ahora: a(0) }), true);
+  // El de 3 d, después del de 1 h: 3 días menos 1 hora.
+  assert.equal(respetaLaDistancia({ minutosDelToque: 4320, minutosDelUltimo: 60, ultimoEnvioEn: envio, ahora: a(4320 - 61) }), false);
+  assert.equal(respetaLaDistancia({ minutosDelToque: 4320, minutosDelUltimo: 60, ultimoEnvioEn: envio, ahora: a(4320 - 60) }), true);
+});
+
+test("minutosDelMasAvanzado: el paso más avanzado que ya salió, con los tiempos de hoy", () => {
+  const tiempos = armarTiempos({
+    primeroBienvenida: { valor: 15, unidad: "min" },
+    primeroConversando: { valor: 15, unidad: "min" },
+    despues: [{ valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }],
+    perdidoDias: 8,
+  });
+  assert.equal(minutosDelMasAvanzado([21, 22], tiempos), 60);
+  assert.equal(minutosDelMasAvanzado([], tiempos), null);
+});
+
+test("chat viejo (22-dic-2026, cv18743091b92ab3945c186409): ya salió el de 1 h, no vuelve al de 15 min", () => {
+  const tiempos = armarTiempos({
+    primeroBienvenida: { valor: 15, unidad: "min" },
+    primeroConversando: { valor: 15, unidad: "min" },
+    despues: [{ valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }],
+    perdidoDias: 8,
+  });
+  const cliente = new Date("2026-12-22T01:37:00Z");
+  const ahora = new Date("2026-12-22T14:40:00Z");
+  // Sin nada visto, con 13 h de silencio sale SOLO el de 1 h (no el de 15 min y después el de 1 h).
+  assert.equal(toquePorEtapa(2, tiempos, cliente, ahora, [])?.codigo, 22);
+  // Con el de 1 h ya visto, no toca ninguno hasta el de 3 d.
+  assert.equal(toquePorEtapa(2, tiempos, cliente, ahora, [22]), null);
 });

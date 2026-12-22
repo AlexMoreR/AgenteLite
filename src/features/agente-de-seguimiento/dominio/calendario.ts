@@ -212,6 +212,33 @@ export function toquePorEtapa(
   return elegido;
 }
 
+/**
+ * LA DISTANCIA ENTRE DOS PASOS (Alexander, 22-dic-2026: chats con el de 15 min y el de 1 h a 3 y 7 minutos uno del otro).
+ * Un paso sale recién cuando, desde el último seguimiento del agente, pasó lo que separa a los dos pasos en la escalera:
+ * entre el de 15 min y el de 1 h, 45 minutos; entre el de 1 h y el de 3 d, 3 días menos 1 hora. Sin seguimiento antes, sale.
+ * `minutosDelUltimo` son los minutos del paso más avanzado que ya salió (con los tiempos de hoy).
+ */
+export function respetaLaDistancia(input: {
+  minutosDelToque: number;
+  minutosDelUltimo: number | null;
+  ultimoEnvioEn: Date | null;
+  ahora: Date;
+}): boolean {
+  if (!input.ultimoEnvioEn || input.minutosDelUltimo === null) return true;
+  const distancia = Math.max(0, input.minutosDelToque - input.minutosDelUltimo);
+  return input.ahora.getTime() - input.ultimoEnvioEn.getTime() >= distancia * MS_MINUTO;
+}
+
+/** Los minutos del paso más avanzado de estos códigos (con los tiempos de hoy); null si ninguno existe hoy. */
+export function minutosDelMasAvanzado(codigos: readonly number[], tiempos: TiemposPorEtapa): number | null {
+  let mayor: number | null = null;
+  for (const codigo of codigos) {
+    const minutos = minutosDelToque(codigo, tiempos);
+    if (minutos !== null && (mayor === null || minutos > mayor)) mayor = minutos;
+  }
+  return mayor;
+}
+
 /** Máximo un mensaje por clienta al día: ¿ya salió uno hoy (hora de Bogotá)? */
 export function yaSalioUnoHoy(enviadosEn: readonly Date[], ahora: Date): boolean {
   const desde = inicioDelDiaEnBogota(ahora).getTime();

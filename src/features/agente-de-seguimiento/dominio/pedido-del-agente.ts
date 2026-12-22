@@ -24,6 +24,13 @@ const GUIA_DE_LA_ETAPA: Record<Etapa, string> = {
   3: "ETAPA 3 · Datos o cotización enviada y se enfrió: es la más caliente. Escribe sobre su cotización o sus datos. Una asesora le mandará un audio después.",
 };
 
+/**
+ * Lo último que lee la IA (Alexander, 22-dic-2026): las instrucciones del dueño mandan sobre la guía de la etapa, la del paso
+ * (variante A/B) y los ejemplos de las reglas de abajo. Igual el revisor frena apelativos y supuestos en código.
+ */
+export const MANDA_EL_DUENO =
+  "LO QUE MANDA: si algo de lo de arriba (la etapa, el paso, un ejemplo) choca con las INSTRUCCIONES DEL DUEÑO, haz lo que dicen las instrucciones del dueño. Nunca uses apelativos (reina, amiga, amigo), nunca digas «me contaste», «me comentaste» ni «me dijiste», y no nombres local, espacio ni estética si el cliente no lo escribió.";
+
 const REGLA_DE_LA_FOTO = `Si lo mejor es mandar la foto del producto con su precio, empieza tu respuesta con ${MARCA_DE_FOTO} y sigue con una línea corta. El nombre, el precio y la foto los pone el sistema desde el catálogo: no los escribas tú.`;
 
 export function armarPedidoDelAgente(
@@ -58,7 +65,9 @@ export function armarPedidoDelAgente(
     (parte): parte is string => Boolean(parte),
   );
   return {
-    instrucciones: [...arriba, base.instrucciones].join("\n\n"),
+    instrucciones: [...arriba, base.instrucciones, instruccionesDelAgente?.trim() ? MANDA_EL_DUENO : null]
+      .filter((parte): parte is string => Boolean(parte))
+      .join("\n\n"),
     contexto: [`ETAPA DEL CHAT: ${etapa}`, base.contexto].join("\n"),
   };
 }

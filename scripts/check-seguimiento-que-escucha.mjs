@@ -249,7 +249,7 @@ await prueba("quien confirmó la compra queda con yaCompro (y el pedido lo dice)
 });
 
 await prueba("elegirTexto: la cadena de respaldo IA → cierre → texto fijo → pregunta del producto → no se manda", () => {
-  const buena = "Laura, la *beige* para Pereira te llega en 2 a 4 días hábiles 🙌 ¿Ya tienes el espacio listo?";
+  const buena = "Laura, la *beige* para Pereira te llega en 2 a 4 días hábiles 🙌 ¿Ya tienes fecha para recibirla?";
   const mala1 = "¿Pudiste ver lo que te envié?";
   const mala2 = "Laura, hoy te queda en $199.000 ¿Te la separo?";
   const fijoBueno = "¡Hola, Laura! ¿Te muestro otros colores de la camilla? 😊";
@@ -325,7 +325,7 @@ await prueba("cliente dijo 'Bogotá': se rechaza preguntar la ciudad; ya no se e
   assert.deepEqual(sq.revisarSeguimiento("A Bogotá te llega sin problema 🚚 ¿Te la separo?", REV_BOGOTA), []);
   // 6-nov-2026: no nombrar la ciudad o no pedir apartar ya no es un problema (seguimiento al proyecto).
   assert.deepEqual(sq.revisarSeguimiento("La camilla te llega sin problema 🚚 ¿Te muestro otras fotos?", REV_BOGOTA), []);
-  assert.deepEqual(sq.revisarSeguimiento("¿Ya tienes el espacio listo para la camilla?", REV_BOGOTA), []);
+  assert.deepEqual(sq.revisarSeguimiento("¿Ya tienes fecha para recibir la camilla?", REV_BOGOTA), []);
   // Y la IA, al revés, no puede pedir apartar aunque nombre la ciudad.
   const ia = sq.revisarPropuestaDeLaIA("La *camilla* te llega a Bogotá en 2 a 4 días 🙌 ¿Te la aparto?", { ...REV_BOGOTA, textoDelLibro: LIBRO });
   assert.ok(ia.some((p) => /pide apartar o separar/.test(p)), ia.join(" | "));
@@ -356,7 +356,7 @@ await prueba("el cierre de apartar tiene la frase exacta, sin promesa de llegada
 const AGENDADO_50 = "¿Te la aparto con el 50 % para empezar la fabricación?";
 
 await prueba("negrita: una propuesta con *asteriscos* que cumple sale idéntica, de la IA y con sus asteriscos", () => {
-  const conNegrita = "La *camilla* está en cuero tex con garantía de *1 año*. ¿Ya tienes el espacio listo para recibirla?";
+  const conNegrita = "La *camilla* está en cuero tex con garantía de *1 año*. ¿Ya tienes fecha para recibirla?";
   const sinCiudad = [linea("cliente", "Hola, vi el anuncio de la camilla", 0), linea("negocio", "¡Hola! Te comparto las fotos", 1)];
   const r = sq.elegirTexto({
     conversacion: sinCiudad,
@@ -532,7 +532,7 @@ await prueba("elegirTexto pasa el producto al revisor: la contraentrega fuera de
   assert.equal(r.origen, "producto");
   assert.ok(r.descartados[0].problemas.some((x) => /contraentrega/.test(x)));
   // En el Combo, con un texto agendado que ya ofrece la contraentrega, sí sale (con negrita y sin pedir apartar).
-  const enElCombo = "Te lo mandamos con pago *contraentrega* ¿Ya tienes el espacio listo?";
+  const enElCombo = "Te lo mandamos con pago *contraentrega* ¿Ya tienes fecha para recibirla?";
   r = sq.elegirTexto({ ...rev, producto: "Combo Spa", propuestas: [enElCombo], textoFijo: "¿Te lo mandamos con pago contraentrega?" });
   assert.equal(r.origen, "ia", JSON.stringify(r.descartados));
 });
@@ -745,7 +745,7 @@ function reiniciarIa(respuestas = []) {
 
 const FIJO = "¡Hola, Laura! ¿Pudiste ver lo que te envié? 😊";
 const FIJO_BUENO = "¡Hola, Laura! ¿Te muestro otros colores de la silla? 😊";
-const BUENA = "Laura, la silla Isabela en *palo rosa* para Montería queda divina 🙌 ¿Ya tienes el espacio listo?";
+const BUENA = "Laura, la silla Isabela en *palo rosa* para Montería queda divina 🙌 ¿Ya tienes fecha para recibirla?";
 const ENTRADA = { conversationId: "conv-1", workspaceId: "ws-1", textoFijo: FIJO, paso: null, origen: "follow" };
 const consolaOriginal = { info: console.info, warn: console.warn };
 console.info = () => {};
@@ -800,11 +800,11 @@ await prueba("si la IA propone algo que no pasa la revisión, se le pide otra (h
 await prueba("negrita: la respuesta de la IA con **doble** o ***triple*** asterisco sale con uno solo por lado", async () => {
   reiniciarBase();
   // El cliente ya dio la ciudad (Montería, en el audio): el texto la nombra y termina pidiendo apartar.
-  reiniciarIa(["La **camilla** te llega a Montería sin problema ¿Ya tienes el ***espacio*** listo?"]);
+  reiniciarIa(["La **camilla** te llega a Montería sin problema ¿Ya tienes ***fecha*** para recibirla?"]);
   const r = await redactar({ ...ENTRADA, textoFijo: "La silla te llega sin problema ¿Te la aparto con el 50 %?" });
   assert.equal(r.enviar, true);
   assert.equal(r.deIA, true);
-  assert.equal(r.texto, "La *camilla* te llega a Montería sin problema ¿Ya tienes el *espacio* listo?");
+  assert.equal(r.texto, "La *camilla* te llega a Montería sin problema ¿Ya tienes *fecha* para recibirla?");
   assert.ok(!r.texto.includes("**"), r.texto);
 });
 
@@ -1042,7 +1042,7 @@ await prueba("V3, 15 min: el cliente dijo 'color beige me interesa' y el seguimi
     msg("m3", "INBOUND", "TEXT", "color beige me interesa", 10),
     msg("m4", "OUTBOUND", "TEXT", "¡Claro! La Silla Isabela vale 450.000", 11),
   ].reverse();
-  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?";
+  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?";
   reiniciarIa([BEIGE]);
   const r = await correrRelojV3();
   assert.equal(r.enviados, 1);
@@ -1099,7 +1099,7 @@ await prueba("V3, 15 min: el cliente que solo mandó el anuncio recibe el texto 
     msg("m2", "OUTBOUND", "TEXT", "¡Hola! Te comparto la información de la silla", 0.5),
     msg("m3", "SYSTEM", "SYSTEM", "aviso del sistema", 1),
   ].reverse();
-  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?"]);
+  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?"]);
   const r = await correrRelojV3();
   assert.equal(r.enviados, 1);
   assert.equal(ia.pedidos.length, 0);
@@ -1113,7 +1113,7 @@ await prueba("V3, 1 h: el cliente que solo mandó el anuncio recibe el texto de 
   reiniciarBase();
   reiniciarV3();
   base.mensajes = [msg("m1", "INBOUND", "TEXT", "Hola, vi el anuncio de la silla", 0), msg("m2", "OUTBOUND", "TEXT", "¡Hola!", 0.5)].reverse();
-  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?"]);
+  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?"]);
   // Más de 60 minutos callado: vence el de 1 h. Las demás pruebas comparten `v3.ultimoEn`: se deja como estaba.
   const antes = v3.ultimoEn;
   v3.ultimoEn = new Date(AHORA_V3.getTime() - 70 * 60_000);
@@ -1139,7 +1139,7 @@ await prueba("V3: el cliente escribió después de nuestro primer mensaje (aunqu
     msg("m2", "OUTBOUND", "TEXT", "¡Hola! Te comparto la información de la silla", 0.5),
     msg("m3", "INBOUND", "TEXT", "color beige me interesa", 1),
   ].reverse();
-  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?";
+  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?";
   reiniciarIa([BEIGE]);
   const r = await correrRelojV3();
   assert.equal(r.enviados, 1);
@@ -1153,7 +1153,7 @@ await prueba("V3: si falla la lectura de la bienvenida, el seguimiento sigue com
   reiniciarV3();
   // Solo el anuncio: con la lectura sana saldría sin IA. Falla solo la lectura de la revisión (sin producto).
   base.mensajes = [msg("m1", "INBOUND", "TEXT", "Hola, vi el anuncio de la silla", 0), msg("m2", "OUTBOUND", "TEXT", "¡Hola!", 0.5)].reverse();
-  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?";
+  const BEIGE = "Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?";
   reiniciarIa([BEIGE]);
   const original = prismaFalso.conversation.findFirst;
   let fallas = 0;
@@ -1193,7 +1193,7 @@ await prueba("V3 con el interruptor apagado: sale el texto de la regla del libro
   reiniciarBase();
   reiniciarV3();
   base.apagado = "si";
-  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes el espacio listo?"]);
+  reiniciarIa(["Laura, la silla Isabela en *beige* queda divina 🙌 ¿Ya tienes fecha para recibirla?"]);
   const r = await correrRelojV3();
   assert.equal(r.enviados, 1);
   assert.equal(ia.pedidos.length, 0);
@@ -1348,7 +1348,7 @@ await prueba("el redactor lee las instrucciones del MCP de su negocio; sin nada 
    6-nov-2026 (pedido del dueño): hacerle seguimiento al proyecto del cliente, no a la venta
 ---------------------------------------------------------------------------------------------- */
 
-const EJEMPLO_DEL_DUENO = "Hola 🙌 Me contaste que vas a montar tu espacio de *pestañas*. ¿Ya tienes fecha para empezar a atender?";
+const EJEMPLO_DEL_DUENO = "¿Ya tienes fecha para empezar a atender con *pestañas*?";
 const SEGUNDO_EJEMPLO = "¿Te ayudo a dejar tu *combo* listo para esa fecha?";
 const sinAsteriscos = (texto) => texto.replace(/\*/g, "");
 
@@ -1516,6 +1516,34 @@ await prueba("proyecto: 'está empezando' se detecta con 'voy a montar', 'voy a 
   assert.equal(sq.preguntaDelProyecto(pestanas), EJEMPLO_DEL_DUENO);
   // Sin servicio conocido, tampoco.
   assert.equal(sq.preguntaDelProyecto(sq.loQueDijoElCliente([linea("cliente", "Voy a montar mi negocio", 0)])), null);
+});
+
+await prueba("trato (22-dic-2026): bloquea apelativos y 'me contaste'; local/espacio/estética solo si el cliente lo escribió", () => {
+  const delAnuncio = [
+    linea("cliente", "Hola, me interesa el COMBO de estética (camilla, escalera, silla y auxiliar)", 0),
+    linea("negocio", "¿Te mando las fotos del combo con el precio?", 1),
+    linea("cliente", "Cali", 3),
+  ];
+  // El caso real: cv7b81337f38ad86e057ae58d5, 22-dic 9:44.
+  const real = sq.problemasDeTrato("Reina, ¿ya tienes *espacio* listo en Cali para la *camilla*? 🙌", delAnuncio);
+  assert.ok(real.some((p) => /reina/.test(p)), "frena reina");
+  assert.ok(real.some((p) => /espacio/.test(p)), "frena espacio");
+  for (const texto of ["Buen día amiga, ¿te lo separo?", "Hola amigo, ¿te lo separo?", "Buen día caballero, ¿te lo separo?"]) {
+    assert.ok(sq.problemasDeTrato(texto, delAnuncio).length > 0, texto);
+  }
+  for (const texto of ["Me contaste que vas a empezar, ¿ya tienes fecha?", "Me comentaste lo del combo, ¿te lo separo?", "Como me dijiste, ¿te lo separo?"]) {
+    assert.ok(sq.problemasDeTrato(texto, delAnuncio).some((p) => /me (contaste|comentaste|dijiste)/.test(p)), texto);
+  }
+  // El anuncio dice "estética", pero no lo dijo el cliente.
+  assert.ok(sq.problemasDeTrato("Buen día, ¿ya elegiste el color para tu estética en Cúcuta?", delAnuncio).length > 0);
+  assert.ok(sq.problemasDeTrato("Buen día, ¿ya tienes el local listo?", delAnuncio).length > 0);
+  // Neutro y sin suponer: pasa.
+  assert.deepEqual(sq.problemasDeTrato("Buen día, ¿a qué ciudad de Cali te lo enviaríamos?", delAnuncio), []);
+  // Si el cliente lo escribió con sus palabras, sí se puede.
+  const escribio = [...delAnuncio, linea("cliente", "Es para mi local de estética", 5)];
+  assert.deepEqual(sq.problemasDeTrato("Buenas tardes, ¿tu local ya está listo para la camilla?", escribio), []);
+  // Y lo frena el revisor completo.
+  assert.ok(sq.revisarSeguimiento("Reina, ¿te lo separo?", { conversacion: delAnuncio, yaEnviados: [], textoDelLibro: null }).some((p) => /reina/.test(p)));
 });
 
 console.info = consolaOriginal.info;

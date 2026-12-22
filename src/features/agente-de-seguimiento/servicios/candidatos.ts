@@ -19,7 +19,14 @@ import {
   type OpcionesDeEscritura,
   type ResumenDelSeguimiento,
 } from "../dominio/reglas";
-import { prendidoEnDelInterruptor, silencioMasCortoEnMinutos, toquePorEtapa } from "../dominio/calendario";
+import {
+  minutosDelMasAvanzado,
+  minutosDelToque,
+  prendidoEnDelInterruptor,
+  respetaLaDistancia,
+  silencioMasCortoEnMinutos,
+  toquePorEtapa,
+} from "../dominio/calendario";
 import { ETAPAS, type Etapa, type TiemposPorEtapa, TIEMPOS_INICIALES } from "../dominio/tiempos";
 import { leerTiemposDelAgente } from "./ajustes";
 import { etapaDeLaConversacion } from "./etapa";
@@ -193,8 +200,19 @@ export async function buscarCandidatos(
       (mayor, t) => (!mayor || t.creadoEn.getTime() > mayor.getTime() ? t.creadoEn : mayor),
       null,
     );
-    // Los toques de ESTE silencio (cualquier estado): cada uno sale una sola vez.
-    const deEsteSilencio = suyos.filter((t) => t.inicioDelSilencio.getTime() === inicio.getTime()).map((t) => t.toque);
+    // Los toques de ESTE silencio (cualquier estado): cada uno sale una sola vez. También cuentan los que salieron desde el
+    // último mensaje de la clienta aunque el silencio haya vuelto a empezar (la asesora escribió después): la escalera sigue
+    // donde iba y no vuelve al de 15 min (22-dic-2026, chat cv18743091b92ab3945c186409: salió el de 1 h y después el de 15 min).
+    const desdeLaClienta = suyos.filter((t) => t.creadoEn.getTime() > ultimoCliente.getTime());
+    const deEsteSilencio = [
+      ...new Set([...suyos.filter((t) => t.inicioDelSilencio.getTime() === inicio.getTime()), ...desdeLaClienta].map((t) => t.toque)),
+    ];
+    // El último seguimiento que salió (o está programado) desde que la clienta escribió: el próximo paso guarda su distancia.
+    const salidosDesdeLaClienta = desdeLaClienta.filter((t) => t.estado === "ENVIADO" || t.estado === "PROGRAMADO");
+    const ultimoDelAgente = salidosDesdeLaClienta.reduce<Date | null>(
+      (mayor, t) => (!mayor || t.creadoEn.getTime() > mayor.getTime() ? t.creadoEn : mayor),
+      null,
+    );
     const producto = lead?.productoInteres ?? lead?.productoActual ?? null;
     const foto: FotoDelChat = {
       ultimoMensajeDelClienteEn: ultimoCliente,
@@ -228,6 +246,19 @@ export async function buscarCandidatos(
           if (clasificada.usoIA) clasificacionesConIA += 1;
           etapaDelChat = clasificada.etapa;
           toque = toquePorEtapa(etapaDelChat, tiempos, inicio, ahora, deEsteSilencio)?.codigo ?? null;
+          // Dos pasos nunca salen pegados: entre el de 15 min y el de 1 h pasan al menos 45 minutos.
+          const minutosDelElegido = toque === null ? null : minutosDelToque(toque, tiempos);
+          if (
+            minutosDelElegido !== null &&
+            !respetaLaDistancia({
+              minutosDelToque: minutosDelElegido,
+              minutosDelUltimo: minutosDelMasAvanzado(salidosDesdeLaClienta.map((t) => t.toque), tiempos),
+              ultimoEnvioEn: ultimoDelAgente,
+              ahora,
+            })
+          ) {
+            toque = null;
+          }
         }
       }
     }

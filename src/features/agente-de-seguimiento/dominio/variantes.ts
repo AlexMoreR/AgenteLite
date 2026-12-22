@@ -50,13 +50,13 @@ export const VARIANTES_DE_FABRICA: VariantesPorPaso = {
       a: {
         id: "v1",
         texto:
-          "Pregúntale si sigue por ahí y retoma lo último que quedó pendiente (su ciudad, su color, su pregunta), en una sola línea. Ej.: «¿Sigues por ahí reina? ¿A qué ciudad te lo enviaríamos?»",
+          "Pregunta si sigue por ahí y retoma lo último que quedó pendiente en el chat (las fotos, la ciudad o los datos), en una sola línea. Saludo neutro según la hora, sin apelativos. Ej.: «Buen día, ¿sigues por ahí? ¿A qué ciudad te lo enviaríamos?»",
         desde: DESDE_DE_FABRICA,
       },
       b: {
         id: "v2",
         texto:
-          "Sin preguntar si sigue ahí: retoma directo lo último que quedó pendiente con una pregunta fácil de contestar. Ej.: «Reina, ¿me cuentas en qué ciudad estás? 🙌»",
+          "Sin preguntar si sigue ahí: retoma directo lo último que quedó pendiente con una pregunta fácil de contestar. Sin apelativos. Ej.: «¿Me cuentas en qué ciudad estás? Así te digo cuánto te queda con envío.»",
         desde: DESDE_DE_FABRICA,
       },
     },
@@ -70,7 +70,7 @@ export const VARIANTES_DE_FABRICA: VariantesPorPaso = {
       b: {
         id: "v4",
         texto:
-          "Cuéntale en una línea qué trae el producto y para qué le sirve en su negocio, y cierra con una pregunta. Ej.: «El combo trae camilla, escalera, silla y auxiliar: con eso arrancas tu espacio completo. ¿Te lo separo?»",
+          "Cuéntale en una línea qué trae el producto y cierra con una pregunta. No supongas que tiene negocio, local o espacio. Ej.: «El combo trae camilla, escalera, silla y auxiliar. ¿Te lo separo?»",
         desde: DESDE_DE_FABRICA,
       },
     },
@@ -78,13 +78,13 @@ export const VARIANTES_DE_FABRICA: VariantesPorPaso = {
       a: {
         id: "v5",
         texto:
-          "Pídele la decisión, con cómo lo separa. Ej.: «Buenas reina, ¿al fin te animas con el combo? Lo separas con el 50 % o contraentrega.»",
+          "Pídele la decisión, con cómo lo separa. Saludo según la hora y sin apelativos. Ej.: «Buenas tardes, ¿te animas con el combo? Lo separas con el 50 % o contraentrega.»",
         desde: DESDE_DE_FABRICA,
       },
       b: {
         id: "v6",
         texto:
-          "Pregúntale qué le falta para decidirse y ofrécele resolver su duda. Ej.: «Buenas reina, ¿qué te falta para animarte con el combo? Si tienes alguna duda, te la resuelvo.»",
+          "Pregúntale qué le falta para decidirse y ofrécele resolver su duda. Saludo según la hora y sin apelativos. Ej.: «Buenas tardes, ¿qué te falta para animarte con el combo? Si tienes alguna duda, te la resuelvo.»",
         desde: DESDE_DE_FABRICA,
       },
     },
@@ -92,13 +92,13 @@ export const VARIANTES_DE_FABRICA: VariantesPorPaso = {
       a: {
         id: "v7",
         texto:
-          "Cierre amable: dile que no le escribes más para no molestarla y que ahí lo tienes cuando quiera. Ej.: «Reina, no te escribo más para no molestarte. Si más adelante quieres el combo, aquí te lo tengo. ¡Éxitos!»",
+          "Cierre amable: dile que no le escribes más para no molestar y que ahí lo tienes cuando quiera. Sin apelativos. Ej.: «No te escribo más para no molestarte. Si más adelante quieres el combo, aquí te lo tengo. ¡Éxitos!»",
         desde: DESDE_DE_FABRICA,
       },
       b: {
         id: "v8",
         texto:
-          "Cierre amable con una última pregunta suave para dejar la puerta abierta. Ej.: «Reina, te dejo de escribir para no molestarte. ¿Lo dejamos para más adelante? Aquí te lo tengo cuando quieras.»",
+          "Cierre amable con una última pregunta suave para dejar la puerta abierta. Sin apelativos. Ej.: «Te dejo de escribir para no molestarte. ¿Lo dejamos para más adelante? Aquí te lo tengo cuando quieras.»",
         desde: DESDE_DE_FABRICA,
       },
     },
@@ -235,7 +235,7 @@ export function bloqueDelPaso(paso: string, guia: string | null | undefined): st
   const texto = guia?.trim();
   if (!texto) return null;
   return [
-    `PASO DE ESTE SEGUIMIENTO: ${paso}. Lo que toca decir en este paso (síguelo; el ejemplo es solo una guía, adáptalo a lo que habló la clienta y usa solo precios que ya estén en el chat o en el catálogo):`,
+    `PASO DE ESTE SEGUIMIENTO: ${paso}. Lo que toca decir en este paso (síguelo; el ejemplo es solo una guía, adáptalo a lo que habló la clienta y usa solo precios que ya estén en el chat o en el catálogo). Si algo de esta guía choca con las INSTRUCCIONES DEL DUEÑO, mandan las del dueño (saludo, trato, lo que no se supone):`,
     texto,
   ].join("\n");
 }
@@ -311,7 +311,9 @@ export function resultadosPorPaso(envios: readonly EnvioDelPaso[], variantes: Va
     delPaso.set(e.varianteId, cuenta);
     const siguiente = siguienteDelChat(porChat.get(e.conversationId) ?? [], e);
     const respondio = respondioATiempo(e, siguiente);
-    if (!respondio && !siguiente && e.creadoEn.getTime() + VENTANA_DE_RESPUESTA_MS > ahora.getTime()) {
+    // Solo cuentan los envíos que ya cumplieron sus 24 h, respondidos o no (22-dic-2026): contar a los que ya respondieron
+    // y dejar afuera a los que todavía esperan inflaba el %.
+    if (e.creadoEn.getTime() + VENTANA_DE_RESPUESTA_MS > ahora.getTime()) {
       cuenta.esperando += 1;
       continue;
     }

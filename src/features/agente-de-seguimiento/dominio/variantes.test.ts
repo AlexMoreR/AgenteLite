@@ -148,3 +148,41 @@ test("ejemplos: los más nuevos que respondieron y los que no (sin los que todav
   assert.equal(noRespondieron.length, 5);
   assert.ok(!noRespondieron.some((e) => e.id === "f20"));
 });
+
+test("las variantes de fábrica no traen apelativos ni suponen local o espacio (22-dic-2026)", () => {
+  for (const [paso, prueba] of Object.entries(VARIANTES_DE_FABRICA.pasos)) {
+    for (const v of [prueba.a, prueba.b]) {
+      if (!v) continue;
+      assert.doesNotMatch(v.texto, /\b(reina|amiga|amigo)\b/i, `${paso} ${v.id}`);
+      assert.doesNotMatch(v.texto, /me (contaste|comentaste|dijiste)|arrancas tu espacio/i, `${paso} ${v.id}`);
+    }
+  }
+});
+
+test("resultados: solo cuentan los envíos con 24 h cumplidas, respondidos o no", () => {
+  const ahora = new Date("2026-12-22T15:00:00Z");
+  const hace = (h: number) => new Date(ahora.getTime() - h * 3_600_000);
+  const envio = (id: string, conversationId: string, creadoEn: Date, respondioEn: Date | null) => ({
+    id,
+    conversationId,
+    paso: "15 min",
+    variante: "A",
+    varianteId: "v1",
+    estado: "ENVIADO",
+    creadoEn,
+    respondioEn,
+    compro: false,
+  });
+  const envios = [
+    envio("1", "c1", hace(30), null),
+    envio("2", "c2", hace(30), hace(29)),
+    // Menos de 24 h: no cuentan, aunque uno ya haya respondido.
+    envio("3", "c3", hace(2), hace(1)),
+    envio("4", "c4", hace(2), null),
+  ];
+  const [paso] = resultadosPorPaso(envios as never, VARIANTES_DE_FABRICA, ahora);
+  const a = paso.variantes.find((v) => v.varianteId === "v1");
+  assert.equal(a?.envios, 2);
+  assert.equal(a?.respondieron, 1);
+  assert.equal(a?.esperando, 2);
+});
