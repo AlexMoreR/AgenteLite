@@ -62,7 +62,7 @@ function clasesDesde(fuente, desde) {
 const microfonos = [...panel.matchAll(/aria-label="Grabar nota de voz"/g)].map((m) => clasesDesde(panel, m.index));
 assert.equal(microfonos.length, 2, "hay un microfono para el celular (adentro) y otro para la compu (afuera)");
 const [delCelular, deLaCompu] = microfonos;
-for (const debe of ["size-11", "rounded-full", "bg-[#25d366]"]) assert.ok(delCelular.has(debe), `el microfono del celular debe tener ${debe}`);
+for (const debe of ["size-10", "rounded-full", "bg-[#25d366]"]) assert.ok(delCelular.has(debe), `el microfono del celular debe tener ${debe}`);
 for (const debe of ["size-12", "rounded-full", "bg-[#25d366]", "max-md:!hidden"]) assert.ok(deLaCompu.has(debe), `el microfono de la compu debe tener ${debe}`);
 const enviar = clasesDesde(composer, composer.indexOf('aria-label={pending ? "Enviando mensaje"'));
 for (const debe of ["size-12", "rounded-full", "bg-[#25d366]"]) assert.ok(enviar.has(debe), `el boton de enviar debe tener ${debe}`);

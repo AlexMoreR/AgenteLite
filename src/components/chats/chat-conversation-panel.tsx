@@ -3339,11 +3339,11 @@ export const ConversationPanel = memo(function ConversationPanel({
                                 composerTextAreaRef.current?.blur();
                                 setHojaDelChat(selectedConversationId ?? null);
                               }}
-                              className={`order-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden ${
+                              className={`order-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden ${
                                 hojaAbierta ? "bg-muted" : ""
                               }`}
                             >
-                              {hojaAbierta ? <Keyboard className="size-6" /> : <Plus className="size-6" />}
+                              {hojaAbierta ? <Keyboard className="size-5" /> : <Plus className="size-5" />}
                             </button>
                           </>
                         ) : null}
@@ -3361,11 +3361,11 @@ export const ConversationPanel = memo(function ConversationPanel({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="max-md:order-2 max-md:size-10 inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
+                              className="max-md:order-2 max-md:size-9 inline-flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-foreground transition hover:bg-background hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 md:h-9"
                               aria-label="Abrir selector de emoticones"
                               title="Emoticones"
                             >
-                              <Smile className="size-5 max-md:size-6" />
+                              <Smile className="size-5" />
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent
@@ -3475,9 +3475,11 @@ export const ConversationPanel = memo(function ConversationPanel({
                             cada botón, antes de achicar nada: «Mis respuestas» completo + los 4
                             botones no cabían y el último bajaba. Con base 0 la pastilla no ocupa
                             nada al decidir el salto, después crece hasta su texto y, si no hay
-                            lugar, se corta con «…». En el iPhone se ve igual que antes.
+                            lugar, se corta con «…». grow-[999]: el espacio libre va primero a la
+                            pastilla (si no, se lo reparte con el separador y se corta sin necesidad).
+                            En el iPhone se ve igual que antes.
                           */
-                          className="order-1 inline-flex min-w-0 max-w-max shrink grow basis-0 items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
+                          className="order-1 inline-flex min-w-0 max-w-max shrink grow-[999] basis-0 items-center gap-1.5 truncate rounded-full border border-border px-3 py-1.5 text-[14px] text-foreground md:hidden"
                         >
                           <MessageSquareText className="size-4 shrink-0 text-[#10b981]" />
                           <span className="truncate">Mis respuestas</span>
@@ -3492,14 +3494,14 @@ export const ConversationPanel = memo(function ConversationPanel({
                               setHojaDelChat(null);
                               mediaFileInputRef.current?.click();
                             }}
-                            className="order-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden"
+                            className="order-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground transition md:hidden"
                           >
-                            <Camera className="size-6" />
+                            <Camera className="size-5" />
                           </button>
                         ) : null}
                         <span className="order-3 ml-1 inline-flex shrink-0 md:hidden">
                           {composerHasText || !audioConfig ? (
-                            <ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} className="!size-11 !shadow-none" />
+                            <ComposerSendButton enviando={enviandoTexto} bloqueado={envioBloqueado} className="!size-10 !shadow-none" />
                           ) : (
                             <Button
                               type="button"
@@ -3511,9 +3513,9 @@ export const ConversationPanel = memo(function ConversationPanel({
                               }}
                               aria-label="Grabar nota de voz"
                               title="Grabar nota de voz"
-                              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white transition hover:bg-[#1fbe5b] hover:text-white dark:bg-[#21c063] dark:text-[#0b141a]"
+                              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white transition hover:bg-[#1fbe5b] hover:text-white dark:bg-[#21c063] dark:text-[#0b141a]"
                             >
-                              <Mic className="size-6" />
+                              <Mic className="size-5" />
                             </Button>
                           )}
                         </span>
