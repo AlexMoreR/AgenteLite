@@ -21,6 +21,7 @@ import {
   type SeguimientoRedactado,
 } from "@/features/seguimientos/services/seguimiento-que-escucha";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarTextosAlEnviar, SIN_LECTURA_DEL_CHAT } from "@/features/seguimientos/services/revisor-al-enviar";
 import { elClienteRespondioLaBienvenida } from "@/features/seguimientos/services/sin-respuesta-a-la-bienvenida";
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 
@@ -393,6 +394,27 @@ export async function ejecutarSeguimientosV3(
       // Si salió el texto de la regla tal cual, salen sus mensajes como siempre; si no, uno solo.
       const aEnviar = marca ? [redactado.texto] : textos;
       const source = redactado.deIA ? "agente-v3-seguimiento-ia" : "agente-v3-seguimiento";
+
+      // El revisor lee lo que va a salir, justo antes de enviarlo (issue 67). Si no pasa, no sale.
+      const problema = await revisarTextosAlEnviar({
+        workspaceId: canal.workspaceId,
+        contactId: conversacion.contactId,
+        textos: aEnviar,
+      });
+      if (problema) {
+        frenados += 1;
+        anotar("revisor_al_enviar");
+        console.info("[agente-v3] el revisor frenó un seguimiento al enviar", { conversationId: conversacion.id, problema });
+        // Se da por visto (no se le paga a la IA cada minuto), salvo que no se haya podido leer el chat.
+        if (problema !== SIN_LECTURA_DEL_CHAT) {
+          const vistos = delPaso.filter((fila) => fila.minutos <= toca.minutos).map((fila) => fila.minutos);
+          await guardarEstado(conversacion.id, {
+            ...estado,
+            seguimientosEnviados: [...new Set([...yaSalieron, ...vistos])],
+          });
+        }
+        continue;
+      }
 
       try {
         for (const texto of aEnviar) {

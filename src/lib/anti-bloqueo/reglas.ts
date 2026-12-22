@@ -191,7 +191,9 @@ export type MotivoAntiBloqueo =
   /* El agente de seguimientos está prendido y es el único que escribe seguimientos (features/agente-de-seguimiento). */
   | "agente_de_seguimiento"
   /* El agente de seguimientos se apagó: lo que él dejó programado no sale. */
-  | "agente_de_seguimiento_apagado";
+  | "agente_de_seguimiento_apagado"
+  /* El texto no pasó la revisión justo antes de enviarse (seguimientos/services/revisor-al-enviar.ts). */
+  | "revisor_al_enviar";
 
 /** Los que solo CORREN el envío (se reprograma); el resto lo cancela. */
 export const MOTIVOS_QUE_REPROGRAMAN: readonly MotivoAntiBloqueo[] = ["fuera_de_horario", "espaciado"];

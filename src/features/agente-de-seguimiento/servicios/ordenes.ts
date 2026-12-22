@@ -37,6 +37,7 @@ import {
 import { toqueDeOrden } from "../dominio/tiempos";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { agenteDeSeguimientoActivo } from "./candidatos";
+import { revisarTextosAlEnviar } from "@/features/seguimientos/services/revisor-al-enviar";
 import { contactosConOrdenEnCamino, frenoDelChat, mandarYGuardar } from "./ejecutar";
 import { etapaDeLaConversacion } from "./etapa";
 import { chatsResueltosPorElAgente, resolverTrasElToque } from "./resolver-el-chat";
@@ -504,6 +505,8 @@ async function enviar(input: { followId: string; workspaceId: string; texto: str
   // La puerta de siempre, también por si alguien editó el texto ya programado: ni envío gratis, ni pagos, ni promesas.
   const problemas = revisarAntesDeEnviar(texto, "");
   if (problemas.length) return cancelar(`el texto no pasa la revisión: ${problemas[0]}`.slice(0, 300));
+  const problema = await revisarTextosAlEnviar({ workspaceId, contactId: chat.contactId, textos: [texto] });
+  if (problema) return cancelar(`el texto no pasa la revisión: ${problema}`.slice(0, 300));
   const freno = await frenoDelChat(workspaceId, chat, ahora);
   if (freno?.reprogramarPara) return { resultado: "reprogramado", para: freno.reprogramarPara };
   if (freno) return cancelar(textoDelFreno(freno.motivo));
