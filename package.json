@@ -62,6 +62,7 @@
     "test:orden-del-menu": "npx tsx --test src/components/chats/orden-del-menu-del-mensaje.test.ts",
     "test:agente-v3-anuncio": "npx tsx --test src/features/agente-v3/motor/anuncio-mas-pregunta.test.ts",
     "test:agente-v3-producto-del-mensaje": "npx tsx --test src/features/agente-v3/motor/producto-del-mensaje.test.ts",
+    "test:agente-v3-envio": "npx tsx --test src/features/agente-v3/motor/envio-por-ciudad.test.ts",
     "test:agente-v3-respaldo": "node scripts/check-agente-v3-respaldo.mjs",
     "test:agent-ai-claude": "npx tsx --test src/lib/agent-ai-claude.test.ts",
     "test:ia-chat-claude": "npx tsx --test src/lib/ia-chat-claude.test.ts",
