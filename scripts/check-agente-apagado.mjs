@@ -198,4 +198,14 @@ await prueba("el cron de follows llama al agente igual que antes (apagado: no ha
   assert.match(codigo, /await conCandado\("agente-de-seguimiento", correrAgenteDeSeguimiento\)/);
 });
 
+await prueba("apagado, el reloj de follows cancela lo que el agente dejó programado, antes de cualquier envío", () => {
+  const codigo = fs.readFileSync(path.join(RAIZ, "src/features/seguimientos/services/follows.ts"), "utf8").replace(/\r\n/g, "\n");
+  const desde = codigo.indexOf("async function executeFollowRecord");
+  const freno = codigo.indexOf("if (esFollowDelAgente(follow.name) && !(await agenteDeSeguimientoActivo(follow.workspaceId)))", desde);
+  assert.ok(desde > 0 && freno > desde, "falta el freno del agente apagado en executeFollowRecord");
+  assert.match(codigo.slice(freno, freno + 300), /cancelarFollowFrenado\(follow, "agente_de_seguimiento_apagado"\)/);
+  const previo = codigo.slice(desde, freno);
+  assert.ok(!/sendEvolution|enviarPorRuta|finalizeFollowExecution\([^)]*EXECUTED/.test(previo.split('if (clase === "orden")')[0]), "nada se envía antes del freno");
+});
+
 console.log(`\n${pruebas} pruebas ok`);

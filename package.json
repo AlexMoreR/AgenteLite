@@ -246,6 +246,7 @@
     "test:ventas-sin-admin": "node scripts/check-ventas-sin-admin.mjs",
     "test:agente-de-seguimiento": "npx tsx --test src/features/agente-de-seguimiento/dominio/reglas.test.ts src/features/agente-de-seguimiento/dominio/calendario.test.ts src/features/agente-de-seguimiento/dominio/etapas.test.ts src/features/agente-de-seguimiento/dominio/resolver-el-chat.test.ts src/features/agente-de-seguimiento/dominio/medicion.test.ts src/features/agente-de-seguimiento/dominio/prioridad.test.ts src/features/agente-de-seguimiento/dominio/versiones.test.ts src/features/agente-de-seguimiento/dominio/lecciones.test.ts src/features/agente-de-seguimiento/dominio/flujos.test.ts src/features/agente-de-seguimiento/dominio/escalera.test.ts src/features/agente-de-seguimiento/dominio/ordenes.test.ts src/features/agente-de-seguimiento/dominio/variantes.test.ts",
     "test:agente-apagado": "node scripts/check-agente-apagado.mjs",
+    "test:revisor-al-enviar": "node scripts/check-revisor-al-enviar.mjs",
     "test:seguimiento-pendientes": "node scripts/check-seguimiento-pendientes.mjs",
     "test:tope-de-pruebas": "node scripts/check-tope-de-pruebas.mjs",
     "test:agentes-de-area": "node scripts/check-agentes-de-area.mjs",

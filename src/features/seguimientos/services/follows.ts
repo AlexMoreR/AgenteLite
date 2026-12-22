@@ -42,6 +42,7 @@ import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motore
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { revisarDiaSiguienteAlEnviar } from "@/features/seguimiento-inteligente/servicios/dia-siguiente-al-enviar";
 import { revisarAntesDeEnviar } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { revisarTextosAlEnviar } from "@/features/seguimientos/services/revisor-al-enviar";
 import {
   marcaDelSeguimiento,
   MOTIVO_PROMESA_DE_ENVIO,
@@ -1585,6 +1586,8 @@ async function enviarFlujoDelSeguimiento(input: {
   puerta?: boolean;
   /** Para el registro de la puerta. */
   followId?: string;
+  /** Los flujos que manda el Agente de seguimientos pasan por el revisor al enviar. */
+  revisarAlEnviar?: boolean;
 }) {
   const flujo = await getFlowReply({
     workspaceId: input.workspaceId,
@@ -1617,6 +1620,16 @@ async function enviarFlujoDelSeguimiento(input: {
       const freno = frenoDeLaPuerta(texto, original.content, { followId: input.followId ?? null, origen: "flujo" });
       if (freno) throw freno;
     }
+  }
+  if (input.revisarAlEnviar) {
+    // Los pasos los escribió el dueño: aquí solo se frenan apelativos y "me contaste".
+    const problema = await revisarTextosAlEnviar({
+      workspaceId: input.workspaceId,
+      contactId: input.contactId,
+      textos: mensajes.map((mensaje) => mensaje.content),
+      soloApelativos: true,
+    });
+    if (problema) throw new FrenoDelRevisor(problema);
   }
   for (const [indice, original] of mensajes.entries()) {
     const redactado = redactados[indice];
@@ -2078,6 +2091,34 @@ async function frenarPorElRedactor(
   return { ok: true as const, executionError: null, frenado: motivo };
 }
 
+class FrenoDelRevisor extends Error {}
+
+/** El revisor al enviar no lo deja salir: se cancela (no se borra) y queda anotado. */
+async function frenarPorElRevisor(
+  follow: ClaimedFollowRow,
+  actions: FollowActionRecord[],
+  action: FollowActionRecord,
+  problema: string,
+  clase: ClaseDeFollow,
+) {
+  action.lockedAt = null;
+  action.lockedBy = null;
+  console.info("[follows] el revisor frenó un seguimiento al enviar", { followId: follow.id, problema });
+  await cancelarFollowFrenado({ ...follow, actions: actions as unknown as Prisma.JsonValue }, "revisor_al_enviar");
+  anotarFrenado({
+    workspaceId: follow.workspaceId,
+    contactId: follow.contactId,
+    channelId: follow.channelId,
+    motor: "follow",
+    motivo: "revisor_al_enviar",
+    claveUnica: `follow:${follow.id}:revisor_al_enviar`,
+    reglaId: follow.followRuleId,
+    reglaNombre: follow.name,
+    datos: { followId: follow.id, clase, problema },
+  });
+  return { ok: true as const, executionError: null, frenado: "revisor_al_enviar" as const };
+}
+
 async function executeFollowRecord(follow: ClaimedFollowRow) {
   /*
     Anti-bloqueo (ver lib/anti-bloqueo): horario, texto vigente, un solo dueño, tope total y
@@ -2104,6 +2145,14 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
     const ahora = new Date().toISOString();
     await finalizeFollowExecution(follow.id, acciones.map((accion) => ({ ...accion, status: "EXECUTED" as const, executedAt: ahora, executionError: null })), null);
     return { ok: true as const, executionError: null };
+  }
+  /*
+    Con el agente APAGADO tampoco sale lo que él dejó programado (issue 67, 22-12-2026: siguieron saliendo después de
+    apagarlo). Se cancela, no se borra.
+  */
+  if (esFollowDelAgente(follow.name) && !(await agenteDeSeguimientoActivo(follow.workspaceId))) {
+    await cancelarFollowFrenado(follow, "agente_de_seguimiento_apagado");
+    return { ok: true as const, executionError: null, frenado: "agente_de_seguimiento_apagado" as const };
   }
   /*
     Agente de seguimientos (T-1277): con él PRENDIDO, los seguimientos automáticos viejos (el menú Seguimientos, los de
@@ -2276,6 +2325,7 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
           redactar,
           puerta: clase === "automatico",
           followId: follow.id,
+          revisarAlEnviar: esFollowDelAgente(follow.name),
         });
         action.status = "EXECUTED";
         action.executedAt = new Date().toISOString();
@@ -2297,6 +2347,12 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
       if (clase === "automatico") {
         const freno = frenoDeLaPuerta(contenido, action.content, { followId: follow.id, origen: "follow" });
         if (freno) throw freno;
+      }
+      // Lo que programó el agente se revisa otra vez al salir (issue 67).
+      if (esFollowDelAgente(follow.name)) {
+        const problema = revisarAntesDeEnviar(contenido ?? "", "")[0]
+          ?? (await revisarTextosAlEnviar({ workspaceId: follow.workspaceId, contactId: follow.contactId, textos: [contenido] }));
+        if (problema) return frenarPorElRevisor(follow, actions, action, problema, clase);
       }
 
       const sendResult = await sendFollowMessage({
@@ -2337,6 +2393,9 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
       action.lockedAt = null;
       action.lockedBy = null;
     } catch (error) {
+      if (error instanceof FrenoDelRevisor) {
+        return frenarPorElRevisor(follow, actions, action, error.message, clase);
+      }
       if (error instanceof FrenoDelRedactor) {
         return frenarPorElRedactor(follow, actions, action, error, clase);
       }
