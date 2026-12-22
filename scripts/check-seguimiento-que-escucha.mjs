@@ -1546,6 +1546,17 @@ await prueba("trato (22-dic-2026): bloquea apelativos y 'me contaste'; local/esp
   assert.ok(sq.revisarSeguimiento("Reina, ¿te lo separo?", { conversacion: delAnuncio, yaEnviados: [], textoDelLibro: null }).some((p) => /reina/.test(p)));
 });
 
+await prueba("saludo por la hora de Colombia (22-dic-2026): a las 10 a. m. no sale 'Buenas noches'", () => {
+  assert.equal(sq.saludoDeLaHora(new Date("2026-12-22T15:07:00Z")), "Buen día");
+  assert.equal(sq.saludoDeLaHora(new Date("2026-12-22T17:00:00Z")), "Buenas tardes");
+  assert.equal(sq.saludoDeLaHora(new Date("2026-12-22T23:30:00Z")), "Buenas noches");
+  assert.equal(sq.saludoDeLaHora(new Date("2026-12-23T04:59:00Z")), "Buenas noches");
+  const rev = { conversacion: [linea("cliente", "Me gusta el negro", 0)], yaEnviados: [], textoDelLibro: null, saludoQueToca: "Buen día" };
+  assert.ok(sq.revisarSeguimiento("Buenas noches, ¿te confirmo el color?", rev).some((p) => /toca «Buen día»/.test(p)));
+  assert.ok(!sq.revisarSeguimiento("Buen día, ¿te confirmo el color?", rev).some((p) => /toca/.test(p)));
+  assert.ok(!sq.revisarSeguimiento("Buenos días, ¿te confirmo el color?", rev).some((p) => /toca/.test(p)));
+});
+
 console.info = consolaOriginal.info;
 console.warn = consolaOriginal.warn;
 

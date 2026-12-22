@@ -16,6 +16,7 @@ import {
   quitarTemaDeEnvioYPago,
   revisarAntesDeEnviar,
   revisarPropuestaDeLaIA,
+  saludoDeLaHora,
   type RevisionDelSeguimiento,
   type TextoElegido,
 } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
@@ -618,7 +619,10 @@ export async function redactarSeguimientoDelAgente(input: {
         .join("\n") || null;
 
     const paso = pasoDelSilencio(yaEnviados.fechas, chat.ultimoDelCliente);
+    // La IA no sabe la hora: el saludo que toca va en el pedido y el revisor lo exige (22-dic-2026).
+    const saludo = saludoDeLaHora(new Date());
     const pedido = armarPedidoDelAgente({
+      saludo,
       lineas: chat.lineas,
       producto: producto?.nombre ?? null,
       paso,
@@ -642,6 +646,7 @@ export async function redactarSeguimientoDelAgente(input: {
       producto: producto?.nombre ?? null,
       // Sin texto agendado ninguna promesa de envío, llegada, pago o contraentrega es válida; la guía del paso cuenta como agendado.
       textoAgendado: guiaAgendada,
+      saludoQueToca: saludo,
     };
     const fotos: boolean[] = [];
     const fallas: string[] = [];

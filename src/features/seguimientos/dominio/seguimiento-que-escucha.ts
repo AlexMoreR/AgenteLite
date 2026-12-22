@@ -144,7 +144,35 @@ export type RevisionDelSeguimiento = {
    * contraentrega solo vale si ese mismo tema ya esta aqui. null o ausente = no hay texto agendado.
    */
   textoAgendado?: string | null;
+  /** El saludo que toca por la hora de Colombia (saludoDeLaHora). Ausente = no se revisa el saludo. */
+  saludoQueToca?: string | null;
 };
+
+/**
+ * El saludo por la hora de Colombia (Alexander, 22-dic-2026: salió "Buenas noches" a las 10 de la mañana): antes de las 12,
+ * "Buen día"; de 12 a 6 p. m., "Buenas tardes"; desde las 6 p. m., "Buenas noches".
+ */
+export function saludoDeLaHora(ahora: Date): "Buen día" | "Buenas tardes" | "Buenas noches" {
+  const hora = new Date(ahora.getTime() - 5 * 3_600_000).getUTCHours();
+  if (hora < 12) return "Buen día";
+  if (hora < 18) return "Buenas tardes";
+  return "Buenas noches";
+}
+
+const SALUDOS: { patron: RegExp; saludo: string }[] = [
+  { patron: /\b(buen dia|buenos dias)\b/, saludo: "Buen día" },
+  { patron: /\bbuenas tardes\b/, saludo: "Buenas tardes" },
+  { patron: /\bbuenas noches\b/, saludo: "Buenas noches" },
+];
+
+/** ¿Saluda con uno que no toca a esta hora? */
+function problemaDelSaludo(texto: string, saludoQueToca: string | null | undefined): string | null {
+  if (!saludoQueToca) return null;
+  const t = normalizar(texto);
+  const usado = SALUDOS.find(({ patron }) => patron.test(t));
+  if (!usado || usado.saludo === saludoQueToca) return null;
+  return `saluda «${usado.saludo}» y en Colombia ahora toca «${saludoQueToca}»`;
+}
 
 /**
  * Los problemas de un seguimiento propuesto (vacio = se puede mandar). Se rechaza si tiene mas de 2
@@ -188,6 +216,8 @@ export function revisarSeguimiento(texto: string, contexto: RevisionDelSeguimien
 
   // Trato neutro y nada supuesto: sin "reina", sin "me contaste", sin local/espacio/estética que el cliente no escribió.
   problemas.push(...problemasDeTrato(limpio, contexto.conversacion));
+  const saludo = problemaDelSaludo(limpio, contexto.saludoQueToca);
+  if (saludo) problemas.push(saludo);
 
   // Lo que el libro prohibe: valor del envio, envio gratis sin condicion, contraentrega fuera del Combo...
   problemas.push(...problemasConElLibro(limpio, contexto.producto ?? null));

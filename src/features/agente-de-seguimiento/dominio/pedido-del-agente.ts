@@ -43,9 +43,12 @@ export function armarPedidoDelAgente(
     orden?: string | null;
     /** El papel de este paso de la escalera (15 min, 1 h, 3 d, 7 d) con la guía de su variante A o B (dominio/variantes.ts). */
     guiaDelPaso?: { paso: string; texto: string } | null;
+    /** El saludo que toca por la hora de Colombia ("Buen día", "Buenas tardes", "Buenas noches"); la IA no sabe la hora. */
+    saludo?: string | null;
   },
 ): { instrucciones: string; contexto: string } {
-  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, orden, guiaDelPaso, ...resto } = entrada;
+  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, orden, guiaDelPaso, saludo, ...resto } = entrada;
+  const lineaDelSaludo = saludo ? `SALUDO QUE TOCA AHORA (hora de Colombia): «${saludo}». Si saludas, usa ese y ningún otro.` : null;
   const base = armarPedidoDeSeguimiento(resto);
   // Una orden del dueño: manda la orden (no la guía de la etapa) y sale solo texto. Los candados de abajo siguen igual.
   if (orden?.trim()) {
@@ -53,7 +56,7 @@ export function armarPedidoDelAgente(
       instrucciones: [bloqueDeInstrucciones(instruccionesDelAgente), bloqueDeLecciones(lecciones), bloqueDeLaOrden(orden), base.instrucciones]
         .filter((parte): parte is string => Boolean(parte))
         .join("\n\n"),
-      contexto: base.contexto,
+      contexto: [lineaDelSaludo, base.contexto].filter(Boolean).join("\n"),
     };
   }
   const arriba = [
@@ -68,7 +71,7 @@ export function armarPedidoDelAgente(
     instrucciones: [...arriba, base.instrucciones, instruccionesDelAgente?.trim() ? MANDA_EL_DUENO : null]
       .filter((parte): parte is string => Boolean(parte))
       .join("\n\n"),
-    contexto: [`ETAPA DEL CHAT: ${etapa}`, base.contexto].join("\n"),
+    contexto: [`ETAPA DEL CHAT: ${etapa}`, lineaDelSaludo, base.contexto].filter(Boolean).join("\n"),
   };
 }
 
