@@ -65,6 +65,8 @@ export type DatosDelPanel = {
   fecha: string;
   proximos: ProximoAEscribir[];
   totalProximos: number;
+  /** Los atrasados que no reciben nada: su toque ya estaba vencido al prender el agente. */
+  saltados: number;
   enviadosHoy: EnviadoHoy[];
   hoy: Numeros;
   ultimos7Dias: Numeros;
@@ -81,7 +83,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
 
   const [guardados, filasHoy, filas7] = await Promise.all([
-    leerPendientes(workspaceId, PROXIMOS_A_MOSTRAR).catch(() => ({ total: 0, filas: [] as PendienteGuardado[] })),
+    leerPendientes(workspaceId, PROXIMOS_A_MOSTRAR).catch(() => ({ total: 0, saltados: 0, filas: [] as PendienteGuardado[] })),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, fecha, estado: "ENVIADO" },
       orderBy: { creadoEn: "desc" },
@@ -166,6 +168,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     fecha,
     proximos,
     totalProximos: guardados.total,
+    saltados: guardados.saltados,
     enviadosHoy,
     hoy: armarNumeros(filasHoy.map((f) => ({ estado: "ENVIADO", respondioEn: f.respondioEn, avisoCalienteEn: f.avisoCalienteEn, compro: f.compro }))),
     ultimos7Dias: armarNumeros(filas7),

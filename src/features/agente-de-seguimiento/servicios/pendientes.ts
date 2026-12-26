@@ -13,6 +13,8 @@ import type { CandidatoDeSeguimiento } from "./candidatos";
 
 const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
 
+const claveSaltados = (workspaceId: string) => `agente-seguimiento:saltados:${workspaceId}`;
+
 /** Reemplaza lo guardado del negocio por lo que tocaría ahora (toque definido y sin motivo de bloqueo). */
 export async function guardarPendientes(workspaceId: string, candidatos: CandidatoDeSeguimiento[], ahora: Date = new Date()): Promise<number> {
   const filas = candidatos
@@ -31,11 +33,14 @@ export async function guardarPendientes(workspaceId: string, candidatos: Candida
       inicioDelSilencio: c.inicioDelSilencio,
       calculadoEn: ahora,
     }));
+  // Cuántos no van a recibir nada porque su toque ya estaba vencido al prender el agente (issue 71): la pantalla lo muestra.
+  const saltados = String(candidatos.filter((c) => c.saltadoPorAtraso).length);
   await prisma.$transaction([
     prisma.seguimientoPendiente.deleteMany({ where: { workspaceId } }),
     // Un chat solo puede estar en un negocio: si quedó una fila vieja de otro, se reemplaza.
     prisma.seguimientoPendiente.deleteMany({ where: { conversationId: { in: filas.map((f) => f.conversationId) } } }),
     prisma.seguimientoPendiente.createMany({ data: filas, skipDuplicates: true }),
+    prisma.appSetting.upsert({ where: { key: claveSaltados(workspaceId) }, create: { key: claveSaltados(workspaceId), value: saltados }, update: { value: saltados } }),
   ]);
   return filas.length;
 }
@@ -53,10 +58,11 @@ export type PendienteGuardado = {
 };
 
 /** Consultas simples por índice: sin chats, sin mensajes y sin IA. */
-export async function leerPendientes(workspaceId: string, limite: number): Promise<{ total: number; filas: PendienteGuardado[] }> {
-  const [tiempos, horario, total, filas] = await Promise.all([
+export async function leerPendientes(workspaceId: string, limite: number): Promise<{ total: number; saltados: number; filas: PendienteGuardado[] }> {
+  const [tiempos, horario, saltados, total, filas] = await Promise.all([
     leerTiemposDelAgente(workspaceId),
     leerHorarioDelAgente(workspaceId),
+    prisma.appSetting.findUnique({ where: { key: claveSaltados(workspaceId) }, select: { value: true } }),
     prisma.seguimientoPendiente.count({ where: { workspaceId } }),
     // Todas (es una tabla chica, una fila por chat) para mostrarlas en el orden en que saldrían: el de la cola.
     prisma.seguimientoPendiente.findMany({
@@ -69,6 +75,7 @@ export async function leerPendientes(workspaceId: string, limite: number): Promi
   ).slice(0, limite);
   return {
     total,
+    saltados: Number(saltados?.value) || 0,
     filas: enOrden.map((f) => ({
       conversationId: f.conversationId,
       cliente: f.cliente,

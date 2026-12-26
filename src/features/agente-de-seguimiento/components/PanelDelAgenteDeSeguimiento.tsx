@@ -50,7 +50,10 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
 
       <Card size="sm">
         <CardHeader className="flex-row items-center justify-between gap-2">
-          <CardTitle>Próximos a escribir ({datos.totalProximos})</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            Próximos a escribir ({datos.totalProximos})
+            {datos.saltados > 0 ? <Badge variant="outline">Atrasados sin enviar: {datos.saltados}</Badge> : null}
+          </CardTitle>
           {!vistaPrevia && datos.proximos.length > 0 ? (
             <Link href="/cliente/agente-de-seguimiento?vista=texto" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 px-3")}>
               Ver el texto que mandaría

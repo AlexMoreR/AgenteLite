@@ -20,6 +20,7 @@ import {
   type ResumenDelSeguimiento,
 } from "../dominio/reglas";
 import {
+  corteDeAtrasados,
   minutosDelMasAvanzado,
   minutosDelToque,
   prendidoEnDelInterruptor,
@@ -28,7 +29,7 @@ import {
   toquePorEtapa,
 } from "../dominio/calendario";
 import { ETAPAS, type Etapa, type TiemposPorEtapa, TIEMPOS_INICIALES } from "../dominio/tiempos";
-import { leerTiemposDelAgente } from "./ajustes";
+import { leerHorarioDelAgente, leerTiemposDelAgente } from "./ajustes";
 import { etapaDeLaConversacion } from "./etapa";
 import { chatsResueltosPorElAgente } from "./resolver-el-chat";
 
@@ -63,6 +64,16 @@ export async function guardarInterruptor(workspaceId: string, activo: boolean, a
   await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
 
+/** Desde cuándo cuentan los toques (dominio/calendario.ts `corteDeAtrasados`), con el horario para saber la hora de cada uno. */
+async function leerCorteDeAtrasados(workspaceId: string, ahora: Date) {
+  // Si la base falla, falla la búsqueda entera: sin saber cuándo se prendió no se le escribe a nadie.
+  const [fila, horario] = await Promise.all([
+    prisma.appSetting.findUnique({ where: { key: claveInterruptor(workspaceId) } }),
+    leerHorarioDelAgente(workspaceId),
+  ]);
+  return { desde: corteDeAtrasados(interpretarInterruptor(fila?.value), prendidoEnDelInterruptor(fila?.value), ahora), horario };
+}
+
 export type CandidatoDeSeguimiento = {
   conversationId: string;
   contactId: string;
@@ -89,6 +100,8 @@ export type CandidatoDeSeguimiento = {
   /** Por qué no se le puede escribir; null si se puede (o si no toca ningún toque). */
   motivo: MotivoDeBloqueo | null;
   calienteSinCierre: boolean;
+  /** Se le podría escribir, pero todo lo que le tocaba ya estaba vencido al prender el agente (issue 71): no sale. */
+  saltadoPorAtraso: boolean;
 };
 
 type MensajesDelChat = {
@@ -118,6 +131,7 @@ export async function buscarCandidatos(
   const desde = new Date(ahora.getTime() - (diasDeVentana + 2) * MS_DIA);
   const silencioMinimoMs = silencioMasCortoEnMinutos(tiempos) * 60_000;
   let clasificacionesConIA = 0;
+  const corte = opciones.calendarioCompleto ? await leerCorteDeAtrasados(workspaceId, ahora) : null;
   // Los abiertos y los que resolvió el agente tras un seguimiento: esos quedan "programados" para el siguiente toque.
   const resueltosPorElAgente = await chatsResueltosPorElAgente(workspaceId, desde);
   const chats = await prisma.conversation.findMany({
@@ -232,20 +246,21 @@ export async function buscarCandidatos(
     const dejoDeContestar = !opciones.calendarioCompleto || dichos.ultimaDireccion === "OUTBOUND";
     let toque: number | null = null;
     let etapaDelChat: Etapa | null = null;
+    let saltadoPorAtraso = false;
     let permiso: ReturnType<typeof puedeEscribir> | null = null;
     if (dejoDeContestar && !opciones.calendarioCompleto) {
       toque = toqueQueToca(ultimoCliente, ahora, deEsteSilencio);
       permiso = toque !== null ? puedeEscribir(foto, ahora, opciones) : null;
     } else if (dejoDeContestar && ahora.getTime() - inicio.getTime() >= silencioMinimoMs) {
       // ¿Le tocaría un toque en alguna etapa? Solo entonces se clasifica el chat (lee el chat y puede usar la IA).
-      const tocaEnAlguna = ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, inicio, ahora, deEsteSilencio) !== null);
+      const tocaEnAlguna = ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, inicio, ahora, deEsteSilencio, corte) !== null);
       if (tocaEnAlguna) {
         permiso = puedeEscribir(foto, ahora, opciones);
         if (permiso.puede) {
           const clasificada = await etapaDeLaConversacion(workspaceId, chat.id, clasificacionesConIA < CLASIFICACIONES_CON_IA_POR_BUSQUEDA);
           if (clasificada.usoIA) clasificacionesConIA += 1;
           etapaDelChat = clasificada.etapa;
-          toque = toquePorEtapa(etapaDelChat, tiempos, inicio, ahora, deEsteSilencio)?.codigo ?? null;
+          toque = toquePorEtapa(etapaDelChat, tiempos, inicio, ahora, deEsteSilencio, corte)?.codigo ?? null;
           // Dos pasos nunca salen pegados: entre el de 15 min y el de 1 h pasan al menos 45 minutos.
           const minutosDelElegido = toque === null ? null : minutosDelToque(toque, tiempos);
           if (
@@ -260,6 +275,8 @@ export async function buscarCandidatos(
             toque = null;
           }
         }
+      } else if (corte?.desde && ETAPAS.some((etapa) => toquePorEtapa(etapa, tiempos, inicio, ahora, deEsteSilencio) !== null)) {
+        saltadoPorAtraso = puedeEscribir(foto, ahora, opciones).puede;
       }
     }
     candidatos.push({
@@ -281,6 +298,7 @@ export async function buscarCandidatos(
       resueltoPorElAgente: resueltosPorElAgente.has(chat.id),
       motivo: permiso && !permiso.puede ? permiso.motivo : null,
       calienteSinCierre: chatCalienteSinCierre(foto, ahora),
+      saltadoPorAtraso,
     });
   }
   return candidatos;
