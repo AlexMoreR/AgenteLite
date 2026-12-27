@@ -164,6 +164,15 @@ export function enviosPorVuelta(prendidoEn: Date | null, ahora: Date, horario: H
   return inicioDelDiaEnBogota(ahora).getTime() <= primerDiaDeEnvios(prendidoEn, horario).getTime() ? ENVIOS_POR_VUELTA_EL_PRIMER_DIA : ENVIOS_POR_VUELTA;
 }
 
+/**
+ * LO QUE YA ESTABA VENCIDO AL PRENDERLO (issue 71, 26-dic-2026): no sale nunca. Devuelve desde cuándo cuentan los toques:
+ * el momento en que se prendió. Apagado, `ahora`: así la pantalla muestra lo que pasaría si se prende en este momento.
+ * null = no se salta nada (prendido antes de que se guardara `prendidoEn`).
+ */
+export function corteDeAtrasados(activo: boolean, prendidoEn: Date | null, ahora: Date): Date | null {
+  return activo ? prendidoEn : ahora;
+}
+
 /** El silencio más corto que le toca a alguna etapa: antes de eso no hace falta ni clasificar el chat. */
 export function silencioMasCortoEnMinutos(tiempos: TiemposPorEtapa): number {
   return Math.min(...([1, 2, 3] as const).flatMap((etapa) => tiempos.etapas[etapa].map(enMinutos)));
@@ -175,6 +184,7 @@ export type ToqueQueToca = { codigo: number; etapa: Etapa; posicion: number };
  * ¿Qué toque toca ahora, para la etapa del chat? Con atraso sale SOLO el más avanzado que ya venció, nunca una ráfaga, y no
  * se vuelve atrás a uno más corto que otro ya visto (de cualquier etapa: se comparan los minutos). Al llegar a "Perdido a
  * los X días" no toca ninguno. `toquesYaVistos` son los códigos de este silencio (enviados, bloqueados o fallidos).
+ * `corte` (issue 71): un toque cuya hora de salida es anterior no toca; los siguientes salen a su hora normal.
  */
 export function toquePorEtapa(
   etapa: Etapa,
@@ -182,6 +192,7 @@ export function toquePorEtapa(
   ultimoMensajeDelCliente: Date | null,
   ahora: Date,
   toquesYaVistos: readonly number[] = [],
+  corte: { desde: Date | null; horario: HorarioDelAgente } | null = null,
 ): ToqueQueToca | null {
   if (!ultimoMensajeDelCliente) return null;
   const ms = ahora.getTime() - ultimoMensajeDelCliente.getTime();
@@ -204,6 +215,7 @@ export function toquePorEtapa(
     const necesarios = enMinutos(lista[indice]);
     const codigo = codigoDelToque(etapa, indice + 1);
     if (minutos < necesarios || necesarios <= masAvanzado || toquesYaVistos.includes(codigo)) continue;
+    if (corte?.desde && programadoPara(ultimoMensajeDelCliente, necesarios, horarioDelToque(necesarios, corte.horario)) < corte.desde) continue;
     if (necesarios > minutosDelElegido) {
       elegido = { codigo, etapa, posicion: indice + 1 };
       minutosDelElegido = necesarios;

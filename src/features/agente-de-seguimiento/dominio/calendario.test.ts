@@ -6,6 +6,7 @@ import {
   ENVIOS_POR_VUELTA_EL_PRIMER_DIA,
   armarNumeros,
   avisaALaAsesora,
+  corteDeAtrasados,
   debePasarAPerdido,
   enHorarioLaboral,
   enviosPorVuelta,
@@ -518,4 +519,52 @@ test("chat viejo (22-dic-2026, cv18743091b92ab3945c186409): ya salió el de 1 h,
   assert.equal(toquePorEtapa(2, tiempos, cliente, ahora, [])?.codigo, 22);
   // Con el de 1 h ya visto, no toca ninguno hasta el de 3 d.
   assert.equal(toquePorEtapa(2, tiempos, cliente, ahora, [22]), null);
+});
+
+/* Issue 71 (26-dic-2026): lo que ya estaba vencido al prender el agente no sale; lo que vence después, sí. */
+const T71 = armarTiempos({
+  primeroBienvenida: { valor: 15, unidad: "min" },
+  primeroConversando: { valor: 15, unidad: "min" },
+  despues: [{ valor: 1, unidad: "h" }, { valor: 3, unidad: "d" }, { valor: 7, unidad: "d" }],
+  perdidoDias: 8,
+});
+const PRENDIDO = new Date("2026-12-26T20:00:00Z");
+const desde71 = (fecha: Date | null) => ({ desde: fecha, horario: HORARIO_DE_FABRICA });
+const masMin = (fecha: Date, minutos: number) => new Date(fecha.getTime() + minutos * 60_000);
+
+test("issue 71: el toque vencido antes de prenderlo no sale, ni ese día ni después", () => {
+  const silencio = masMin(PRENDIDO, -5 * 60);
+  for (const minutos of [0, 1, 60, 24 * 60, 2 * 24 * 60]) {
+    assert.equal(toquePorEtapa(1, T71, silencio, masMin(PRENDIDO, minutos), [], desde71(PRENDIDO)), null);
+  }
+  // Sin corte (prendido sin `prendidoEn`), igual que antes.
+  assert.equal(toquePorEtapa(1, T71, silencio, PRENDIDO, [], desde71(null))?.codigo, 12);
+  assert.equal(toquePorEtapa(1, T71, silencio, PRENDIDO)?.codigo, 12);
+});
+
+test("issue 71: el que vence justo al prenderlo o después sale a su hora", () => {
+  assert.equal(toquePorEtapa(1, T71, masMin(PRENDIDO, -15), PRENDIDO, [], desde71(PRENDIDO))?.codigo, 11);
+  // Escribió 30 min antes de prenderlo: el de 15 min se salta y el de 1 h sale a su hora, no antes.
+  const silencio = masMin(PRENDIDO, -30);
+  assert.equal(toquePorEtapa(1, T71, silencio, masMin(PRENDIDO, 29), [], desde71(PRENDIDO)), null);
+  assert.equal(toquePorEtapa(1, T71, silencio, masMin(PRENDIDO, 30), [], desde71(PRENDIDO))?.codigo, 12);
+});
+
+test("issue 71: con el de 1 h vencido antes, el de 3 días sale a su hora", () => {
+  const silencio = masMin(PRENDIDO, -24 * 60);
+  const tresDias = masMin(silencio, 3 * 24 * 60);
+  assert.equal(toquePorEtapa(1, T71, silencio, masMin(tresDias, -1), [], desde71(PRENDIDO)), null);
+  assert.equal(toquePorEtapa(1, T71, silencio, tresDias, [], desde71(PRENDIDO))?.codigo, 13);
+});
+
+test("issue 71: apagado cuenta este momento; prendido, la fecha en que se prendió (la nueva si se volvió a prender)", () => {
+  const ahora = masMin(PRENDIDO, 60);
+  assert.equal(corteDeAtrasados(false, PRENDIDO, ahora), ahora);
+  assert.equal(corteDeAtrasados(true, PRENDIDO, ahora), PRENDIDO);
+  assert.equal(corteDeAtrasados(true, null, ahora), null);
+  // Venció entre la primera y la segunda vez que se prendió: ya no sale.
+  const silencio = masMin(PRENDIDO, 10);
+  const otraVez = masMin(PRENDIDO, 40);
+  assert.equal(toquePorEtapa(1, T71, silencio, otraVez, [], desde71(PRENDIDO))?.codigo, 11);
+  assert.equal(toquePorEtapa(1, T71, silencio, otraVez, [], desde71(otraVez)), null);
 });
