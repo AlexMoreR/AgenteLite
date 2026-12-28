@@ -173,27 +173,6 @@ const getMountedClient = () => true;
 const getMountedServer = () => false;
 
 /**
- * El id de WhatsApp del mensaje, crudo (sin el `<fromMe>_<chat>_` que agrega WAHA adelante).
- *
- * Es lo que trae una cita para decir A QUE mensaje responde, asi que es lo que marca cada burbuja en
- * pantalla para poder saltar a ella. Sale del evento guardado: el item del chat no trae el externalId.
- */
-function idCrudoDelMensajeWhatsApp(message: SharedInboxMessageItem): string | null {
-  /*
-    Primero el externalId: los mensajes que enviamos desde el CRM (manuales y de flujos) no guardan el
-    evento de WhatsApp, solo el id. Y son justo los que mas se citan: la foto del catalogo, la
-    pregunta de la asesora. El evento queda de respaldo para lo que llego sin externalId.
-  */
-  const raw = message.rawPayload as { evolution?: { data?: { key?: { id?: unknown; ID?: unknown } } } } | null;
-  const key = raw?.evolution?.data?.key;
-  const id =
-    (typeof message.externalId === "string" && message.externalId) ||
-    (typeof key?.id === "string" ? key.id : typeof key?.ID === "string" ? key.ID : "");
-  const crudo = id.split("_").pop() ?? "";
-  return crudo.length >= 8 ? crudo : null;
-}
-
-/**
  * Lo que se lee en la cita segun lo que se cito.
  *
  * Solo sabia leer TEXTO: si el cliente respondia a una foto, a un audio o a un album ("2 fotos"), la
@@ -213,28 +192,6 @@ function textoDeLaCita(citado: Record<string, unknown>): string {
   if (nodo("stickerMessage")) return "Sticker";
   if (nodo("locationMessage")) return "📍 Ubicación";
   return "Mensaje";
-}
-
-/**
- * Tocar la cita lleva al mensaje citado y lo resalta un momento, como en WhatsApp.
- *
- * Si no esta en pantalla -mas viejo que lo cargado, o un album cuya cabecera no se guarda- se avisa
- * en vez de no hacer nada: un toque mudo se lee como que la app no funciona.
- */
-function irAlMensajeCitado(idCitado: string | null) {
-  const destino = idCitado
-    ? document.querySelector<HTMLElement>(`[data-wa-id="${CSS.escape(idCitado)}"]`)
-    : null;
-  if (!destino) {
-    toast.info("Ese mensaje está más arriba en la conversación");
-    return;
-  }
-  destino.scrollIntoView({ behavior: "smooth", block: "center" });
-  destino.classList.remove("mensaje-citado-resaltado");
-  // Forzar el reflow para que la animacion arranque de nuevo si se toca dos veces seguidas.
-  void destino.offsetWidth;
-  destino.classList.add("mensaje-citado-resaltado");
-  window.setTimeout(() => destino.classList.remove("mensaje-citado-resaltado"), 1700);
 }
 
 // Extrae el preview de una cita (Responder): para mensajes propios usa el `replyTo`
@@ -972,6 +929,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPin,
   onUnpin,
   pinnedMessageId,
+  onIrALaCita,
   seleccionado,
   haySeleccion,
   onSeleccionar,
@@ -996,6 +954,8 @@ export const MessageBubble = memo(function MessageBubble({
   onUnpin?: (message: SharedInboxMessageItem) => void;
   /** El id del fijado del chat, solo si es ESTA burbuja (si no, null: el memo no la redibuja). */
   pinnedMessageId?: string | null;
+  /** Tocar la cita de esta burbuja: lleva al mensaje original. */
+  onIrALaCita?: (idCitado: string | null) => void;
   /** Esta burbuja esta seleccionada: se pinta la fila entera. */
   seleccionado?: boolean;
   /** Hay una seleccion abierta: un toque simple suma o saca, sin mantener apretado. */
@@ -1299,7 +1259,6 @@ export const MessageBubble = memo(function MessageBubble({
   // La llamada cuyo detalle esta abierto (id del mensaje). Solo aplica a burbujas de llamada.
   const [llamadaAbierta, setLlamadaAbierta] = useState<string | null>(null);
   const replyPreview = useMemo(() => getMessageReplyPreview(message), [message]);
-  const idWhatsApp = useMemo(() => idCrudoDelMensajeWhatsApp(message), [message]);
   const activity = isActivityMessage(message);
 
   /*
@@ -1607,7 +1566,6 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
 
       <div
-        data-wa-id={idWhatsApp ?? undefined}
         // El id del mensaje en la base: el buscador ("Mensajes") abre el chat y salta hasta aca.
         data-message-id={message.id}
         className={`flex overflow-x-clip ${outbound ? "justify-end" : "justify-start"} ${
@@ -1711,7 +1669,7 @@ export const MessageBubble = memo(function MessageBubble({
                   return;
                 }
                 evento.stopPropagation();
-                irAlMensajeCitado(replyPreview.quotedId);
+                onIrALaCita?.(replyPreview.quotedId);
               }}
               className={`mb-1 block w-full cursor-pointer rounded-md border-l-2 px-2 py-1 text-left text-[11px] transition hover:brightness-95 ${
                 outbound ? "border-[var(--chat-out-quote-border)] bg-[var(--chat-out-overlay)]" : "border-[var(--primary)] bg-muted"

@@ -17,6 +17,7 @@ import {
   useMensajeAEnfocar,
 } from "./busqueda-de-chats-store";
 import type { MensajeEncontrado } from "./chat-inbox-types";
+import { buscarMensajeCitado, idCrudoDeWhatsApp } from "./mensaje-citado";
 import { BadgeCheck, ChevronRight, MessageCircle, MessageSquareText } from "lucide-react";
 import {
   copiaComoBase,
@@ -3858,6 +3859,62 @@ export function SharedInbox({
     },
     [selectedConversationKey],
   );
+  /*
+    Tocar una cita lleva al mensaje original, como en WhatsApp (Alex, 28-dic-2026: "no sabes que foto
+    fue"). Antes no llegaba si la foto estaba en un grupo o si era mas vieja que lo cargado. Si no esta
+    cargada se trae del servidor hasta ella, igual que al abrir un mensaje del buscador.
+  */
+  const buscandoCitaRef = useRef(false);
+  const handleIrALaCita = useCallback(
+    (idCitado: string | null) => {
+      const chatKey = selectedConversationKey;
+      if (!chatKey) return;
+      const cargado = buscarMensajeCitado(renderedMessagesRef.current, idCitado);
+      if (cargado) {
+        pedirIrAlMensaje(chatKey, cargado.id);
+        return;
+      }
+      const noEsta = () => toast.info("No se encontró el mensaje original en este chat");
+      const crudo = idCrudoDeWhatsApp(idCitado);
+      if (!crudo || !chatKey.startsWith("agent:")) {
+        noEsta();
+        return;
+      }
+      if (buscandoCitaRef.current) return;
+      buscandoCitaRef.current = true;
+      const aviso = toast.loading("Buscando el mensaje…");
+      void fetch(
+        `/api/cliente/chats/live?chatKey=${encodeURIComponent(chatKey)}&citado=${encodeURIComponent(crudo)}`,
+        { credentials: "same-origin", cache: "no-store" },
+      )
+        .then((respuesta) => {
+          if (!respuesta.ok) throw new Error(String(respuesta.status));
+          return respuesta.json();
+        })
+        .then((datos: { ok?: boolean; conversation?: unknown }) => {
+          // Si mientras tanto abrio otro chat, no se toca nada: seria mezclar mensajes de dos chats.
+          if (chatAbiertoParaConservarRef.current !== chatKey) return;
+          const snapshot = datos?.ok ? normalizeLiveConversationSnapshot(datos.conversation) : null;
+          const citado = snapshot ? buscarMensajeCitado(snapshot.messages, crudo) : null;
+          if (!snapshot || !citado) {
+            noEsta();
+            return;
+          }
+          setLiveConversation((current) =>
+            mergeConversationSnapshotIfChanged(baseParaMezclar(current, snapshot), snapshot),
+          );
+          pedirIrAlMensaje(chatKey, citado.id);
+        })
+        .catch(() => {
+          toast.error("No se pudo buscar el mensaje. Intenta de nuevo.");
+        })
+        .finally(() => {
+          buscandoCitaRef.current = false;
+          toast.dismiss(aviso);
+        });
+    },
+    [baseParaMezclar, selectedConversationKey],
+  );
 
   useEffect(() => {
     setReplyTarget(null);
@@ -4273,7 +4330,8 @@ export function SharedInbox({
       vueltas += 1;
       const contenedor = messagesScrollRef.current;
       const burbuja = contenedor?.querySelector<HTMLElement>(
-        `[data-message-id="${CSS.escape(mensajeAEnfocar.messageId)}"]`,
+        // data-message-ids: las fotos tapadas por el "+N" de un grupo.
+        `[data-message-id="${CSS.escape(mensajeAEnfocar.messageId)}"], [data-message-ids~="${CSS.escape(mensajeAEnfocar.messageId)}"]`,
       );
       if (burbuja) {
         // Que el scroll de arriba no dispare la carga de mensajes viejos mientras se acomoda.
@@ -5058,6 +5116,7 @@ export function SharedInbox({
         onEditMessage={handleEditMessage}
         mensajeFijado={mensajeFijadoVisible}
         onPinMessage={handlePinMessage}
+        onIrALaCita={handleIrALaCita}
         onUnpinMessage={handleUnpinMessage}
         onDesfijarDesdeLaFranja={handleDesfijarDesdeLaFranja}
         onIrAlMensajeFijado={handleIrAlMensajeFijado}

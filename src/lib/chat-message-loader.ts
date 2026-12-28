@@ -153,13 +153,21 @@ export async function loadAgentConversationDetail(input: {
    * siguen igual. Si el mensaje esta muy atras (mas de TOPE_PARA_IR_A_UN_MENSAJE), se abre normal.
    */
   desdeMessageId?: string | null;
+  /** Lo mismo, pero con el id de WhatsApp CRUDO: es lo unico que trae una cita. */
+  desdeIdDeWhatsApp?: string | null;
 }) {
   const beforeMessageId = isValidCursor(input.beforeMessageId) ? input.beforeMessageId!.trim() : null;
   let batchSize = clampBatchSize(input.batchSize);
   const desdeMessageId = !beforeMessageId && isValidCursor(input.desdeMessageId) ? input.desdeMessageId!.trim() : null;
-  if (desdeMessageId) {
+  const desdeIdDeWhatsApp = !beforeMessageId && !desdeMessageId ? input.desdeIdDeWhatsApp?.trim() || null : null;
+  if (desdeMessageId || desdeIdDeWhatsApp) {
     const objetivo = await prisma.message.findFirst({
-      where: { id: desdeMessageId, conversationId: input.conversationId, workspaceId: input.workspaceId },
+      where: {
+        // Dentro de UN chat (indice por conversationId): el endsWith solo recorre sus mensajes.
+        ...(desdeMessageId ? { id: desdeMessageId } : { externalId: { endsWith: desdeIdDeWhatsApp! } }),
+        conversationId: input.conversationId,
+        workspaceId: input.workspaceId,
+      },
       select: { createdAt: true },
     });
     if (objetivo) {

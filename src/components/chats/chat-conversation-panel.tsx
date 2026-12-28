@@ -379,6 +379,8 @@ type ConversationPanelProps = {
   */
   mensajeFijado?: MensajeFijado | null;
   onPinMessage?: (message: SharedInboxMessageItem) => void;
+  /** Tocar una cita: lleva al mensaje citado (lo trae si no esta cargado). */
+  onIrALaCita?: (idCitado: string | null) => void;
   onUnpinMessage?: (message: SharedInboxMessageItem) => void;
   /** La X de la franja: desfija el que se ve. */
   onDesfijarDesdeLaFranja?: (fijado: MensajeFijado) => void;
@@ -528,6 +530,7 @@ export const ConversationPanel = memo(function ConversationPanel({
   onEditMessage,
   mensajeFijado = null,
   onPinMessage,
+  onIrALaCita,
   onUnpinMessage,
   onDesfijarDesdeLaFranja,
   onIrAlMensajeFijado,
@@ -2718,6 +2721,7 @@ export const ConversationPanel = memo(function ConversationPanel({
                           pinnedMessageId solo va en la burbuja fijada, asi cambiar el fijado no
                           vuelve a dibujar todas las demas.
                         */
+                        onIrALaCita={onIrALaCita}
                         onPin={esFotoEnEnvio(message.id) || message.id.startsWith("optimistic:") ? undefined : onPinMessage}
                         onUnpin={esFotoEnEnvio(message.id) || message.id.startsWith("optimistic:") ? undefined : onUnpinMessage}
                         pinnedMessageId={mensajeFijado?.id === message.id ? message.id : null}

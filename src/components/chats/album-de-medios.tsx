@@ -8,6 +8,7 @@ import type { SharedInboxMessageItem } from "./chat-inbox-types";
 import { chatDateFormatter, formatChatTime, formatDateDivider } from "./chat-inbox-format";
 import type { MedioDelAlbum } from "./agrupar-medios-seguidos";
 import { useLongPress } from "./chat-message-bubble";
+import { useMensajeAEnfocar } from "./busqueda-de-chats-store";
 
 /*
   El album de fotos y videos seguidos, como en WhatsApp (issue #49): 2 lado a lado, 3 una grande y
@@ -41,6 +42,7 @@ function Cuadro({
   medio,
   clase,
   restantes,
+  idsTapados,
   haySeleccion,
   onAbrir,
   onSeleccionar,
@@ -48,6 +50,8 @@ function Cuadro({
   medio: MedioDelAlbum;
   clase: string;
   restantes: number;
+  /** Los mensajes que quedan debajo del "+N": una cita a uno de ellos llega a este cuadro. */
+  idsTapados?: string;
   haySeleccion: boolean;
   onAbrir: () => void;
   onSeleccionar?: (message: SharedInboxMessageItem) => void;
@@ -60,7 +64,12 @@ function Cuadro({
   const imagen = medio.tipo === "IMAGE" ? medio.url : medio.poster;
 
   return (
-    <div className={`relative overflow-hidden bg-muted ${clase}`}>
+    <div
+      className={`cuadro-del-album relative overflow-hidden bg-muted ${clase}`}
+      // Cada foto lleva su propio id: tocar una cita llega a ESA foto, no al grupo entero.
+      data-message-id={medio.message.id}
+      data-message-ids={idsTapados}
+    >
       <button
         type="button"
         {...longPress}
@@ -213,6 +222,19 @@ export const AlbumDeMedios = memo(function AlbumDeMedios({
 }) {
   const [abierto, setAbierto] = useState<number | null>(null);
   const cerrar = useCallback(() => setAbierto(null), []);
+  /*
+    Una cita a una foto tapada por el "+N": con llegar al grupo no se sabria cual es, asi que se abre
+    esa foto. `pedidoAtendido` hace que cada toque la abra una sola vez (cerrarla no la reabre).
+  */
+  const pedido = useMensajeAEnfocar();
+  const [pedidoAtendido, setPedidoAtendido] = useState(0);
+  if (pedido && pedido.pedidoEn !== pedidoAtendido && medios.length > MAXIMO_VISIBLE) {
+    const tapada = medios.findIndex((medio) => medio.message.id === pedido.messageId);
+    if (tapada >= MAXIMO_VISIBLE - 1) {
+      setPedidoAtendido(pedido.pedidoEn);
+      setAbierto(tapada);
+    }
+  }
   const primero = medios[0].message;
   const outbound = primero.direction === "OUTBOUND";
   const visibles = medios.slice(0, MAXIMO_VISIBLE);
@@ -228,7 +250,6 @@ export const AlbumDeMedios = memo(function AlbumDeMedios({
     <div
       className="space-y-2.5 md:space-y-3 supports-[overflow-anchor:auto]:[content-visibility:auto] supports-[overflow-anchor:auto]:[contain-intrinsic-size:auto_80px] supports-[overflow-anchor:auto]:[overflow-clip-margin:16px]"
       data-chat-ts={new Date(primero.createdAt).getTime()}
-      data-message-id={primero.id}
     >
       {mostrarFecha ? (
         <div className="flex justify-center">
@@ -252,6 +273,11 @@ export const AlbumDeMedios = memo(function AlbumDeMedios({
                 medio={medio}
                 clase={claseDelCuadro(posicion)}
                 restantes={restantes > 0 && posicion === MAXIMO_VISIBLE - 1 ? restantes : 0}
+                idsTapados={
+                  restantes > 0 && posicion === MAXIMO_VISIBLE - 1
+                    ? medios.slice(MAXIMO_VISIBLE).map((tapado) => tapado.message.id).join(" ")
+                    : undefined
+                }
                 haySeleccion={Boolean(haySeleccion)}
                 onAbrir={() => setAbierto(posicion)}
                 onSeleccionar={onSeleccionar}

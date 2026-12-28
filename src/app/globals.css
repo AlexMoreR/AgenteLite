@@ -886,6 +886,22 @@ body {
   }
 }
 
+/* En un grupo de fotos el fondo queda tapado por la foto: se marca con un borde por encima. */
+@keyframes fotoCitada {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.cuadro-del-album.mensaje-citado-resaltado::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 4px solid var(--primary);
+  border-radius: 8px;
+  animation: fotoCitada 2.5s ease-out forwards;
+}
+
 /*
   La burbuja propia recien enviada entra deslizandose desde abajo con un fundido corto, como en
   WhatsApp. Solo la optimista (la que se crea al tocar Enviar): los mensajes que ya estaban, los que
