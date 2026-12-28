@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, Brain, Building2, Plug, Shuffle, Users } from "lucide-react";
@@ -42,10 +43,19 @@ export function NegocioEquipoTabsLista({
             ? "equipo"
             : "negocio";
 
+  // La pestaña abierta queda a la vista aunque sea de las últimas.
+  const lista = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    lista.current?.querySelector(`[href="${items.find((item) => item.value === active)?.href}"]`)?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [active]);
+
   return (
     <Tabs value={active}>
       {/* En el celular las pestañas no caben: se deslizan de lado en vez de ensanchar la página. */}
-      <TabsList className="max-w-full justify-start overflow-x-auto">
+      <TabsList ref={lista} className="max-w-full justify-start overflow-x-auto overflow-y-hidden">
         {items
           .filter(
             (item) =>
