@@ -6,34 +6,36 @@ import { toast } from "sonner";
 
 import { guardarAsignacion, guardarDatosAntes, type DatosDeAsignacion } from "@/app/actions/asignacion-actions";
 import { MINUTOS_PARA_DATOS_MAXIMO, type ConfigDeDatosAntes } from "@/lib/datos-de-cotizacion";
+import { Ayuda } from "@/components/ui/ayuda";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { ConfigDeAsignacion } from "@/lib/reparto-cuando-lo-necesita";
 
+/* La explicación de cada interruptor no va en la vista: sale en el (?) de la tarjeta. */
 const INTERRUPTORES: Array<{ clave: keyof ConfigDeAsignacion; titulo: string; detalle: string }> = [
   {
     clave: "agentePide",
-    titulo: "El agente pide asesora o pausa la IA",
-    detalle: "Se asigna siempre, haya mandado fotos o no.",
+    titulo: "El agente pide asesora",
+    detalle: "El agente pide ayuda o se pausa la IA, haya mandado fotos o no.",
   },
   {
     clave: "clientaPreguntaPlataOEntrega",
-    titulo: "La clienta escribe algo además del mensaje con el que entró",
-    detalle: "Una pregunta, la ciudad, un «sí», un audio: con fotos o sin fotos. El texto del anuncio o de Marketplace no cuenta.",
+    titulo: "La clienta escribe",
+    detalle: "Una pregunta, la ciudad, un «sí» o un audio. El mensaje con el que entró no cuenta.",
   },
   {
     clave: "asesoraEscribe",
-    titulo: "Una asesora escribe en el chat",
+    titulo: "Una asesora escribe",
     detalle: "Si el chat no tiene asesora, se le queda a la que escribe.",
   },
   {
     clave: "comoAntes",
-    titulo: "Como antes (al responder la bienvenida)",
-    detalle: "Prendido, se asigna apenas la clienta responde la bienvenida y no se miran los otros tres.",
+    titulo: "Al responder la bienvenida",
+    detalle: "Se asigna apenas la clienta responde. Prendido, los otros tres no cuentan.",
   },
 ];
 
@@ -105,28 +107,36 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
     <form onSubmit={guardar} className="flex flex-col gap-4">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Cuándo se asigna un chat</CardTitle>
-          <CardDescription>El chat se le asigna a una asesora cuando pasa algo de lo que esté prendido.</CardDescription>
+          <CardTitle className="flex items-center text-sm">
+            Cuándo se asigna
+            <Ayuda
+              titulo="Cuándo se asigna"
+              puntos={INTERRUPTORES.map(({ clave, titulo, detalle }) => (
+                <span key={clave}>
+                  <strong className="font-medium text-foreground">{titulo}:</strong> {detalle}
+                </span>
+              ))}
+            />
+          </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          {INTERRUPTORES.map(({ clave, titulo, detalle }) => {
+        <CardContent className="space-y-1">
+          {INTERRUPTORES.map(({ clave, titulo }) => {
+            // Con «Al responder la bienvenida» prendido, los otros tres no cuentan: se ven apagados.
             const apagadoPorComoAntes = clave !== "comoAntes" && interruptores.comoAntes;
             return (
-              <div key={clave} className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <Label htmlFor={`asignacion-${clave}`} className="text-sm leading-snug">
-                    {titulo}
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {apagadoPorComoAntes ? "No se mira mientras «Como antes» esté prendido." : detalle}
-                  </p>
-                </div>
+              <div key={clave} className="flex min-h-11 items-center justify-between gap-3">
+                <Label
+                  htmlFor={`asignacion-${clave}`}
+                  className={`min-w-0 text-sm leading-snug ${apagadoPorComoAntes ? "text-muted-foreground" : ""}`}
+                >
+                  {titulo}
+                </Label>
                 <Switch
                   id={`asignacion-${clave}`}
                   checked={interruptores[clave]}
                   onCheckedChange={(valor) => setInterruptores((actual) => ({ ...actual, [clave]: valor }))}
+                  disabled={apagadoPorComoAntes}
                   aria-label={titulo}
-                  className="mt-0.5"
                 />
               </div>
             );
@@ -135,7 +145,7 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
       </Card>
 
       <Card>
-        <CardContent className="flex flex-wrap items-end gap-x-6 gap-y-3 pt-4">
+        <CardContent className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <div className="flex h-11 items-center gap-3">
             <Switch
               id="asignacion-datos-antes"
@@ -167,14 +177,21 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Quién está en el reparto</CardTitle>
-          <CardDescription>
-            Fuera del reparto no le llegan chats nuevos, pero sigue en la línea y atiende los suyos.
-          </CardDescription>
+          <CardTitle className="flex items-center text-sm">
+            Quién está en el reparto
+            <Ayuda
+              titulo="Quién está en el reparto"
+              puntos={[
+                "Fuera del reparto no le llegan chats nuevos, pero sigue en la línea y atiende los suyos.",
+                "Si una línea queda sin nadie, sus chats nuevos entran sin asesora.",
+                "Una línea de «Todo el equipo» no tiene asesoras fijas: su reparto se arma en Conexión.",
+              ]}
+            />
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {datos.lineas.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No hay líneas de ventas. Conecta una en Conexión.</p>
+            <p className="text-sm text-muted-foreground">Sin líneas de ventas</p>
           ) : (
             datos.lineas.map((linea) => {
               const listaFuera = fuera[linea.id] ?? [];
@@ -187,13 +204,11 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
                       <Badge variant="secondary">
                         {enElReparto} de {linea.asesoras.length} en el reparto
                       </Badge>
-                    ) : null}
+                    ) : (
+                      <Badge variant="secondary">Todo el equipo</Badge>
+                    )}
                   </p>
-                  {linea.abierta ? (
-                    <p className="text-xs text-muted-foreground">
-                      Esta línea no tiene asesoras fijas: la ve todo el equipo. Su reparto se arma en Conexión.
-                    </p>
-                  ) : (
+                  {linea.abierta ? null : (
                     <>
                       <ul className="space-y-1.5">
                         {linea.asesoras.map((asesora) => {
@@ -217,9 +232,7 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
                         })}
                       </ul>
                       {enElReparto === 0 ? (
-                        <p className="text-xs text-destructive">
-                          Nadie está en el reparto: los chats nuevos de esta línea entran sin asesora.
-                        </p>
+                        <p className="text-xs text-destructive">Nadie en el reparto</p>
                       ) : null}
                     </>
                   )}
@@ -232,15 +245,19 @@ export function AsignacionForm({ datos, datosAntes }: { datos: DatosDeAsignacion
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+          <CardTitle className="flex items-center text-sm">
             Demora de la asesora
+            <Ayuda
+              titulo="Demora de la asesora"
+              puntos={[
+                "Si la asesora no responde, se le avisa y después el chat pasa a otra.",
+                "Se prende o se apaga en Equipo.",
+              ]}
+            />
             <Badge variant={datos.demoraPrendida ? "default" : "secondary"}>
               {datos.demoraPrendida ? "Prendida" : "Apagada"}
             </Badge>
           </CardTitle>
-          <CardDescription>
-            Si la asesora no responde, se le avisa y después el chat pasa a otra. Se prende o se apaga en Equipo.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-end gap-3">

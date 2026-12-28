@@ -58,7 +58,7 @@
 ## Regla obligatoria de diseño (Alexander, 13-dic-2026)
 
 - Toda pantalla nueva o cambiada sigue `docs/diseno.md`; leerlo antes de construir.
-- Cero texto explicativo: solo título, botones, interruptores y campos con etiquetas cortas. Sin párrafos ni descripciones.
+- Cero texto explicativo: solo título, botones, interruptores y campos con etiquetas cortas. Sin párrafos ni descripciones. Si hace falta explicar algo, va detrás del ícono de pregunta (`src/components/ui/ayuda.tsx`) junto al título, nunca en la vista.
 
 ## Regla obligatoria para nuevos componentes
 

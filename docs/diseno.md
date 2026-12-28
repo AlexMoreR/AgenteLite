@@ -21,7 +21,9 @@ del Coordinador. Aplican a **toda pantalla nueva o cambiada**.
    - **Sí se queda:** título (1 a 4 palabras), botones con verbo, interruptores, campos con etiqueta corta, los **datos**
      (nombres, cifras, estados, fechas, el texto del mensaje que se enviará a una clienta) y los errores cortos de validación.
    - Estado vacío: máximo 3 o 4 palabras («Aún no hay datos»).
-   - Si algo necesita explicación, se rediseña la pantalla o se quita; no se explica en pantalla.
+   - Si algo necesita explicación, primero se rediseña la pantalla o se quita. Si aún hace falta, va detrás de un ícono de
+     pregunta al lado del título de la tarjeta (`Ayuda`, en `src/components/ui/ayuda.tsx`), nunca escrita en la vista
+     (Alexander, 28-dic-2026). Uno por tarjeta, no uno por campo.
    - Es una regla de las pantallas de la aplicación. **No** aplica al contenido público para Google de magilus.com (guías,
      fichas, bloques SEO, preguntas frecuentes).
    - Español sencillo, sin siglas internas que la asesora no conoce.
