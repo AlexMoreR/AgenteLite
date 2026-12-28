@@ -3081,7 +3081,8 @@ async function enviarRespuestaManual(formData: FormData, interno: EnvioInterno |
           source: "manual",
           enviadoPorUserId: userId,
           evolution: outbound.raw,
-          ...(replyTo ? { replyTo } : {}),
+          // Con el id del mensaje citado: tocar la cita en el chat lleva a el.
+          ...(replyTo ? { replyTo: { ...replyTo, ...(quotedExternalId ? { externalId: quotedExternalId } : {}) } } : {}),
           ...(clientMessageId ? { clientMessageId } : {}),
         } as never,
       },

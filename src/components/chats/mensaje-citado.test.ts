@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { SharedInboxMessageItem } from "./chat-inbox-types";
-import { buscarMensajeCitado, idCrudoDeWhatsApp } from "./mensaje-citado";
+import { buscarMensajeCitado, idCitadoDeLoEnviado, idCrudoDeWhatsApp } from "./mensaje-citado";
 
 const mensaje = (id: string, resto: Partial<SharedInboxMessageItem> = {}): SharedInboxMessageItem => ({
   id,
@@ -34,4 +34,18 @@ test("si no esta cargada, o el id falta o es muy corto, no inventa un mensaje", 
   assert.equal(buscarMensajeCitado(fotos, null), null);
   assert.equal(buscarMensajeCitado(fotos, ""), null);
   assert.equal(idCrudoDeWhatsApp("abc"), null);
+});
+
+test("lo enviado desde el CRM: el id guardado en la cita, o el que devolvio WAHA al enviar", () => {
+  const deWaha = {
+    replyTo: { content: "Imagen", direction: "OUTBOUND" },
+    evolution: { id: "x", _data: { Message: { extendedTextMessage: { contextInfo: { stanzaID: "A539870605B6CC40" } } } } },
+  };
+  assert.equal(idCitadoDeLoEnviado(deWaha), "A539870605B6CC40");
+  assert.equal(
+    idCitadoDeLoEnviado({ ...deWaha, replyTo: { content: "Imagen", externalId: "true_57300@lid_3EB0AAAAAAAA" } }),
+    "3EB0AAAAAAAA",
+  );
+  assert.equal(idCitadoDeLoEnviado({ replyTo: { content: "Imagen" }, evolution: { _data: { Message: { conversation: "hola" } } } }), null);
+  assert.equal(idCitadoDeLoEnviado(null), null);
 });

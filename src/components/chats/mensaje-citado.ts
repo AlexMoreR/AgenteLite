@@ -31,6 +31,26 @@ export function idCrudoDelMensajeWhatsApp(
   return idCrudoDeWhatsApp(id);
 }
 
+/**
+ * A que mensaje responde uno enviado DESDE el CRM.
+ *
+ * Hasta el 28-dic-2026 `replyTo` guardaba solo el texto ("Imagen") y no cual mensaje era. El id esta
+ * igual en lo que contesto WAHA al enviar, asi que de ahi salen las citas ya enviadas.
+ */
+export function idCitadoDeLoEnviado(rawPayload: unknown): string | null {
+  const raw = rawPayload as {
+    replyTo?: { externalId?: unknown } | null;
+    evolution?: { _data?: { Message?: Record<string, unknown> | null } | null } | null;
+  } | null;
+  if (typeof raw?.replyTo?.externalId === "string") return idCrudoDeWhatsApp(raw.replyTo.externalId);
+  for (const parte of Object.values(raw?.evolution?._data?.Message ?? {})) {
+    const contexto = (parte as { contextInfo?: { stanzaID?: unknown; stanzaId?: unknown } } | null)?.contextInfo;
+    const id = contexto?.stanzaID ?? contexto?.stanzaId;
+    if (typeof id === "string" && id) return idCrudoDeWhatsApp(id);
+  }
+  return null;
+}
+
 /** El mensaje citado entre los que ya estan cargados, o null si hay que traerlo. */
 export function buscarMensajeCitado(
   mensajes: SharedInboxMessageItem[],

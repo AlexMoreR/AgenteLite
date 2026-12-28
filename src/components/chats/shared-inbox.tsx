@@ -17,7 +17,7 @@ import {
   useMensajeAEnfocar,
 } from "./busqueda-de-chats-store";
 import type { MensajeEncontrado } from "./chat-inbox-types";
-import { buscarMensajeCitado, idCrudoDeWhatsApp } from "./mensaje-citado";
+import { buscarMensajeCitado, idCrudoDelMensajeWhatsApp, idCrudoDeWhatsApp } from "./mensaje-citado";
 import { BadgeCheck, ChevronRight, MessageCircle, MessageSquareText } from "lucide-react";
 import {
   copiaComoBase,
@@ -3603,6 +3603,7 @@ export function SharedInbox({
                 content: replyTarget.content,
                 direction: replyTarget.direction,
                 type: replyTarget.type,
+                ...(replyTarget.externalId ? { externalId: replyTarget.externalId } : {}),
               },
             }
           : { optimistic: true },
@@ -3679,6 +3680,7 @@ export function SharedInbox({
     const previewText = (target.content ?? "").trim() || typeLabels[target.type ?? "TEXT"] || "Mensaje";
     setReplyTarget({
       id: target.id,
+      externalId: idCrudoDelMensajeWhatsApp(target),
       content: previewText,
       type: target.type ?? "TEXT",
       direction: target.direction,

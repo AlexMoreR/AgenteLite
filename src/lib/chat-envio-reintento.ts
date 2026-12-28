@@ -212,7 +212,7 @@ export type NoEnviadoGuardado = {
   campos: Array<[string, string]>;
   createdAt: number;
   errorDetail: string;
-  replyTo?: { content: string; direction: string; type?: string } | null;
+  replyTo?: { content: string; direction: string; type?: string; externalId?: string } | null;
 };
 
 function esParDeTexto(valor: unknown): valor is [string, string] {

@@ -31,6 +31,7 @@ import {
 import { extractEvolutionLocation } from "@/lib/evolution-webhook";
 import { puedeEditarseMensaje } from "@/lib/editar-mensaje";
 import { AudioMessageCard } from "@/components/chats/audio-message-card";
+import { idCitadoDeLoEnviado } from "@/components/chats/mensaje-citado";
 import { useSwipeToReply } from "@/components/chats/use-swipe-to-reply";
 import { DetalleDeLlamadaDialog } from "@/components/chats/detalle-de-llamada-dialog";
 import { tapaDePdfDesdeUrl, type TapaDePdf } from "@/lib/portada-de-pdf";
@@ -209,8 +210,7 @@ function getMessageReplyPreview(
   if (replyTo && typeof replyTo === "object") {
     const r = replyTo as Record<string, unknown>;
     const text = typeof r.content === "string" ? r.content.trim() : "";
-    const citadoId = typeof r.externalId === "string" ? r.externalId.split("_").pop() ?? null : null;
-    return { author: r.direction === "OUTBOUND" ? "Tú" : "Cliente", text: text || "Mensaje", quotedId: citadoId };
+    return { author: r.direction === "OUTBOUND" ? "Tú" : "Cliente", text: text || "Mensaje", quotedId: idCitadoDeLoEnviado(raw) };
   }
 
   const evolution = record.evolution as Record<string, unknown> | undefined;

@@ -168,6 +168,8 @@ export type OptimisticDraftMessage = SharedInboxMessageItem & {
 
 export type ComposerReplyTarget = {
   id: string;
+  /** Id de WhatsApp, para que tocar la cita lleve al mensaje apenas se envia. */
+  externalId?: string | null;
   content: string;
   type: SharedInboxMessageItem["type"];
   direction: "INBOUND" | "OUTBOUND";
