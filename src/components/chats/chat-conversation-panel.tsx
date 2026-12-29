@@ -33,6 +33,7 @@ import {
   Keyboard,
   Plus,
   RotateCcw,
+  Search,
   SendHorizonal,
   Smile,
   StickyNote,
@@ -97,6 +98,7 @@ import {
 } from "@/lib/actualizacion-automatica";
 import { ACCEPT_DOCUMENTOS_CHAT, revisarArchivoAntesDeSubir } from "@/lib/chat-envio-seguro";
 import { ContactAvatar } from "@/components/chats/contact-avatar";
+import { BuscarEnElChat } from "@/components/chats/buscar-en-el-chat";
 import { imagenesDelPortapapeles } from "@/components/chats/imagenes-del-portapapeles";
 import {
   getContactDetailsAction,
@@ -180,6 +182,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { BUSCAR_EN_EL_CHAT_EVENT } from "./chat-inbox-types";
 import type {
   ComposerReplyTarget,
   SharedInboxMessageItem,
@@ -381,6 +384,10 @@ type ConversationPanelProps = {
   onPinMessage?: (message: SharedInboxMessageItem) => void;
   /** Tocar una cita: lleva al mensaje citado (lo trae si no esta cargado). */
   onIrALaCita?: (idCitado: string | null) => void;
+  /** La clave del chat abierto ("agent:<id>" u "official:<id>"), para buscar mensajes en el. */
+  chatKey?: string;
+  /** Tocar un resultado de "Buscar mensajes": lleva al mensaje (lo trae si no esta cargado). */
+  onIrAlMensajeEncontrado?: (messageId: string) => void;
   onUnpinMessage?: (message: SharedInboxMessageItem) => void;
   /** La X de la franja: desfija el que se ve. */
   onDesfijarDesdeLaFranja?: (fijado: MensajeFijado) => void;
@@ -531,6 +538,8 @@ export const ConversationPanel = memo(function ConversationPanel({
   mensajeFijado = null,
   onPinMessage,
   onIrALaCita,
+  chatKey = "",
+  onIrAlMensajeEncontrado,
   onUnpinMessage,
   onDesfijarDesdeLaFranja,
   onIrAlMensajeFijado,
@@ -674,6 +683,16 @@ export const ConversationPanel = memo(function ConversationPanel({
       // Sin almacenamiento (ventana privada): queda visible.
     }
   }, []);
+  // "Buscar mensajes" (tres puntos, o la lupa de la barra): el buscador reemplaza al encabezado.
+  const [buscadorAbierto, setBuscadorAbierto] = useState(false);
+  const abrirBuscador = useCallback(() => {
+    setPestanaChat("mensajes");
+    setBuscadorAbierto(true);
+  }, []);
+  useEffect(() => {
+    window.addEventListener(BUSCAR_EN_EL_CHAT_EVENT, abrirBuscador);
+    return () => window.removeEventListener(BUSCAR_EN_EL_CHAT_EVENT, abrirBuscador);
+  }, [abrirBuscador]);
   const alternarBarra = () => {
     setBarraVisible((actual) => {
       const siguiente = !actual;
@@ -715,6 +734,7 @@ export const ConversationPanel = memo(function ConversationPanel({
     viejo guardado aca quedaria congelado con datos de hace un rato.
   */
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
+  const buscando = buscadorAbierto && Boolean(chatKey);
 
   const alternarSeleccion = useCallback((mensaje: SharedInboxMessageItem) => {
     setSeleccionados((actuales) =>
@@ -2153,7 +2173,7 @@ export const ConversationPanel = memo(function ConversationPanel({
             version fue asi y la sombra siguio. Es del color del encabezado, asi que no se nota.
           */}
           <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[max(env(safe-area-inset-top),2px)] bg-card md:hidden" />
-          <div className="shrink-0 border-b border-border bg-card px-3 pb-2 pt-[max(env(safe-area-inset-top),0.5rem)] min-h-[3.25rem] md:min-h-0 md:px-[10px] md:py-[10px]">
+          <div className="relative z-30 shrink-0 border-b border-border bg-card px-3 pb-2 pt-[max(env(safe-area-inset-top),0.5rem)] min-h-[3.25rem] md:min-h-0 md:px-[10px] md:py-[10px]">
             {/*
               Los accesos rapidos de la seleccion, en el lugar de la cabecera.
 
@@ -2277,6 +2297,12 @@ export const ConversationPanel = memo(function ConversationPanel({
                   </Popover>
                 </div>
               </div>
+            ) : buscando ? (
+              <BuscarEnElChat
+                chatKey={chatKey}
+                alIr={(messageId) => onIrAlMensajeEncontrado?.(messageId)}
+                alCerrar={() => setBuscadorAbierto(false)}
+              />
             ) : (
             <div className="flex min-w-0 items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -2459,7 +2485,7 @@ export const ConversationPanel = memo(function ConversationPanel({
             no entra y antes vivia escondida en tres puntos. Con la cabecera ancha todo esto ya
             esta arriba, en linea.
           */}
-          {(hasSettledConversation || barraAnticipada) && seleccionados.length === 0 && barraVisible && (headerBar || mediaConfig) ? (
+          {(hasSettledConversation || barraAnticipada) && seleccionados.length === 0 && !buscando && barraVisible && (headerBar || mediaConfig) ? (
             /*
               Resolver va fijo a la derecha (sticky, en chat-header-actions) y trae su propio
               espacio a la derecha: por eso aca no hay pr-3 cuando hay barra, si no quedaria un
@@ -2475,12 +2501,24 @@ export const ConversationPanel = memo(function ConversationPanel({
                 // Nota, seguimiento y etiquetas, en silueta hasta que el chat este cargado.
                 <div className="ml-auto flex items-center gap-1.5" aria-hidden="true">
                   <Skeleton className={`${ALTO_DE_LA_BARRA} w-8 rounded-lg`} />
+                  <Skeleton className={`${ALTO_DE_LA_BARRA} w-8 rounded-lg`} />
                   <Skeleton className={`${ALTO_DE_LA_BARRA} w-12 rounded-lg`} />
                   <Skeleton className={`${ALTO_DE_LA_BARRA} w-8 rounded-lg`} />
                 </div>
               ) : null}
               {mediaConfig ? (
                 <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={abrirBuscador}
+                    aria-label="Buscar mensajes"
+                    title="Buscar mensajes"
+                    className={CLASES_BOTON_DE_LA_BARRA}
+                    onContextMenu={mostrarNombreAlMantener("Buscar mensajes")}
+                  >
+                    <Search className="size-4 text-foreground" />
+                    <span className={CLASES_ETIQUETA_DE_LA_BARRA}>Buscar</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setIsNoteOpen(true)}
@@ -2523,7 +2561,9 @@ export const ConversationPanel = memo(function ConversationPanel({
             llena releyendo la conversacion hacia arriba para copiar la cedula y la direccion.
           */}
           {/* overflow-x-clip (no auto): recorta solo de lado y deja ver el -mb-px del subrayado activo. */}
-          <div className="flex min-w-0 shrink-0 items-center gap-4 overflow-x-clip border-b border-border bg-card px-3 md:px-5">
+          <div
+            className={`min-w-0 shrink-0 items-center gap-4 overflow-x-clip border-b border-border bg-card px-3 md:px-5 ${buscando ? "hidden" : "flex"}`}
+          >
             {(["mensajes", "cotizaciones"] as const).map((pestana) => {
               const activa = pestanaChat === pestana;
               return (

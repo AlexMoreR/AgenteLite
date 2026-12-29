@@ -8,6 +8,7 @@ import { ContactAvatar } from "./contact-avatar";
 import { toProxiedMediaUrl } from "./chat-inbox-media";
 import { borrarChatsRecientes, type ChatReciente } from "./busqueda-de-chats-store";
 import type { MensajeEncontrado } from "./chat-inbox-types";
+import { partirPorLoBuscado } from "@/lib/buscar-en-el-chat";
 
 /*
   Las secciones del buscador de chats que copian a WhatsApp (Alex, 19-10-2026): "Búsquedas
@@ -72,7 +73,7 @@ export function ChatsRecientes({
   );
 }
 
-function horaDelMensaje(iso: string): string {
+export function horaDelMensaje(iso: string): string {
   const fecha = new Date(iso);
   if (Number.isNaN(fecha.getTime())) return "";
   const hoy = new Date();
@@ -86,24 +87,9 @@ function horaDelMensaje(iso: string): string {
   return fecha.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
-/** El texto con lo buscado en negrita, sin importar mayusculas. */
-function ConLoBuscadoResaltado({ texto, buscado }: { texto: string; buscado: string }) {
-  const q = buscado.trim();
-  if (!q) return <>{texto}</>;
-  const partes: Array<{ texto: string; coincide: boolean }> = [];
-  const enMinusculas = texto.toLowerCase();
-  const qMinusculas = q.toLowerCase();
-  let desde = 0;
-  for (;;) {
-    const donde = enMinusculas.indexOf(qMinusculas, desde);
-    if (donde < 0) {
-      partes.push({ texto: texto.slice(desde), coincide: false });
-      break;
-    }
-    if (donde > desde) partes.push({ texto: texto.slice(desde, donde), coincide: false });
-    partes.push({ texto: texto.slice(donde, donde + q.length), coincide: true });
-    desde = donde + q.length;
-  }
+/** El texto con lo buscado en negrita, sin importar mayusculas ni tildes. */
+export function ConLoBuscadoResaltado({ texto, buscado }: { texto: string; buscado: string }) {
+  const partes = partirPorLoBuscado(texto, buscado);
   return (
     <>
       {partes.map((parte, indice) =>

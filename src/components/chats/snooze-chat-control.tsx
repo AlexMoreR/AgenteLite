@@ -2,14 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlarmClock, CheckCircle2, ChevronDown, Loader2, RotateCcw } from "lucide-react";
+import { AlarmClock, CheckCircle2, ChevronDown, Loader2, MoreVertical, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { snoozeLeadAction } from "@/app/actions/crm-actions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SNOOZE_PRESETS } from "@/lib/lead-snooze";
-import { CHAT_SNOOZED_EVENT, type ChatSnoozedDetail } from "@/components/chats/chat-inbox-types";
+import { BUSCAR_EN_EL_CHAT_EVENT, CHAT_SNOOZED_EVENT, type ChatSnoozedDetail } from "@/components/chats/chat-inbox-types";
 import { ResolveChatControl } from "@/components/chats/resolve-chat-control";
 import { CLASES_BOTON_DE_LA_BARRA, CLASES_ETIQUETA_DE_LA_BARRA, mostrarNombreAlMantener } from "@/components/chats/boton-de-la-barra";
 
@@ -24,13 +24,14 @@ import { CLASES_BOTON_DE_LA_BARRA, CLASES_ETIQUETA_DE_LA_BARRA, mostrarNombreAlM
  * posponer es "esto sigue, pero no hoy".
  */
 export function SnoozeChatControl({
-  contactId,
+  contactId = null,
   conversationId,
   source = "agent",
   compacto = false,
   estado = "OPEN",
 }: {
-  contactId: string;
+  /** Sin ficha del CRM no se puede posponer: queda solo "Buscar mensajes". */
+  contactId?: string | null;
   conversationId: string;
   source?: "agent" | "official";
   /**
@@ -45,10 +46,12 @@ export function SnoozeChatControl({
   const [menuAbierto, setMenuAbierto] = React.useState(false);
   const [dialogoAbierto, setDialogoAbierto] = React.useState(false);
   const [ocupado, setOcupado] = React.useState(false);
+  /** Al elegir "Buscar mensajes" el foco es de la caja de busqueda, no vuelve a los tres puntos. */
+  const abriendoBuscador = React.useRef(false);
   const [personalizado, setPersonalizado] = React.useState("");
 
   const posponer = async (hasta: Date) => {
-    if (ocupado) return;
+    if (ocupado || !contactId) return;
     setOcupado(true);
     try {
       const resultado = await snoozeLeadAction({ contactId, hasta: hasta.toISOString() });
@@ -130,22 +133,44 @@ export function SnoozeChatControl({
             title="Más acciones"
             className="inline-flex h-7 shrink-0 items-center justify-center rounded-md border border-border px-1.5 text-muted-foreground transition hover:bg-muted"
           >
-            <ChevronDown className="h-3.5 w-3.5" />
+            <MoreVertical className="h-3.5 w-3.5" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-52 border border-border bg-popover p-1.5 text-popover-foreground">
-          {/* Base UI: el onSelect del menu se ignora en silencio, por eso va onClick. */}
+        <PopoverContent
+          align="end"
+          className="w-52 border border-border bg-popover p-1.5 text-popover-foreground"
+          onCloseAutoFocus={(evento) => {
+            if (!abriendoBuscador.current) return;
+            abriendoBuscador.current = false;
+            evento.preventDefault();
+          }}
+        >
           <button
             type="button"
             onClick={() => {
+              abriendoBuscador.current = true;
               setMenuAbierto(false);
-              setDialogoAbierto(true);
+              window.dispatchEvent(new CustomEvent(BUSCAR_EN_EL_CHAT_EVENT));
             }}
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground transition hover:bg-muted"
           >
-            <AlarmClock className="size-4 text-[#8b5cf6]" />
-            Posponer
+            <Search className="size-4 text-muted-foreground" />
+            Buscar mensajes
           </button>
+          {/* Base UI: el onSelect del menu se ignora en silencio, por eso va onClick. */}
+          {contactId ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuAbierto(false);
+                setDialogoAbierto(true);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground transition hover:bg-muted"
+            >
+              <AlarmClock className="size-4 text-[#8b5cf6]" />
+              Posponer
+            </button>
+          ) : null}
         </PopoverContent>
       </Popover>
       )}

@@ -46,8 +46,8 @@ conEstilo(asignar, "Asignar");
 conEstilo(etiquetas, "Etiquetas");
 conEstilo(panel, "Nota y Agendar");
 const cuantas = (fuente, texto) => fuente.split(texto).length - 1;
-assert.equal(cuantas(panel, "className={CLASES_BOTON_DE_LA_BARRA}"), 2, "Nota y Agendar usan el estilo de la barra");
-assert.equal(cuantas(panel, "onContextMenu={mostrarNombreAlMantener("), 2, "Nota y Agendar avisan su nombre al mantener presionado");
+assert.equal(cuantas(panel, "className={CLASES_BOTON_DE_LA_BARRA}"), 3, "Buscar, Nota y Agendar usan el estilo de la barra");
+assert.equal(cuantas(panel, "onContextMenu={mostrarNombreAlMantener("), 3, "Buscar, Nota y Agendar avisan su nombre al mantener presionado");
 
 assert.ok(posponer.includes('"Reabrir" : "Resolver"'), "el menu con boton conserva Resolver (o Reabrir) como texto para lectores");
 assert.ok(resolver.includes('{resolved ? "Reabrir" : "Resolver"}'), "el boton sin ficha conserva Resolver (o Reabrir)");
@@ -89,7 +89,7 @@ assert.ok(!/Skeleton className="(size-8|h-8)[^"]*rounded-lg"/.test(silueta), "la
 const inicioBarra = panel.indexOf("ref={refBarraQueSeDesliza}");
 assert.ok(inicioBarra > 0, "no se encontro la barra del panel");
 const barraDelPanel = panel.slice(inicioBarra, panel.indexOf("<ChatTagsControl", inicioBarra));
-assert.equal(barraDelPanel.match(/Skeleton className=\{`\$\{ALTO_DE_LA_BARRA\}/g)?.length, 3, "las tres siluetas del panel usan ALTO_DE_LA_BARRA");
+assert.equal(barraDelPanel.match(/Skeleton className=\{`\$\{ALTO_DE_LA_BARRA\}/g)?.length, 4, "las cuatro siluetas del panel usan ALTO_DE_LA_BARRA");
 assert.ok(!barraDelPanel.includes('<Skeleton className="size-8 rounded-lg" />'), "las siluetas del panel no pueden quedar en size-8");
 
 // 6) Solo en la barra: las variantes de escritorio no se tocan.

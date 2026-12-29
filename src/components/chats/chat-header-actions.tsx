@@ -246,11 +246,8 @@ export function ChatHeaderActions({
           />
         ) : null}
         <ResolveChatControl conversationId={conversationId} status={status} source={source} />
-        {/* Las dos salidas del chat: resolver es "esto se termino", posponer es "sigue, pero
-            no hoy". Por eso van pegados. */}
-        {contactId ? (
-          <SnoozeChatControl contactId={contactId} conversationId={conversationId} source={source} />
-        ) : null}
+        {/* Los tres puntos: buscar mensajes en este chat y posponer. */}
+        <SnoozeChatControl contactId={contactId} conversationId={conversationId} source={source} />
       </div>
 
       {/* Variante ANGOSTA (celular, o ficha del contacto abierta): arriba queda solo "Llamar", que

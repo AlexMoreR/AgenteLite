@@ -290,6 +290,7 @@ function buildOfficialChatsCacheKey(input: {
   currentUserId?: string;
   filtros?: FiltrosDeBandeja;
   soloIds?: string[];
+  mensajesDelChat?: number;
 }) {
   return JSON.stringify({
     workspaceId: input.workspaceId,
@@ -307,6 +308,7 @@ function buildOfficialChatsCacheKey(input: {
     filtros: input.filtros ?? SIN_FILTROS,
     // Solo cuando viene: sin `soloIds` la clave queda igual que antes.
     ...(input.soloIds ? { soloIds: [...input.soloIds].sort() } : {}),
+    ...(input.mensajesDelChat ? { mensajesDelChat: input.mensajesDelChat } : {}),
   });
 }
 
@@ -336,6 +338,8 @@ export async function getOfficialApiChatsData(input: {
    * la lista "Esperando" (/list?espera=1). Sin esto, nada cambia.
    */
   soloIds?: string[];
+  /** Cuantos mensajes del chat abierto traer, para llegar a uno viejo. Sin esto, los 20 ultimos. */
+  mensajesDelChat?: number;
 }): Promise<OfficialApiChatsData> {
   try {
     return await loadOfficialApiChatsData(input);
@@ -363,8 +367,9 @@ async function loadOfficialApiChatsData(input: {
   currentUserId?: string;
   filtros?: FiltrosDeBandeja;
   soloIds?: string[];
+  mensajesDelChat?: number;
 }): Promise<OfficialApiChatsData> {
-  const INITIAL_MESSAGE_LIMIT = 20;
+  const INITIAL_MESSAGE_LIMIT = Math.max(20, input.mensajesDelChat ?? 0);
   const config = await getOfficialApiConfigByWorkspaceId(input.workspaceId);
   const searchQuery = normalizeSearch(input.q);
 
@@ -390,6 +395,7 @@ async function loadOfficialApiChatsData(input: {
     currentUserId: input.currentUserId,
     filtros: input.filtros,
     soloIds: input.soloIds,
+    mensajesDelChat: input.mensajesDelChat,
   });
   const cachedEntry = officialChatsCache.get(cacheKey);
   if (cachedEntry && cachedEntry.expiresAt > Date.now()) {

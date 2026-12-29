@@ -66,7 +66,7 @@ export type LoadedAgentConversationDetail = {
 const DEFAULT_MESSAGE_BATCH_SIZE = 10;
 const MAX_MESSAGE_BATCH_SIZE = 100;
 /** Ir a un mensaje del buscador: hasta cuantos mensajes se traen, y cuantos antes de el. */
-const TOPE_PARA_IR_A_UN_MENSAJE = 400;
+const TOPE_PARA_IR_A_UN_MENSAJE = 1000;
 const MENSAJES_DE_CONTEXTO = 10;
 
 function clampBatchSize(value?: number) {

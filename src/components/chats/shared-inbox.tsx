@@ -3918,6 +3918,51 @@ export function SharedInbox({
     [baseParaMezclar, selectedConversationKey],
   );
 
+  /*
+    Un resultado de "Buscar mensajes": igual que la cita, si no esta cargado se trae hasta el. Con las
+    flechas se piden varios seguidos: solo cuenta el ultimo (`pedido`), los demas no mueven la vista.
+  */
+  const pedidoDelBuscadorRef = useRef(0);
+  const handleIrAlMensajeEncontrado = useCallback(
+    (messageId: string) => {
+      const chatKey = selectedConversationKey;
+      if (!chatKey) return;
+      const pedido = ++pedidoDelBuscadorRef.current;
+      if (renderedMessagesRef.current.some((mensaje) => mensaje.id === messageId)) {
+        pedirIrAlMensaje(chatKey, messageId);
+        return;
+      }
+      const aviso = toast.loading("Buscando el mensaje…");
+      void fetch(
+        `/api/cliente/chats/live?chatKey=${encodeURIComponent(chatKey)}&desde=${encodeURIComponent(messageId)}`,
+        { credentials: "same-origin", cache: "no-store" },
+      )
+        .then((respuesta) => {
+          if (!respuesta.ok) throw new Error(String(respuesta.status));
+          return respuesta.json();
+        })
+        .then((datos: { ok?: boolean; conversation?: unknown }) => {
+          // Si mientras tanto abrio otro chat, no se toca nada: seria mezclar mensajes de dos chats.
+          if (chatAbiertoParaConservarRef.current !== chatKey || pedidoDelBuscadorRef.current !== pedido) return;
+          const snapshot = datos?.ok ? normalizeLiveConversationSnapshot(datos.conversation) : null;
+          if (!snapshot) throw new Error("respuesta");
+          setLiveConversation((current) =>
+            mergeConversationSnapshotIfChanged(baseParaMezclar(current, snapshot), snapshot),
+          );
+          if (!snapshot.messages.some((mensaje) => mensaje.id === messageId)) {
+            toast.info("Ese mensaje está muy atrás en la conversación. Sube para verlo.");
+            return;
+          }
+          pedirIrAlMensaje(chatKey, messageId);
+        })
+        .catch(() => {
+          if (pedidoDelBuscadorRef.current === pedido) toast.error("No se pudo abrir el mensaje. Intenta de nuevo.");
+        })
+        .finally(() => toast.dismiss(aviso));
+    },
+    [baseParaMezclar, selectedConversationKey],
+  );
+
   useEffect(() => {
     setReplyTarget(null);
   }, [selectedConversationId]);
@@ -5119,6 +5164,8 @@ export function SharedInbox({
         mensajeFijado={mensajeFijadoVisible}
         onPinMessage={handlePinMessage}
         onIrALaCita={handleIrALaCita}
+        chatKey={selectedConversationKey}
+        onIrAlMensajeEncontrado={handleIrAlMensajeEncontrado}
         onUnpinMessage={handleUnpinMessage}
         onDesfijarDesdeLaFranja={handleDesfijarDesdeLaFranja}
         onIrAlMensajeFijado={handleIrAlMensajeFijado}

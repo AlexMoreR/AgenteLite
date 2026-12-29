@@ -354,6 +354,9 @@ export type ChatSnoozedDetail = {
   source: "agent" | "official";
 };
 
+/** "Buscar mensajes" del menu de tres puntos: el panel del chat abre su buscador. */
+export const BUSCAR_EN_EL_CHAT_EVENT = "chat:buscar-mensajes";
+
 /** Un mensaje que coincide con lo buscado (seccion "Mensajes" del buscador, ver buscar-mensajes). */
 export type MensajeEncontrado = {
   id: string;

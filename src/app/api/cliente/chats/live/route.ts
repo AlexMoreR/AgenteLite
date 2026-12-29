@@ -207,12 +207,28 @@ async function manejarGet(request: Request, t: MedidorServerTiming) {
    * Paginar hacia arriba todavia no aplica aca: el cargador trae los ultimos 20 mensajes.
    */
   if (parsed.source === "official") {
+    // Ir a un mensaje viejo ("Buscar mensajes"): desde el hasta el ultimo, con el mismo tope del otro canal.
+    const objetivo = desdeMessageId
+      ? await prisma.officialApiMessage.findFirst({
+          where: { id: desdeMessageId, conversationId: parsed.conversationId },
+          select: { createdAt: true },
+        })
+      : null;
+    const mensajesDelChat = objetivo
+      ? Math.min(
+          (await prisma.officialApiMessage.count({
+            where: { conversationId: parsed.conversationId, createdAt: { gte: objetivo.createdAt } },
+          })) + 10,
+          1000,
+        )
+      : undefined;
     const data = await getOfficialApiChatsData({
       workspaceId: membership.workspace.id,
       conversationId: parsed.conversationId,
       includeSelectedConversation: true,
       // Para que solo la dueña del chat lo marque leido.
       currentUserId: session.user.id,
+      mensajesDelChat,
     });
     t.marca("oficial");
 
