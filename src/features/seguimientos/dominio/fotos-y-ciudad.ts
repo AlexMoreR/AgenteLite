@@ -150,6 +150,12 @@ export function hechosDelChat(mensajes: readonly MensajeDelCandado[], ajenos: re
 const PIDE_EL_CIERRE =
   /\b(separo|separas|separamos|separar|separarlo|separarla|separarte|separartelo|separalo|separala|aparto|apartas|apartamos|apartar|apartarlo|apartarla|apartarte|apartartelo|apartalo|apartala|reservo|reservas|reservamos|animas|animarte|animaste|decides|decidirte|decidiste|decidas)\b|\bque te falta\b|\b(hago|hacemos|montamos|confirmamos) (el|tu) pedido\b/;
 const HABLA_DE_FOTOS = /\b(fotos?|fotico|foticos|fotografias?|videos?|catalogos?|imagen|imagenes)\b/;
+/** «¿Ya pudiste ver las fotos?», «las fotos que te mandé»: las da por mandadas (1-ene-2027, chat cvf20ce2c683f419eab81a4ca4). */
+const DA_LAS_FOTOS_POR_VISTAS = [
+  /\b(pudiste|alcanzaste|lograste|tuviste|viste|revisaste|miraste|has visto|has podido|te gustaron|te llegaron|recibiste|que te parecieron)\b.*\b(fotos?|fotografias?|videos?|catalogos?|imagen|imagenes)\b/,
+  /\b(fotos?|fotografias?|videos?|catalogos?|imagen|imagenes)\b.*\b(que te (mande|mandamos|envie|enviamos|pase|pasamos|comparti|compartimos)|ya las viste|las viste|pudiste verlas|alcanzaste a verlas|las revisaste)\b/,
+  /\b(te las|te los|te la|te lo) (vuelvo|volvemos) a (mandar|enviar|pasar)\b/,
+];
 const SE_DESPIDE = /\b(no te escribo mas|no te vuelvo a escribir|te dejo de escribir|dejo de escribirte|no molestarte|no te molesto mas|no quiero molestarte)\b/;
 
 export const SIN_FOTOS_NO_SE_CIERRA = "pide el cierre y el cliente todavía no ha visto fotos del producto";
@@ -169,6 +175,8 @@ export function problemasDeFotosYCiudad(texto: string, hechos: HechosDelChat, co
   if (!hechos.yaVioFotos) {
     if (PIDE_EL_CIERRE.test(limpio)) {
       problemas.push(`${SIN_FOTOS_NO_SE_CIERRA}: ofréceselas con el precio («¿te mando las fotos con el precio?»)`);
+    } else if (!como.llevaFotos && DA_LAS_FOTOS_POR_VISTAS.some((patron) => patron.test(limpio))) {
+      problemas.push("habla de las fotos como si ya se las hubieran mandado y no es así: ofréceselas («¿te las mando con el precio?»), no preguntes si las vio");
     } else if (!como.llevaFotos && !como.esOrden && !HABLA_DE_FOTOS.test(limpio) && !SE_DESPIDE.test(limpio)) {
       problemas.push("el cliente todavía no ha visto fotos del producto: lo único que puedes hacer es ofrecérselas con el precio");
     }
@@ -185,7 +193,7 @@ export function bloqueDeLosHechos(hechos: HechosDelChat): string {
     "LO QUE YA PASÓ EN ESTE CHAT (ya revisado, no lo deduzcas tú):",
     hechos.yaVioFotos
       ? "- Ya se le mandaron fotos, video o catálogo del producto."
-      : "- NO ha visto fotos, video ni catálogo del producto (la portada de bienvenida no cuenta). Solo puedes mandárselas u ofrecérselas con el precio; prohibido pedirle que lo separe o que se decida.",
+      : "- NO ha visto fotos, video ni catálogo del producto (la portada de bienvenida no cuenta). Solo puedes mandárselas u ofrecérselas con el precio; prohibido pedirle que lo separe o que se decida, y prohibido preguntarle si ya las vio.",
     hechos.ciudad ? `- Ya dio la ciudad: ${hechos.ciudad}. No la preguntes ni pidas que la confirme.` : "- No ha dicho la ciudad.",
   ].join("\n");
 }

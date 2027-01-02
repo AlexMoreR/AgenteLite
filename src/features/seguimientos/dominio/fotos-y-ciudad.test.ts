@@ -78,6 +78,24 @@ test("sin fotos: solo ofrecerlas, mandarlas o el cierre amable de 7 días", () =
   assert.notDeepEqual(problemasDeFotosYCiudad("Hola, ¿te lo separo?", hechos, { esOrden: true }), []);
 });
 
+test("sin fotos mandadas no se pregunta si ya las vio (1-ene-2027)", () => {
+  const darlasPorVistas = [
+    "Hola, ¿ya tuviste chance de ver las *fotos del combo de camilla, escalera, silla y auxiliar* con su precio?",
+    "¿Ya tuviste chance de ver las fotos del combo? Si me dices la ciudad, te confirmo cuánto te queda con envío.",
+    "Hola, ¿pudiste ver las fotos del combo? Si me dices en qué ciudad estás, te confirmo el envío.",
+    "Hola, ¿qué te parecieron las fotos del combo?",
+    "¿Te gustaron las fotos que te mandé?",
+    "Si quieres, te las vuelvo a mandar. Son las fotos del combo con el precio.",
+  ];
+  for (const texto of darlasPorVistas) {
+    assert.match(problemasDeFotosYCiudad(texto, { yaVioFotos: false, ciudad: null }).join(), /ofréceselas/, texto);
+    assert.deepEqual(problemasDeFotosYCiudad(texto, { yaVioFotos: true, ciudad: null }), [], texto);
+  }
+  for (const texto of ["Hola, ¿quieres ver las fotos del combo?", "¿Te mando un video para que veas cómo queda?", "Tengo listas las fotos del combo a *$989.000*. ¿Te las paso?", "Así puedes ver el acabado. ¿Te envío las fotos?"]) {
+    assert.deepEqual(problemasDeFotosYCiudad(texto, { yaVioFotos: false, ciudad: null }), [], texto);
+  }
+});
+
 test("qué cuenta como foto del producto", () => {
   const vio = (mensaje: MensajeDelCandado, ajenos: string[] = []) => hechosDelChat([mensaje], ajenos).yaVioFotos;
   assert.equal(vio(PORTADA), false);
