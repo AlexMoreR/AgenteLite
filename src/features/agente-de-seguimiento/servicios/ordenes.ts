@@ -34,6 +34,7 @@ import {
   type FiltrosDeLaOrden,
   type NumerosDeLaOrden,
 } from "../dominio/ordenes";
+import { conRespuestaATiempo } from "../dominio/respuesta-a-tiempo";
 import { toqueDeOrden } from "../dominio/tiempos";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerHorarioDelAgente, leerTiemposDelAgente, leerVersionDelAjuste } from "./ajustes";
 import { agenteDeSeguimientoActivo } from "./candidatos";
@@ -610,10 +611,16 @@ export async function leerOrdenes(workspaceId: string, opciones: { numero?: numb
   const filaIds = todos.map((m) => m.seguimientoId).filter((id): id is string => id !== null);
   const [follows, filas] = await Promise.all([
     prisma.follow.findMany({ where: { workspaceId, id: { in: followIds } }, select: { id: true, status: true, executeAt: true, executedAt: true, executionError: true } }),
-    prisma.seguimientoDelAgente.findMany({ where: { workspaceId, id: { in: filaIds } }, select: { id: true, respondioEn: true, avisoCalienteEn: true } }),
+    // Todos los envíos de esos chats: el siguiente seguimiento corta la ventana de respuesta (dominio/respuesta-a-tiempo.ts).
+    filaIds.length === 0
+      ? []
+      : prisma.seguimientoDelAgente.findMany({
+          where: { workspaceId, estado: "ENVIADO", conversationId: { in: [...new Set(todos.map((m) => m.conversationId))] } },
+          select: { id: true, conversationId: true, creadoEn: true, respondioEn: true, avisoCalienteEn: true },
+        }),
   ]);
   const followDe = new Map(follows.map((f) => [f.id, f]));
-  const filaDe = new Map(filas.map((f) => [f.id, f]));
+  const filaDe = new Map(conRespuestaATiempo(filas).map((f) => [f.id, f]));
   return ordenes.map((orden) => {
     const mensajes = orden.mensajes
       .filter((m) => m.texto !== null)

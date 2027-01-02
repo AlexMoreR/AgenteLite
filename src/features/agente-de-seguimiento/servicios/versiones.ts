@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 import { armarVersiones, type CambioDeVersion, type NumerosDeVersion } from "../dominio/versiones";
+import { conRespuestaATiempo, yaSeMide } from "../dominio/respuesta-a-tiempo";
 import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerAjuste, leerHistorialDelAjuste } from "./ajustes";
 
 /** Los números de cada versión de las instrucciones y de los tiempos (#44). Solo lee. */
@@ -8,6 +9,7 @@ import { AJUSTE_INSTRUCCIONES, AJUSTE_TIEMPOS, leerAjuste, leerHistorialDelAjust
 export type VersionesDelAgente = { instrucciones: NumerosDeVersion[]; tiempos: NumerosDeVersion[] };
 
 type Envio = {
+  conversationId: string;
   creadoEn: Date;
   versionInstrucciones: number | null;
   versionTiempos: number | null;
@@ -18,13 +20,15 @@ type Envio = {
 
 const MAXIMO_DE_ENVIOS = 20_000;
 
-export async function leerEnviosParaVersiones(workspaceId: string, desde?: Date): Promise<Envio[]> {
-  return prisma.seguimientoDelAgente.findMany({
+/** Los envíos que ya cumplieron sus 24 h, con la misma cuenta de respuestas de la prueba A/B. */
+export async function leerEnviosParaVersiones(workspaceId: string, desde?: Date, ahora: Date = new Date()): Promise<Envio[]> {
+  const filas = await prisma.seguimientoDelAgente.findMany({
     where: { workspaceId, estado: "ENVIADO", ...(desde ? { creadoEn: { gte: desde } } : {}) },
     orderBy: { creadoEn: "desc" },
     take: MAXIMO_DE_ENVIOS,
-    select: { creadoEn: true, versionInstrucciones: true, versionTiempos: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+    select: { conversationId: true, creadoEn: true, versionInstrucciones: true, versionTiempos: true, respondioEn: true, avisoCalienteEn: true, compro: true },
   });
+  return conRespuestaATiempo(filas).filter((fila) => yaSeMide(fila, ahora));
 }
 
 export async function versionesDeInstrucciones(workspaceId: string, envios?: Envio[]): Promise<NumerosDeVersion[]> {

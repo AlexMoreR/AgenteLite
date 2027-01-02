@@ -14,6 +14,7 @@ import {
   type SerieDeSeguimientos,
   type TasaDeEtapa,
 } from "../dominio/medicion";
+import { conRespuestaATiempo, yaSeMide } from "../dominio/respuesta-a-tiempo";
 
 /** Lo que muestra la parte de arriba de la pantalla del agente de seguimientos (#28). Solo lee. */
 
@@ -26,18 +27,20 @@ export type DatosDeLaMedicion = {
   formatos: TasaDeFormato[];
 };
 
-const MAXIMO_DE_ENVIOS = 2000;
+const MAXIMO_DE_ENVIOS = 20_000;
 
 const nombreDe = (nombre: string | null | undefined, telefono: string | null | undefined) => nombre?.trim() || telefono?.trim() || "Sin nombre";
 
 export async function leerMedicion(workspaceId: string, dias: number, ahora: Date = new Date()): Promise<DatosDeLaMedicion> {
   const fechas = fechasDelRango(hoyEnBogota(ahora), dias);
-  const filas = await prisma.seguimientoDelAgente.findMany({
+  const guardadas = await prisma.seguimientoDelAgente.findMany({
     where: { workspaceId, fecha: { gte: fechas[0], lte: fechas[fechas.length - 1] } },
     orderBy: { creadoEn: "desc" },
     take: MAXIMO_DE_ENVIOS,
     select: { fecha: true, conversationId: true, toque: true, etapa: true, producto: true, texto: true, flujo: true, estado: true, creadoEn: true, respondioEn: true, compro: true },
   });
+  // La misma cuenta de la prueba A/B (dominio/respuesta-a-tiempo.ts). Los porcentajes, solo con 24 h cumplidas.
+  const filas = conRespuestaATiempo(guardadas);
   const serie = armarSerie(filas, fechas);
 
   const enviadas = filas.filter((fila) => fila.estado === "ENVIADO");
@@ -68,7 +71,7 @@ export async function leerMedicion(workspaceId: string, dias: number, ahora: Dat
     serie,
     resultados,
     conteo: contarPorResultado(resultados),
-    tasas: tasasPorEtapa(envios),
-    formatos: tasasPorFormato(enviadas),
+    tasas: tasasPorEtapa(envios.filter((envio) => yaSeMide(envio, ahora))),
+    formatos: tasasPorFormato(enviadas.filter((fila) => yaSeMide(fila, ahora))),
   };
 }

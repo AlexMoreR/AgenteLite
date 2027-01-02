@@ -11,10 +11,10 @@ import {
   mismasVariantes,
   ordenDelPaso,
   resultadosPorPaso,
-  respondioATiempo,
   VARIANTES_DE_FABRICA,
   type EnvioDelPaso,
 } from "./variantes";
+import { respondioATiempo } from "./respuesta-a-tiempo";
 
 const AHORA = new Date("2026-12-30T15:00:00Z");
 const T0 = new Date("2026-12-20T15:00:00Z");

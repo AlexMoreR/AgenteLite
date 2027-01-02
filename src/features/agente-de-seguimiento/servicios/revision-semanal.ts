@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 
 import { pedidoDeLaRevision, textoDeLasLecciones } from "../dominio/lecciones";
 import { MODELO_DE_LA_REVISION_SEMANAL } from "../dominio/modelos";
+import { conRespuestaATiempo, yaSeMide } from "../dominio/respuesta-a-tiempo";
 import { lineaDeVersion, paraComparar, sePuedeComparar } from "../dominio/versiones";
 import { AJUSTE_INSTRUCCIONES, leerHistorialDelAjuste } from "./ajustes";
 import { claveDeLaRevision, anotarLeccion, leerLeccionesDelAgente } from "./lecciones";
@@ -41,12 +42,13 @@ export async function revisarUnNegocio(workspaceId: string, ahora: Date): Promis
   const historial = await leerHistorialDelAjuste(workspaceId, AJUSTE_INSTRUCCIONES);
   const resumenDelCambio = historial.find((c) => c.version === par.actual.version)?.resumen ?? "—";
 
-  const muestras = await prisma.seguimientoDelAgente.findMany({
-    where: { workspaceId, estado: "ENVIADO", texto: { not: null } },
+  const recientes = await prisma.seguimientoDelAgente.findMany({
+    where: { workspaceId, estado: "ENVIADO" },
     orderBy: { creadoEn: "desc" },
     take: 400,
-    select: { texto: true, respondioEn: true, versionInstrucciones: true },
+    select: { conversationId: true, creadoEn: true, texto: true, respondioEn: true, versionInstrucciones: true },
   });
+  const muestras = conRespuestaATiempo(recientes).filter((m) => yaSeMide(m, ahora));
   const deVersion = (version: number, respondio: boolean) =>
     muestras
       .filter((m) => m.versionInstrucciones === version && Boolean(m.respondioEn) === respondio && m.texto)

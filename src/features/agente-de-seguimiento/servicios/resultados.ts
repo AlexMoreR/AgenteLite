@@ -25,7 +25,7 @@ type Lectura = { envios: EnvioDelPaso[]; variantes: VariantesPorPaso; cortado: b
 async function leer(workspaceId: string, dias: number, ahora: Date): Promise<Lectura> {
   const [filas, variantes] = await Promise.all([
     prisma.seguimientoDelAgente.findMany({
-      where: { workspaceId, creadoEn: { gte: new Date(ahora.getTime() - dias * MS_DIA) }, paso: { not: null } },
+      where: { workspaceId, creadoEn: { gte: new Date(ahora.getTime() - dias * MS_DIA) } },
       orderBy: { creadoEn: "asc" },
       take: FILAS_MAXIMAS + 1,
       select: {

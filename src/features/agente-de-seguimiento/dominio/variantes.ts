@@ -12,6 +12,8 @@
  * versión, historial y deshacer (servicios/ajustes.ts, AJUSTE_VARIANTES), igual que las instrucciones.
  */
 
+import { conRespuestaATiempo, yaSeMide } from "./respuesta-a-tiempo";
+
 export type Letra = "A" | "B";
 
 export type Variante = {
@@ -34,7 +36,6 @@ export type VariantesPorPaso = {
 /** Envíos mínimos por variante para dar sus % y comparar. */
 export const ENVIOS_MINIMOS_POR_VARIANTE = 30;
 export const TEXTO_MAXIMO_DE_LA_VARIANTE = 600;
-const VENTANA_DE_RESPUESTA_MS = 24 * 60 * 60 * 1000;
 const DESDE_DE_FABRICA = "2026-12-22T00:00:00.000Z";
 
 /** Los pasos de la escalera, en orden. */
@@ -288,18 +289,9 @@ export type ResultadosDelPaso = {
 
 const porcentaje = (parte: number, total: number) => (total > 0 ? Math.round((parte / total) * 1000) / 10 : 0);
 
-/** ¿Esa respuesta cuenta para este envío? En 24 h y antes del siguiente seguimiento enviado al mismo chat. */
-export function respondioATiempo(envio: Pick<EnvioDelPaso, "creadoEn" | "respondioEn">, siguienteEnvio: Date | null): boolean {
-  if (!envio.respondioEn) return false;
-  const limite = Math.min(envio.creadoEn.getTime() + VENTANA_DE_RESPUESTA_MS, siguienteEnvio ? siguienteEnvio.getTime() : Infinity);
-  return envio.respondioEn.getTime() > envio.creadoEn.getTime() && envio.respondioEn.getTime() <= limite;
-}
-
 /** Los números por paso y variante, con las variantes de hoy para saber cuál es A y cuál B. */
 export function resultadosPorPaso(envios: readonly EnvioDelPaso[], variantes: VariantesPorPaso, ahora: Date): ResultadosDelPaso[] {
-  const enviados = envios.filter((e) => e.estado === "ENVIADO").sort((a, b) => a.creadoEn.getTime() - b.creadoEn.getTime());
-  const porChat = new Map<string, EnvioDelPaso[]>();
-  for (const e of enviados) porChat.set(e.conversationId, [...(porChat.get(e.conversationId) ?? []), e]);
+  const enviados = conRespuestaATiempo(envios.filter((e) => e.estado === "ENVIADO"));
 
   type Cuenta = { envios: number; respondieron: number; ventas: number; esperando: number; letra: Letra | null };
   const cuentas = new Map<string, Map<string, Cuenta>>();
@@ -309,16 +301,14 @@ export function resultadosPorPaso(envios: readonly EnvioDelPaso[], variantes: Va
     cuentas.set(e.paso, delPaso);
     const cuenta = delPaso.get(e.varianteId) ?? { envios: 0, respondieron: 0, ventas: 0, esperando: 0, letra: e.variante === "B" ? "B" : "A" };
     delPaso.set(e.varianteId, cuenta);
-    const siguiente = siguienteDelChat(porChat.get(e.conversationId) ?? [], e);
-    const respondio = respondioATiempo(e, siguiente);
     // Solo cuentan los envíos que ya cumplieron sus 24 h, respondidos o no (22-dic-2026): contar a los que ya respondieron
     // y dejar afuera a los que todavía esperan inflaba el %.
-    if (e.creadoEn.getTime() + VENTANA_DE_RESPUESTA_MS > ahora.getTime()) {
+    if (!yaSeMide(e, ahora)) {
       cuenta.esperando += 1;
       continue;
     }
     cuenta.envios += 1;
-    if (respondio) cuenta.respondieron += 1;
+    if (e.respondioEn) cuenta.respondieron += 1;
     if (e.compro) cuenta.ventas += 1;
   }
 
@@ -359,17 +349,6 @@ export function resultadosPorPaso(envios: readonly EnvioDelPaso[], variantes: Va
   });
 }
 
-/** El siguiente seguimiento ENVIADO al mismo chat después de este (corta la ventana de respuesta). */
-function siguienteDelChat(envios: readonly EnvioDelPaso[], envio: EnvioDelPaso): Date | null {
-  let siguiente: Date | null = null;
-  for (const otro of envios) {
-    if (otro.conversationId !== envio.conversationId || otro.estado !== "ENVIADO") continue;
-    if (otro.creadoEn.getTime() <= envio.creadoEn.getTime()) continue;
-    if (!siguiente || otro.creadoEn.getTime() < siguiente.getTime()) siguiente = otro.creadoEn;
-  }
-  return siguiente;
-}
-
 /**
  * Ejemplos de una variante: los más nuevos que respondieron a tiempo y los que no (ya con sus 24 h cumplidas o con otro
  * seguimiento después). Para leerlos y entender por qué gana una.
@@ -381,16 +360,15 @@ export function ejemplosDeLaVariante(
   ahora: Date,
   cuantos = 5,
 ): { respondieron: EnvioDelPaso[]; noRespondieron: EnvioDelPaso[] } {
-  const suyos = envios
+  const suyos = conRespuestaATiempo(envios)
     .filter((e) => e.estado === "ENVIADO" && e.paso === paso && e.varianteId === varianteId)
     .sort((a, b) => b.creadoEn.getTime() - a.creadoEn.getTime());
   const respondieron: EnvioDelPaso[] = [];
   const noRespondieron: EnvioDelPaso[] = [];
   for (const e of suyos) {
-    const siguiente = siguienteDelChat(envios, e);
-    if (respondioATiempo(e, siguiente)) {
+    if (e.respondioEn) {
       if (respondieron.length < cuantos) respondieron.push(e);
-    } else if ((siguiente || e.creadoEn.getTime() + VENTANA_DE_RESPUESTA_MS <= ahora.getTime()) && noRespondieron.length < cuantos) {
+    } else if ((e.siguienteEn || yaSeMide(e, ahora)) && noRespondieron.length < cuantos) {
       noRespondieron.push(e);
     }
     if (respondieron.length >= cuantos && noRespondieron.length >= cuantos) break;

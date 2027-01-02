@@ -36,6 +36,7 @@ import { armarElSeguimientoProgramado, etiquetaDelPaso, quienRecupero, textoDeLa
 import { descifrarToque, enMinutos, esToqueDeOrden, etiquetaDelToque, type Etapa } from "../dominio/tiempos";
 import { type HorarioDelAgente } from "../dominio/horario";
 import { elegirVariante, type VarianteElegida } from "../dominio/variantes";
+import { respuestaReciente } from "../dominio/respuesta-a-tiempo";
 import {
   AJUSTE_INSTRUCCIONES,
   AJUSTE_TIEMPOS,
@@ -48,6 +49,7 @@ import {
 import { flujosYaEnviados, leerFlujosDelCrm, pasosDelFlujo } from "./flujos";
 import { BUSQUEDA_COMPLETA, buscarCandidatos, type CandidatoDeSeguimiento } from "./candidatos";
 import { guardarPendientes } from "./pendientes";
+import { consultaDeRespuestas, consultaDeVentas } from "./respuestas-en-la-base";
 import { alResponderLaClienta, reabrirElChat } from "./resolver-el-chat";
 
 /**
@@ -73,6 +75,7 @@ const PREFIJO_INSTRUCCIONES = "agente-seguimiento:instrucciones:";
 /** Con el agente apagado, cada cuántos minutos se vuelve a calcular "Próximos a escribir" (solo la lista: no manda nada). */
 const MINUTOS_ENTRE_VISTAS_PREVIAS = 15;
 const DIAS_PARA_RESPONDER = 62; // cubre "Perdido a los X días" (hasta 60)
+const DIAS_PARA_LA_VENTA = 30;
 const MS_DIA = 86_400_000;
 
 export type ResultadoDeLaVuelta = {
@@ -670,38 +673,48 @@ async function fotoDelProducto(workspaceId: string, conversationId: string): Pro
 
 const ETAPAS_QUE_SUBEN_A_CALIENTE = ["NUEVO", "CALIFICADO", "PROPUESTA"];
 
-async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ respondieron: number; calientes: number }> {
+type RespuestaPorAnotar = {
+  id: string;
+  conversationId: string;
+  creadoEn: Date;
+  resolvioElChatEn: Date | null;
+  paso: string | null;
+  toque: number;
+  respondioEn: Date;
+  tipo: string;
+  contenido: string | null;
+  transcripcion: string | null;
+};
+
+/**
+ * Anota quién respondió (y quién compró). Solo una respuesta de ahora mismo avisa a la asesora y deja la marca en el chat: las
+ * viejas que se anotan al ponerse al día (issue 73) solo cambian el número.
+ */
+export async function procesarRespuestas(workspaceId: string, ahora: Date): Promise<{ respondieron: number; calientes: number }> {
   const cuenta = { respondieron: 0, calientes: 0 };
   const desde = new Date(ahora.getTime() - DIAS_PARA_RESPONDER * MS_DIA);
-  const filas = await prisma.seguimientoDelAgente.findMany({
-    where: { workspaceId, estado: "ENVIADO", respondioEn: null, creadoEn: { gte: desde } },
-    orderBy: { creadoEn: "asc" },
-    take: 200,
-    select: { id: true, conversationId: true, creadoEn: true, resolvioElChatEn: true, paso: true, toque: true },
-  });
+  const filas = await prisma.$queryRaw<RespuestaPorAnotar[]>(consultaDeRespuestas(workspaceId, desde));
   for (const fila of filas) {
-    const respuesta = await prisma.message.findFirst({
-      where: { conversationId: fila.conversationId, direction: "INBOUND", isStatusBroadcast: false, type: { not: "SYSTEM" }, createdAt: { gt: fila.creadoEn } },
-      orderBy: { createdAt: "asc" },
-      select: { createdAt: true, type: true, content: true, transcripcion: true },
-    });
-    if (!respuesta) continue;
-    await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { respondioEn: respuesta.createdAt } });
+    await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { respondioEn: fila.respondioEn } });
     cuenta.respondieron += 1;
-    // "Recuperó con seguimiento": el chat queda marcado con el paso que la recuperó (el último que salió antes de que ella escribiera).
-    const recupero = quienRecupero(
-      filas.filter((otra) => otra.conversationId === fila.conversationId).map((otra) => ({ ...otra, enviadoEn: otra.creadoEn })),
-      respuesta.createdAt,
-    );
-    if (recupero?.id === fila.id) await anotarLaRecuperacion(workspaceId, fila.conversationId, fila.paso ?? etiquetaDelToque(fila.toque));
+    if (!respuestaReciente(fila.respondioEn, ahora)) continue;
     // Este toque había resuelto el chat: vuelve a la misma asesora si está en turno; si no, al reparto.
     if (fila.resolvioElChatEn) await alResponderLaClienta({ workspaceId, conversationId: fila.conversationId, ahora });
-    const texto = respuesta.transcripcion?.trim() || respuesta.content;
-    if (respuestaConInteres(texto) && (await avisarCaliente(workspaceId, fila.id, fila.conversationId, respuesta.type === "AUDIO", ahora))) {
+    // "Recuperó con seguimiento": la marca y el aviso van una sola vez por respuesta, con el último seguimiento que salió
+    // antes de que ella escribiera (los anteriores sin contestar también quedan anotados, pero no repiten el aviso).
+    const recupero = quienRecupero(
+      filas.filter((otra) => otra.conversationId === fila.conversationId).map((otra) => ({ ...otra, enviadoEn: otra.creadoEn })),
+      fila.respondioEn,
+    );
+    if (recupero?.id !== fila.id) continue;
+    await anotarLaRecuperacion(workspaceId, fila.conversationId, fila.paso ?? etiquetaDelToque(fila.toque));
+    const texto = fila.transcripcion?.trim() || fila.contenido;
+    if (respuestaConInteres(texto) && (await avisarCaliente(workspaceId, fila.id, fila.conversationId, fila.tipo === "AUDIO", ahora))) {
       cuenta.calientes += 1;
     }
   }
-  await marcarVentas(workspaceId, ahora);
+  // Ventas después del seguimiento: el contacto quedó GANADO o tiene una venta pagada después del toque.
+  await prisma.$executeRaw(consultaDeVentas(workspaceId, new Date(ahora.getTime() - DIAS_PARA_LA_VENTA * MS_DIA)));
   return cuenta;
 }
 
@@ -764,33 +777,6 @@ async function avisarCaliente(workspaceId: string, filaId: string, conversationI
     telefonoDelCliente: chat.contact.phoneNumber,
   }).catch(() => 0);
   return true;
-}
-
-/** Ventas después del seguimiento: el contacto quedó GANADO o tiene una venta pagada después del toque. */
-async function marcarVentas(workspaceId: string, ahora: Date): Promise<void> {
-  const desde = new Date(ahora.getTime() - 30 * MS_DIA);
-  const filas = await prisma.seguimientoDelAgente.findMany({
-    where: { workspaceId, estado: "ENVIADO", compro: false, creadoEn: { gte: desde } },
-    take: 300,
-    select: { id: true, conversationId: true, creadoEn: true },
-  });
-  if (filas.length === 0) return;
-  const chats = await prisma.conversation.findMany({
-    where: { workspaceId, id: { in: [...new Set(filas.map((f) => f.conversationId))] } },
-    select: { id: true, contactId: true, contact: { select: { crmStage: true, wonAt: true } } },
-  });
-  const contactoDe = new Map(chats.map((chat) => [chat.id, chat]));
-  const ventas = await prisma.ventaDePauta.findMany({
-    where: { workspaceId, contactId: { in: chats.map((chat) => chat.contactId) }, pagadaEn: { gte: desde } },
-    select: { contactId: true, pagadaEn: true },
-  });
-  for (const fila of filas) {
-    const chat = contactoDe.get(fila.conversationId);
-    if (!chat) continue;
-    const ganado = chat.contact.crmStage === "GANADO" && chat.contact.wonAt !== null && chat.contact.wonAt.getTime() > fila.creadoEn.getTime();
-    const pagada = ventas.some((v) => v.contactId === chat.contactId && v.pagadaEn.getTime() > fila.creadoEn.getTime());
-    if (ganado || pagada) await prisma.seguimientoDelAgente.update({ where: { id: fila.id }, data: { compro: true } });
-  }
 }
 
 /* ------------------------------------------------------------------------------------------------

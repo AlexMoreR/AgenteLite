@@ -5,6 +5,7 @@ import type { ResultadosDelPaso } from "../dominio/variantes";
 import { leerResultadosDelAgente } from "./resultados";
 
 import { armarNumeros, type Numeros } from "../dominio/calendario";
+import { conRespuestaATiempo } from "../dominio/respuesta-a-tiempo";
 import { descifrarToque, etiquetaDelToque, type Etapa, type TiemposPorEtapa } from "../dominio/tiempos";
 import type { FlujoDelCrm, FlujosPorEtapa } from "../dominio/flujos";
 import type { HorarioDelAgente } from "../dominio/horario";
@@ -82,19 +83,24 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
 
-  const [guardados, filasHoy, filas7] = await Promise.all([
+  const [guardados, guardadasHoy, guardadas7] = await Promise.all([
     leerPendientes(workspaceId, PROXIMOS_A_MOSTRAR).catch(() => ({ total: 0, saltados: 0, filas: [] as PendienteGuardado[] })),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, fecha, estado: "ENVIADO" },
       orderBy: { creadoEn: "desc" },
       take: 100,
-      select: { id: true, conversationId: true, toque: true, texto: true, flujo: true, creadoEn: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+      select: { id: true, conversationId: true, toque: true, texto: true, flujo: true, creadoEn: true, respondioEn: true },
     }),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, creadoEn: { gte: desde7 } },
-      select: { estado: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+      select: { id: true, conversationId: true, fecha: true, creadoEn: true, estado: true, respondioEn: true, avisoCalienteEn: true, compro: true },
     }),
   ]);
+
+  // La misma cuenta de la prueba A/B: 24 h y antes del siguiente seguimiento (dominio/respuesta-a-tiempo.ts).
+  const filas7 = conRespuestaATiempo(guardadas7);
+  const aTiempo = new Map(filas7.map((fila) => [fila.id, fila.respondioEn]));
+  const filasHoy = guardadasHoy.map((fila) => ({ ...fila, respondioEn: aTiempo.get(fila.id) ?? null }));
 
   // Solo lo que dejó guardado la última vuelta del cron: aquí no se clasifica ni se llama a la IA. El texto, solo si se pide.
   const proximos: ProximoAEscribir[] = [];
@@ -170,7 +176,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     totalProximos: guardados.total,
     saltados: guardados.saltados,
     enviadosHoy,
-    hoy: armarNumeros(filasHoy.map((f) => ({ estado: "ENVIADO", respondioEn: f.respondioEn, avisoCalienteEn: f.avisoCalienteEn, compro: f.compro }))),
+    hoy: armarNumeros(filas7.filter((fila) => fila.fecha === fecha)),
     ultimos7Dias: armarNumeros(filas7),
   };
 }
