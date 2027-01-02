@@ -129,6 +129,31 @@ export function PanelDelAgenteDeSeguimiento({ datos, vistaPrevia }: { datos: Dat
           )}
         </CardContent>
       </Card>
+
+      {datos.noSalieronHoy.length > 0 ? (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>No salieron hoy ({datos.noSalieronHoy.length})</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ItemGroup className="gap-2">
+              {datos.noSalieronHoy.map((fila) => (
+                <Item key={fila.id} variant="outline" size="sm">
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="max-w-full flex-wrap">
+                      <span className="break-words font-medium">{fila.cliente}</span>
+                      <Badge variant="secondary">{fila.toque}</Badge>
+                    </ItemTitle>
+                    <ItemDescription className="line-clamp-none break-words">{hora(fila.cuando)}</ItemDescription>
+                    {fila.texto ? <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">{fila.texto}</ItemDescription> : null}
+                    <ItemDescription className="line-clamp-none break-words text-foreground">{fila.motivo}</ItemDescription>
+                  </ItemContent>
+                </Item>
+              ))}
+            </ItemGroup>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

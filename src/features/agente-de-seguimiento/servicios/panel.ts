@@ -51,6 +51,9 @@ export type EnviadoHoy = {
   respondioEn: Date | null;
 };
 
+/** Un seguimiento de hoy que no salió (lo frenó el revisor, falló o se canceló) y por qué. */
+export type NoSalioHoy = { id: string; cliente: string; toque: string; texto: string | null; motivo: string; cuando: Date };
+
 export type DatosDelPanel = {
   activo: boolean;
   /** El cuadro "Instrucciones" y los tiempos por etapa, tal como están guardados. */
@@ -69,6 +72,7 @@ export type DatosDelPanel = {
   /** Los atrasados que no reciben nada: su toque ya estaba vencido al prender el agente. */
   saltados: number;
   enviadosHoy: EnviadoHoy[];
+  noSalieronHoy: NoSalioHoy[];
   hoy: Numeros;
   ultimos7Dias: Numeros;
 };
@@ -83,7 +87,7 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
   const fecha = hoyEnBogota(ahora);
   const desde7 = new Date(ahora.getTime() - 7 * 86_400_000);
 
-  const [guardados, guardadasHoy, guardadas7] = await Promise.all([
+  const [guardados, guardadasHoy, guardadas7, sinSalir] = await Promise.all([
     leerPendientes(workspaceId, PROXIMOS_A_MOSTRAR).catch(() => ({ total: 0, saltados: 0, filas: [] as PendienteGuardado[] })),
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, fecha, estado: "ENVIADO" },
@@ -94,6 +98,12 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     prisma.seguimientoDelAgente.findMany({
       where: { workspaceId, creadoEn: { gte: desde7 } },
       select: { id: true, conversationId: true, fecha: true, creadoEn: true, estado: true, respondioEn: true, avisoCalienteEn: true, compro: true },
+    }),
+    prisma.seguimientoDelAgente.findMany({
+      where: { workspaceId, fecha, estado: { in: ["BLOQUEADO", "FALLIDO", "CANCELADO"] }, motivo: { not: null } },
+      orderBy: { creadoEn: "desc" },
+      take: 50,
+      select: { id: true, conversationId: true, toque: true, texto: true, motivo: true, creadoEn: true },
     }),
   ]);
 
@@ -135,9 +145,10 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     });
   }
 
-  const chats = filasHoy.length
+  const idsDeChats = [...new Set([...filasHoy, ...sinSalir].map((f) => f.conversationId))];
+  const chats = idsDeChats.length
     ? await prisma.conversation.findMany({
-        where: { workspaceId, id: { in: [...new Set(filasHoy.map((f) => f.conversationId))] } },
+        where: { workspaceId, id: { in: idsDeChats } },
         select: { id: true, contact: { select: { name: true, phoneNumber: true } } },
       })
     : [];
@@ -176,6 +187,14 @@ export async function leerPanel(workspaceId: string, opciones: { vistaPrevia: bo
     totalProximos: guardados.total,
     saltados: guardados.saltados,
     enviadosHoy,
+    noSalieronHoy: sinSalir.map((fila) => ({
+      id: fila.id,
+      cliente: clienteDe.get(fila.conversationId) ?? "Sin nombre",
+      toque: etiquetaDelToque(fila.toque),
+      texto: fila.texto,
+      motivo: fila.motivo ?? "",
+      cuando: fila.creadoEn,
+    })),
     hoy: armarNumeros(filas7.filter((fila) => fila.fecha === fecha)),
     ultimos7Dias: armarNumeros(filas7),
   };
