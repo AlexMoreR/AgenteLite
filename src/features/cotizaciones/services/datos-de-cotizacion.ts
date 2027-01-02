@@ -70,7 +70,7 @@ export function fichaVacia(): FichaDeCotizacion {
  * que no esta aca, la casilla queda vacia y la escriben a mano: es el mismo trabajo de hoy, no
  * uno peor.
  */
-const CIUDADES = [
+export const CIUDADES = [
   "Bogotá", "Medellín", "Cali", "Barranquilla", "Cartagena", "Cúcuta", "Bucaramanga", "Pereira",
   "Santa Marta", "Ibagué", "Manizales", "Villavicencio", "Pasto", "Montería", "Neiva", "Armenia",
   "Popayán", "Sincelejo", "Valledupar", "Riohacha", "Tunja", "Florencia", "Quibdó", "Yopal",

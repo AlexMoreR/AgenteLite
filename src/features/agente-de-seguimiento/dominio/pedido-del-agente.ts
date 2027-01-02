@@ -35,7 +35,7 @@ export const MANDA_EL_DUENO =
 /** Lo único que se suma a las instrucciones del dueño: el formato y el candado de no inventar. */
 export const FORMATO_Y_CANDADO = [
   "Escribes UN mensaje de seguimiento por WhatsApp. Sigue las INSTRUCCIONES DEL DUEÑO al pie de la letra: ellas dicen qué preguntar según dónde quedó el chat. Si algo (la etapa, el paso, un ejemplo) choca con ellas, mandan ellas.",
-  "Antes de escribir mira qué quedó pendiente: si ya le llegaron las fotos ([foto] o [documento]) y no ha dado la ciudad, pide la ciudad.",
+  "Antes de escribir mira LO QUE YA PASÓ EN ESTE CHAT y qué quedó pendiente: si no ha visto las fotos, ofréceselas con el precio; si ya las vio y no ha dado la ciudad, pide la ciudad; si ya la dio, sigue con el color, la cotización o los datos.",
   "ÚNICO CANDADO: no inventes precios, envíos ni fechas. Solo los que estén en la conversación, en las instrucciones o en los DATOS DEL NEGOCIO.",
   "Un solo saludo. Responde solo con el texto del mensaje, sin comillas ni explicaciones.",
 ].join("\n");
@@ -54,9 +54,11 @@ export function armarPedidoDelAgente(
     guiaDelPaso?: { paso: string; texto: string } | null;
     /** El saludo que toca por la hora de Colombia ("Buen día", "Buenas tardes", "Buenas noches"); la IA no sabe la hora. */
     saludo?: string | null;
+    /** Si ya vio fotos y si ya dio la ciudad (bloqueDeLosHechos, issue 74). */
+    hechos?: string | null;
   },
 ): { instrucciones: string; contexto: string } {
-  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, orden, guiaDelPaso, saludo, ...resto } = entrada;
+  const { etapa, instruccionesDelAgente, puedeMandarFoto, lecciones, flujos, orden, guiaDelPaso, saludo, hechos, ...resto } = entrada;
   const lineaDelSaludo = saludo ? `SALUDO QUE TOCA AHORA (hora de Colombia): «${saludo}». Si saludas, usa ese y ningún otro.` : null;
   const base = armarPedidoDeSeguimiento(resto);
   // Con instrucciones del dueño no van el texto global de siempre ni sus candados (Alexander, 22-dic-2026).
@@ -67,7 +69,7 @@ export function armarPedidoDelAgente(
       instrucciones: [bloqueDeInstrucciones(instruccionesDelAgente), bloqueDeLecciones(lecciones), bloqueDeLaOrden(orden), reglas]
         .filter((parte): parte is string => Boolean(parte))
         .join("\n\n"),
-      contexto: [lineaDelSaludo, base.contexto].filter(Boolean).join("\n"),
+      contexto: [lineaDelSaludo, hechos, base.contexto].filter(Boolean).join("\n"),
     };
   }
   const arriba = [
@@ -82,7 +84,7 @@ export function armarPedidoDelAgente(
     instrucciones: [...arriba, reglas, instruccionesDelAgente?.trim() ? MANDA_EL_DUENO : null]
       .filter((parte): parte is string => Boolean(parte))
       .join("\n\n"),
-    contexto: [`ETAPA DEL CHAT: ${etapa}`, lineaDelSaludo, base.contexto].filter(Boolean).join("\n"),
+    contexto: [`ETAPA DEL CHAT: ${etapa}`, lineaDelSaludo, hechos, base.contexto].filter(Boolean).join("\n"),
   };
 }
 

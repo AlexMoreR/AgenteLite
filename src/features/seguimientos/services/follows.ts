@@ -42,6 +42,8 @@ import { seguimientoDelV2EnPausa } from "@/features/seguimientos/services/motore
 import { agenteDeSeguimientoActivo } from "@/features/agente-de-seguimiento/servicios/candidatos";
 import { revisarDiaSiguienteAlEnviar } from "@/features/seguimiento-inteligente/servicios/dia-siguiente-al-enviar";
 import { revisarAntesDeEnviar, revisarPuertaDelAgente } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { pideLaCiudad } from "@/features/seguimientos/dominio/fotos-y-ciudad";
+import { leerHechosDelChat } from "@/features/seguimientos/services/hechos-del-chat";
 import { revisarTextosAlEnviar } from "@/features/seguimientos/services/revisor-al-enviar";
 import {
   marcaDelSeguimiento,
@@ -1631,7 +1633,10 @@ async function enviarFlujoDelSeguimiento(input: {
     });
     if (problema) throw new FrenoDelRevisor(problema);
   }
+  // El flujo de fotos termina en «¿En qué ciudad estás?»: si el cliente ya la dio, salen las fotos sin esa pregunta (issue 74).
+  const ciudadDada = input.revisarAlEnviar ? (await leerHechosDelChat(input.workspaceId, input.contactId)).ciudad : null;
   for (const [indice, original] of mensajes.entries()) {
+    if (ciudadDada && mensajes.length > 1 && original.messageType === "TEXT" && pideLaCiudad(original.content ?? "")) continue;
     const redactado = redactados[indice];
     const mensaje = redactado?.enviar ? { ...original, content: redactado.texto } : original;
     const enviado = await sendFollowMessage({
@@ -1949,7 +1954,9 @@ async function revisarAntiBloqueoDelFollow(
   return resultado.enviar ? null : resultado;
 }
 
-async function cancelarFollowFrenado(follow: ClaimedFollowRow, motivo: string) {
+async function cancelarFollowFrenado(follow: ClaimedFollowRow, motivo: string, detalle?: string) {
+  // El detalle es el que lee la persona en la pantalla del agente («el revisor lo frenó al enviar: ...»).
+  const porque = (detalle ?? motivo).slice(0, 300);
   const now = new Date();
   const hasActionsColumn = await hasFollowActionsColumn("Follow");
   const actions = buildCancelledFollowActions({
@@ -1957,14 +1964,14 @@ async function cancelarFollowFrenado(follow: ClaimedFollowRow, motivo: string) {
     messageType: follow.messageType,
     content: follow.content,
     mediaUrl: follow.mediaUrl,
-    reason: motivo,
+    reason: porque,
   });
   await prisma.$executeRaw(Prisma.sql`
     UPDATE public."Follow"
     SET
       "status" = 'CANCELLED',
       "cancelledAt" = ${now},
-      "executionError" = ${motivo},
+      "executionError" = ${porque},
       "lockedAt" = NULL,
       "lockedBy" = NULL,
       ${hasActionsColumn ? Prisma.sql`"actions" = ${JSON.stringify(actions)}::jsonb,` : Prisma.empty}
@@ -2104,7 +2111,7 @@ async function frenarPorElRevisor(
   action.lockedAt = null;
   action.lockedBy = null;
   console.info("[follows] el revisor frenó un seguimiento al enviar", { followId: follow.id, problema });
-  await cancelarFollowFrenado({ ...follow, actions: actions as unknown as Prisma.JsonValue }, "revisor_al_enviar");
+  await cancelarFollowFrenado({ ...follow, actions: actions as unknown as Prisma.JsonValue }, "revisor_al_enviar", `el revisor lo frenó al enviar: ${problema}`);
   anotarFrenado({
     workspaceId: follow.workspaceId,
     contactId: follow.contactId,
@@ -2351,7 +2358,7 @@ async function executeFollowRecord(follow: ClaimedFollowRow) {
       // Lo que programó el agente se revisa otra vez al salir (issue 67).
       if (esFollowDelAgente(follow.name)) {
         const problema = revisarPuertaDelAgente(contenido ?? "", "")[0]
-          ?? (await revisarTextosAlEnviar({ workspaceId: follow.workspaceId, contactId: follow.contactId, textos: [contenido] }));
+          ?? (await revisarTextosAlEnviar({ workspaceId: follow.workspaceId, contactId: follow.contactId, textos: [contenido], fotosYCiudad: { llevaFotos: action.messageType !== "TEXT" } }));
         if (problema) return frenarPorElRevisor(follow, actions, action, problema, clase);
       }
 

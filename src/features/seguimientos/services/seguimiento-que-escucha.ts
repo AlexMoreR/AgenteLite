@@ -21,6 +21,8 @@ import {
   type RevisionDelSeguimiento,
   type TextoElegido,
 } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { bloqueDeLosHechos, esFlujoSinFotosDelProducto, problemasDeFotosYCiudad } from "@/features/seguimientos/dominio/fotos-y-ciudad";
+import { leerHechosDelChat } from "@/features/seguimientos/services/hechos-del-chat";
 import { instruccionesParaElPedido } from "@/features/seguimientos/dominio/instrucciones-de-seguimiento";
 import { separarMarcaDeFlujo, type FlujoPosible } from "@/features/agente-de-seguimiento/dominio/flujos";
 import { separarNoAplica } from "@/features/agente-de-seguimiento/dominio/ordenes";
@@ -298,6 +300,8 @@ async function pedirPropuestas(
   flujos?: { posibles: readonly FlujoPosible[]; elegidos: Array<FlujoPosible | null>; soloFlujo: FlujoPosible | null },
   /** Solo las órdenes del dueño: la IA puede contestar que este chat no cumple la orden; aquí queda el porqué. */
   noAplica?: { motivo: string | null },
+  /** Solo el agente de seguimientos: las fotos y la ciudad (issue 74). Lo que no pasa se reescribe UNA vez; si tampoco pasa, no sale. */
+  candado?: { revisar: (texto: string, llevaFotos: boolean) => string[]; frenados: Array<{ texto: string; problemas: string[] }> },
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
@@ -330,8 +334,10 @@ async function pedirPropuestas(
     propuestas.push(texto);
     flujos?.elegidos.push(flujo);
     // La misma revision que elegirTexto le hace a la IA (negrita, pregunta corta, no pedir apartar).
-    const problemas = revisarPropuestaDeLaIA(texto, revision);
-    if (!problemas.length) break;
+    const delCandado = candado?.revisar(texto, flujo !== null || fotos?.at(-1) === true) ?? [];
+    if (delCandado.length) candado?.frenados.push({ texto, problemas: delCandado });
+    const problemas = [...delCandado, ...revisarPropuestaDeLaIA(texto, revision)];
+    if (!problemas.length || (candado && candado.frenados.length >= 2)) break;
     mensajes.push(
       { role: "assistant", content: respuesta },
       {
@@ -404,6 +410,7 @@ async function leerConversacion(workspaceId: string, conversationId: string) {
   const chat = await prisma.conversation.findFirst({
     where: { id: conversationId, workspaceId },
     select: {
+      contactId: true,
       activeProductContext: true,
       messages: {
         where: { deletedAt: null },
@@ -435,6 +442,7 @@ async function leerConversacion(workspaceId: string, conversationId: string) {
     : 0;
 
   return {
+    contactId: chat.contactId,
     productoId: idDelProducto(chat.activeProductContext),
     lineas: aLineas(mensajes),
     ultimoDelCliente: ultimoEntrante,
@@ -608,6 +616,10 @@ export async function redactarSeguimientoDelAgente(input: {
       // Lo que aprendió la revisión semanal (#44); sin lecciones el pedido queda igual que antes.
       leerLeccionesDelAgente(input.workspaceId),
     ]);
+    // Después de leer la conversación: las notas de voz ya quedaron pasadas a texto.
+    const hechos = await leerHechosDelChat(input.workspaceId, chat.contactId);
+    // Sin fotos vistas, el flujo que se puede mandar es el de las fotos (no colores ni medios de pago).
+    const flujosQueSirven = (input.flujosPosibles ?? []).filter((flujo) => hechos.yaVioFotos || !esFlujoSinFotosDelProducto(flujo.nombre));
     const comoHablamos = quitarTemaDeEnvioYPago(libro?.comoHablamos).trim();
     const descripcion = quitarTemaDeEnvioYPago(producto?.descripcion).trim();
     const datosDelLibro =
@@ -635,7 +647,8 @@ export async function redactarSeguimientoDelAgente(input: {
       instruccionesDelAgente,
       lecciones,
       puedeMandarFoto: input.puedeMandarFoto,
-      flujos: input.flujosPosibles,
+      flujos: flujosQueSirven,
+      hechos: bloqueDeLosHechos(hechos),
       ...(input.orden ? { orden: input.orden } : {}),
       guiaDelPaso: input.orden ? null : (input.guiaDelPaso ?? null),
     });
@@ -655,18 +668,24 @@ export async function redactarSeguimientoDelAgente(input: {
     if (mandanLasDelDueno) revision.textoDelLibro += "\n" + instruccionesDelAgente;
     const fotos: boolean[] = [];
     const fallas: string[] = [];
-    const flujos = input.flujosPosibles?.length
-      ? { posibles: input.flujosPosibles, elegidos: [] as Array<FlujoPosible | null>, soloFlujo: null as FlujoPosible | null }
+    const flujos = flujosQueSirven.length
+      ? { posibles: flujosQueSirven, elegidos: [] as Array<FlujoPosible | null>, soloFlujo: null as FlujoPosible | null }
       : undefined;
+    const candado = {
+      revisar: (texto: string, llevaFotos: boolean) => problemasDeFotosYCiudad(texto, hechos, { llevaFotos, esOrden: Boolean(input.orden) }),
+      frenados: [] as Array<{ texto: string; problemas: string[] }>,
+    };
     const noAplica = input.orden ? { motivo: null as string | null } : undefined;
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos, noAplica);
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos, noAplica, candado);
     if (noAplica?.motivo) return { enviar: false, motivo: `no cumple la orden: ${noAplica.motivo}` };
     // El flujo solo, sin pregunta: no hay texto que pasar por el revisor (los candados del texto siguen para el texto).
     if (flujos?.soloFlujo) {
       return { enviar: true, texto: "", origen: "ia", productoId: chat.productoId, foto: false, flujo: flujos.soloFlujo };
     }
-    const elegido = elegirTexto({ propuestas, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
-    if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
+    // Lo que frenó el candado no compite: ni aunque lo haya aprobado el resto del revisor.
+    const quedan = propuestas.filter((texto) => !candado.frenados.some((frenado) => frenado.texto === texto));
+    const elegido = elegirTexto({ propuestas: quedan, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
+    if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, [...elegido.descartados, ...candado.frenados], fallas) };
     // Con una orden no sirven los textos de respaldo: no dicen lo que pidió el dueño.
     if (input.orden && elegido.origen !== "ia") return { enviar: false, motivo: motivoDelRechazo(propuestas, elegido.descartados, fallas) };
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
@@ -677,6 +696,9 @@ export async function redactarSeguimientoDelAgente(input: {
     if ((mandanLasDelDueno ? revisarPuertaDelAgente : revisarAntesDeEnviar)(elegido.texto, guiaAgendada).length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
     const indice = propuestas.indexOf(elegido.texto);
     const foto = input.puedeMandarFoto && fotos[indice] === true;
+    // El texto que de verdad sale (también el de respaldo), con su foto o su flujo.
+    const delCandado = candado.revisar(elegido.texto, foto || Boolean(flujos?.elegidos[indice]));
+    if (delCandado.length > 0) return { enviar: false, motivo: `el revisor lo frenó: ${delCandado[0]}. No se manda nada` };
     return { enviar: true, texto: elegido.texto, origen: elegido.origen, productoId: chat.productoId, foto, flujo: flujos?.elegidos[indice] ?? null };
   } catch (error) {
     console.warn("[agente-de-seguimiento] falló el redactor; no se manda nada", {

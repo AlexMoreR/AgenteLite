@@ -1,4 +1,6 @@
 import { problemasDeTrato } from "@/features/seguimientos/dominio/seguimiento-que-escucha";
+import { problemasDeFotosYCiudad, type ComoSale } from "@/features/seguimientos/dominio/fotos-y-ciudad";
+import { leerHechosDelChat } from "@/features/seguimientos/services/hechos-del-chat";
 import { prisma } from "@/lib/prisma";
 
 /*
@@ -15,6 +17,8 @@ export async function revisarTextosAlEnviar(input: {
   textos: Array<string | null | undefined>;
   /** Para lo que escribió el dueño (pasos de un flujo): solo apelativos y "me contaste". */
   soloApelativos?: boolean;
+  /** El agente de seguimientos: sin fotos vistas no pide el cierre, y no vuelve a preguntar la ciudad (issue 74). */
+  fotosYCiudad?: ComoSale;
 }): Promise<string | null> {
   const textos = input.textos.map((texto) => texto?.trim() ?? "").filter(Boolean);
   if (!textos.length) return null;
@@ -29,6 +33,13 @@ export async function revisarTextosAlEnviar(input: {
     for (const texto of textos) {
       const problema = problemasDeTrato(texto, conversacion).find((p) => !input.soloApelativos || !p.startsWith("habla de"));
       if (problema) return problema;
+    }
+    if (input.fotosYCiudad) {
+      const hechos = await leerHechosDelChat(input.workspaceId, input.contactId);
+      for (const texto of textos) {
+        const problema = problemasDeFotosYCiudad(texto, hechos, input.fotosYCiudad)[0];
+        if (problema) return problema;
+      }
     }
     return null;
   } catch (error) {

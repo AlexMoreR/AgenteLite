@@ -20,6 +20,7 @@ import type { Linea } from "@/lib/sugerencia-de-respuesta";
 import { problemasDeSeguimiento } from "@/lib/reglas-de-redaccion";
 import { buscarPorReglas, type TurnoDelChat } from "@/features/cotizaciones/services/datos-de-cotizacion";
 import { clienteConfirmoCompra, type MensajeDelChat } from "@/features/seguimientos/dominio/confirmacion-de-compra";
+import { municipioDelTexto } from "@/features/seguimientos/dominio/municipios";
 import { preguntaLaCiudad } from "@/features/supervisor/dominio/lead";
 
 /**
@@ -765,7 +766,8 @@ function ciudadDeLaLinea(linea: Linea): string | null {
   for (let intento = 0; intento < 6; intento += 1) {
     const turno: TurnoDelChat = { direction: "INBOUND", type: "TEXT", content: texto, createdAt: linea.en };
     const hallada = buscarPorReglas([turno]).city?.valor;
-    if (!hallada) return null;
+    // Fuera de la lista corta: un municipio («San Gil», «El Bagre»; issue 74).
+    if (!hallada) return municipioDelTexto(linea.texto);
     const ciudadNormal = normalizar(hallada);
     const textoNormal = normalizar(texto);
     const descartada =

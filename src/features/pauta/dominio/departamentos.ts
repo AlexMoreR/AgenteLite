@@ -92,7 +92,7 @@ const NOMBRES_DE_META: Partial<Record<ClaveDepartamento, string[]>> = {
 };
 
 /** Ciudades y municipios principales: capitales, ciudades grandes y municipios del Chocó. */
-const CIUDADES: Record<ClaveDepartamento, string[]> = {
+export const CIUDADES_POR_DEPARTAMENTO: Record<ClaveDepartamento, string[]> = {
   amazonas: ["Leticia", "Puerto Nariño"],
   antioquia: ["Medellín", "Bello", "Itagüí", "Envigado", "Sabaneta", "La Estrella", "Caldas Antioquia", "Copacabana", "Girardota", "Rionegro", "Marinilla", "La Ceja", "El Retiro", "Guarne", "El Carmen de Viboral", "Apartadó", "Turbo", "Carepa", "Chigorodó", "Necoclí", "Caucasia", "Santa Fe de Antioquia", "Yarumal", "Puerto Berrío", "Andes", "Segovia", "Remedios", "El Bagre"],
   arauca: ["Arauca", "Saravena", "Tame", "Arauquita", "Fortul"],
@@ -141,7 +141,7 @@ function tablaDeNombres(...fuentes: Array<Partial<Record<ClaveDepartamento, stri
 
 const POR_NOMBRE_DE_DEPARTAMENTO = tablaDeNombres(OTROS_NOMBRES);
 const POR_REGION_DE_META = tablaDeNombres(OTROS_NOMBRES, NOMBRES_DE_META);
-const POR_CIUDAD = tablaDeNombres(CIUDADES);
+const POR_CIUDAD = tablaDeNombres(CIUDADES_POR_DEPARTAMENTO);
 
 /** El departamento por su nombre (o su clave): "Valle", "Chocó", "valle-del-cauca", "Bogotá D.C.". */
 export function departamentoDeNombre(texto: string | null | undefined): ClaveDepartamento | null {

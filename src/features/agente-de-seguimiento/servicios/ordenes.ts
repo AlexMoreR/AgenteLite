@@ -506,7 +506,7 @@ async function enviar(input: { followId: string; workspaceId: string; texto: str
   // La puerta de siempre, también por si alguien editó el texto ya programado: ni envío gratis, ni pagos, ni promesas.
   const problemas = revisarPuertaDelAgente(texto, "");
   if (problemas.length) return cancelar(`el texto no pasa la revisión: ${problemas[0]}`.slice(0, 300));
-  const problema = await revisarTextosAlEnviar({ workspaceId, contactId: chat.contactId, textos: [texto] });
+  const problema = await revisarTextosAlEnviar({ workspaceId, contactId: chat.contactId, textos: [texto], fotosYCiudad: { esOrden: true } });
   if (problema) return cancelar(`el texto no pasa la revisión: ${problema}`.slice(0, 300));
   const freno = await frenoDelChat(workspaceId, chat, ahora);
   if (freno?.reprogramarPara) return { resultado: "reprogramado", para: freno.reprogramarPara };
