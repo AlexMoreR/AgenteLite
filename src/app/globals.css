@@ -146,6 +146,13 @@ body {
   html[data-teclado="abierto"] .chat-composer {
     padding-bottom: 0.375rem;
   }
+
+  /* Escribiendo un mensaje, la barra de botones y las pestañas se van para dejar ver la
+     conversacion (Alex, 1-ene-2027). Solo si lo enfocado es el campo de escribir: los menus de la
+     barra (etiquetas, etapa) tambien abren el teclado y se quedarian sin su boton. */
+  html[data-teclado="abierto"]:has(.chat-composer textarea:focus) .chat-se-va-con-el-teclado {
+    display: none;
+  }
 }
 
 .chat-inbox-grid {

@@ -24,6 +24,7 @@ import {
   MessageSquareText,
   MoreVertical,
   PenLine,
+  Repeat,
   Mic,
   Pin,
   PinOff,
@@ -99,6 +100,7 @@ import {
 import { ACCEPT_DOCUMENTOS_CHAT, revisarArchivoAntesDeSubir } from "@/lib/chat-envio-seguro";
 import { ContactAvatar } from "@/components/chats/contact-avatar";
 import { BuscarEnElChat } from "@/components/chats/buscar-en-el-chat";
+import { InterruptorDeSeguimientos } from "@/components/chats/interruptor-seguimientos";
 import { imagenesDelPortapapeles } from "@/components/chats/imagenes-del-portapapeles";
 import {
   getContactDetailsAction,
@@ -2494,7 +2496,7 @@ export const ConversationPanel = memo(function ConversationPanel({
             <div
               ref={refBarraQueSeDesliza}
               data-hay-mas={barraHayMas ? "true" : "false"}
-              className={`group/barra flex min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-card py-1.5 pl-3 @min-[520px]/chathdr:hidden ${headerBar ? "" : "pr-3"}`}
+              className={`chat-se-va-con-el-teclado group/barra flex min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-card py-1.5 pl-3 @min-[520px]/chathdr:hidden ${headerBar ? "" : "pr-3"}`}
             >
               {headerBar}
               {!mediaConfig && barraAnticipada ? (
@@ -2562,7 +2564,7 @@ export const ConversationPanel = memo(function ConversationPanel({
           */}
           {/* overflow-x-clip (no auto): recorta solo de lado y deja ver el -mb-px del subrayado activo. */}
           <div
-            className={`min-w-0 shrink-0 items-center gap-4 overflow-x-clip border-b border-border bg-card px-3 md:px-5 ${buscando ? "hidden" : "flex"}`}
+            className={`chat-se-va-con-el-teclado min-w-0 shrink-0 items-center gap-4 overflow-x-clip border-b border-border bg-card px-3 md:px-5 ${buscando ? "hidden" : "flex"}`}
           >
             {(["mensajes", "cotizaciones"] as const).map((pestana) => {
               const activa = pestanaChat === pestana;
@@ -3196,7 +3198,19 @@ export const ConversationPanel = memo(function ConversationPanel({
                                     />
                                   </label>
                                 ) : null}
-                                {firma ? <div className="-mx-1 my-0.5 h-px bg-border" /> : null}
+                                {idDeLaConversacionParaElMapa ? (
+                                  <InterruptorDeSeguimientos
+                                    key={idDeLaConversacionParaElMapa}
+                                    conversationId={idDeLaConversacionParaElMapa}
+                                    className="w-full rounded-md px-2.5 py-2 text-[13px] font-medium text-foreground transition hover:bg-muted md:py-1.5"
+                                  >
+                                    <span className="flex items-center gap-3">
+                                      <Repeat className="size-4 shrink-0 text-[#0ea5e9]" />
+                                      <span>Seguimientos</span>
+                                    </span>
+                                  </InterruptorDeSeguimientos>
+                                ) : null}
+                                {firma || idDeLaConversacionParaElMapa ? <div className="-mx-1 my-0.5 h-px bg-border" /> : null}
                                 <Button
                                   type="button"
                                   variant="ghost"
@@ -3589,17 +3603,29 @@ export const ConversationPanel = memo(function ConversationPanel({
                   </div>
                   {hojaAbierta && !isRecordingAudio && mediaConfig ? (
                     <div className="mt-2 rounded-t-[22px] border border-border bg-card px-2 pb-3 pt-4 md:hidden">
-                      {firma ? (
-                        <label className="mx-1.5 mb-4 flex items-center justify-between gap-3 rounded-2xl bg-muted px-3 py-2.5 text-[14px] text-foreground">
-                          <span className="min-w-0">
-                            Firmar mensajes
-                            <span className="block truncate text-[12px] text-muted-foreground">
-                              {firmaActiva ? firma : "Salen sin tu nombre"}
+                      {/* Firma y seguimientos, lado a lado. Si falta una, la otra ocupa todo el ancho. */}
+                      <div className="mx-1.5 mb-4 flex gap-2 empty:hidden">
+                        {firma ? (
+                          <label className="flex min-w-0 flex-1 basis-0 items-center justify-between gap-2 rounded-2xl bg-muted px-3 py-2.5 text-[13px] text-foreground">
+                            <span className="min-w-0">
+                              Firmar
+                              <span className="block truncate text-[12px] text-muted-foreground">
+                                {firmaActiva ? firma : "Sin tu nombre"}
+                              </span>
                             </span>
-                          </span>
-                          <Switch checked={firmaActiva} onCheckedChange={(valor) => setFirmaActiva(Boolean(valor))} />
-                        </label>
-                      ) : null}
+                            <Switch checked={firmaActiva} onCheckedChange={(valor) => setFirmaActiva(Boolean(valor))} aria-label="Firmar mensajes" />
+                          </label>
+                        ) : null}
+                        {idDeLaConversacionParaElMapa ? (
+                          <InterruptorDeSeguimientos
+                            key={idDeLaConversacionParaElMapa}
+                            conversationId={idDeLaConversacionParaElMapa}
+                            className="min-w-0 flex-1 basis-0 rounded-2xl bg-muted px-3 py-2.5 text-[13px] text-foreground"
+                          >
+                            <span className="min-w-0 truncate">Seguimientos</span>
+                          </InterruptorDeSeguimientos>
+                        ) : null}
+                      </div>
                       <div className="grid grid-cols-4 gap-y-4">
                         {[
                           { clave: "fotos", texto: "Fotos y videos", Icono: ImageIcon, color: "text-[#2f9bff]", hacer: () => mediaFileInputRef.current?.click() },

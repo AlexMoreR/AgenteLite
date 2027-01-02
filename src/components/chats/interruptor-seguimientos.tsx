@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { esperarLaApertura, tomarSeguimientosDeLaApertura } from "@/components/chats/datos-de-la-apertura";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
@@ -70,15 +70,18 @@ function pedirEstado(conversationId: string): Promise<boolean | null> {
  * Es por conversación y NO toca la IA del chat. Al apagarlo se cancelan los seguimientos pendientes de ese
  * cliente y queda una nota interna en el chat. Carga su estado al abrir el chat y muestra siempre lo que
  * REALMENTE quedó en el servidor; si falla, vuelve a como estaba y avisa.
+ *
+ * Vive al lado de "Firmar mensajes" (Alex, 1-ene-2027), no en la barra de arriba: en el celular, en la hoja
+ * del "+"; en el computador, en el menú de adjuntar.
  */
 export function InterruptorDeSeguimientos({
   conversationId,
-  conEtiqueta = false,
+  children,
   className,
 }: {
   conversationId: string;
-  /** Muestra "Seg." dentro de la bolita (en el celular el interruptor solo no se entiende). */
-  conEtiqueta?: boolean;
+  /** El nombre que va a la izquierda del interruptor. */
+  children: ReactNode;
   className?: string;
 }) {
   const [apagados, setApagados] = useState<boolean | null>(() => estadoFresco(conversationId));
@@ -137,12 +140,12 @@ export function InterruptorDeSeguimientos({
   const titulo = apagados ? "Seguimientos automáticos: apagados" : "Seguimientos automáticos: encendidos";
   return (
     <label
-      className={cn("inline-flex min-h-10 cursor-pointer items-center gap-1.5 px-1", (guardando || apagados === null) && "opacity-70", className)}
+      className={cn("flex cursor-pointer items-center justify-between gap-2.5", (guardando || apagados === null) && "opacity-70", className)}
       title={apagados === null ? "Seguimientos automáticos" : titulo}
     >
+      {children}
       <Switch
         checked={apagados === false}
-        thumbLabel={conEtiqueta ? "Seg." : undefined}
         disabled={guardando || apagados === null}
         onCheckedChange={(encendidos) => void cambiar(encendidos)}
         aria-label={apagados ? "Encender seguimientos automáticos" : "Apagar seguimientos automáticos"}

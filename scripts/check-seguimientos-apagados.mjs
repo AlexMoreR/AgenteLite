@@ -190,7 +190,7 @@ prueba("cableado: el motor de Follows, el reloj V3, el barrido 'Tras asesora' y 
   assert.match(leer("src/features/seguimientos/services/follows.ts"), /apagarSiCorresponde\(\{[\s\S]*?seguimientos_apagados/);
   assert.match(leer("src/features/agente-v3/servicios/seguimientos.ts"), /apagarSiCorresponde\(/);
   assert.match(leer("src/features/seguimiento-inteligente/servicios/tras-asesora.ts"), /seguimientosApagados" = false/);
-  assert.match(leer("src/components/chats/chat-header-actions.tsx"), /InterruptorDeSeguimientos/);
+  assert.match(leer("src/components/chats/chat-conversation-panel.tsx"), /<InterruptorDeSeguimientos/);
   assert.match(leer("src/app/actions/chats-actions.ts"), /anotarSeguimientosApagados/);
   assert.match(leer("src/features/seguimientos/services/apagado.ts"), /PREFIJO_NOTA_APAGADOS = "Seguimientos apagados: "/);
   assert.match(leer("prisma/schema.prisma"), /seguimientosApagados\s+Boolean\s+@default\(false\)/);

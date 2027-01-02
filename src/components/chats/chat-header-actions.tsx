@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { fijarCandadoNoReasignarAction } from "@/app/actions/chats-actions";
 import { candadoVigente } from "@/features/chats/domain/candado-no-reasignar";
 import { InterruptorDeIA } from "./interruptor-ia";
-import { InterruptorDeSeguimientos } from "./interruptor-seguimientos";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CrmStageControl } from "./crm-stage-control";
 import { ResolveChatControl } from "./resolve-chat-control";
@@ -233,7 +232,6 @@ export function ChatHeaderActions({
           <CrmStageControl contactId={contactId} stage={stage} conversationId={conversationId} source={source} />
         ) : null}
         <InterruptorDeIA conversationId={conversationId} automationPaused={automationPaused} source={source} />
-        {source === "agent" ? <InterruptorDeSeguimientos key={conversationId} conversationId={conversationId} /> : null}
         {MOSTRAR_EL_CANDADO && conCandado ? (
           <BotonDelCandado
             conversationId={conversationId}
@@ -364,7 +362,6 @@ export function BarraDeAccionesDelChat({
       ) : null}
       {/* Con la etiqueta "IA" a la vista: en el celular el interruptor solo no se entendia. */}
       <InterruptorDeIA conversationId={conversationId} automationPaused={automationPaused} source={source} conEtiqueta />
-      {source === "agent" ? <InterruptorDeSeguimientos key={conversationId} conversationId={conversationId} conEtiqueta /> : null}
       <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <AssignChatControl conversationId={conversationId} assignee={assignee} source={source} compacto />
       {MOSTRAR_EL_CANDADO && source === "agent" && noReasignarAt !== undefined ? (
