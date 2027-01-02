@@ -15,12 +15,13 @@ const ANUNCIO = cliente("Hola, me interesa el COMBO de estética (camilla, escal
 let chat = [];
 let respuestas = [];
 let pedidos = [];
+let yaEnviados = [];
 const filas = () => chat.map((m, i) => ({ id: `m${i}`, mediaUrl: null, transcripcion: null, transcritoEn: null, status: "SENT", createdAt: new Date(Date.UTC(2026, 11, 28, 15, i)), ...m }));
 const prisma = {
   conversation: { findFirst: async () => ({ contactId: "c", activeProductContext: null, messages: filas().reverse() }) },
   message: {
     findMany: async ({ where, orderBy }) => {
-      if (where.OR) return []; // los seguimientos ya enviados
+      if (where.OR) return yaEnviados.map((content, i) => ({ content, createdAt: new Date(Date.UTC(2026, 11, 28, 16, i)) }));
       const tipos = where.type?.in;
       const salen = filas().filter((m) => (!where.direction || m.direction === where.direction) && (!tipos || tipos.includes(m.type)));
       return orderBy.createdAt === "desc" ? salen.reverse() : salen;
@@ -67,6 +68,17 @@ r = await redactar([ANUNCIO, PORTADA], ["Hola, ¿te lo separo?", "Hola, ¿te ani
 assert.equal(r.enviar, false);
 assert.match(r.motivo, /no ha visto fotos/);
 assert.equal(pedidos.length, 2);
+
+// Ya se le ofrecieron las fotos: la IA repite la frase, se le avisa y sale dicha de otra forma (no se queda callado).
+yaEnviados = ["Hola, ¿te mando las fotos del combo con el precio?"];
+r = await redactar([ANUNCIO, PORTADA], ["¿Te mando las fotos del combo con el precio?", "Hola, ¿quieres ver un video de cómo queda la camilla?"]);
+assert.deepEqual([r.enviar, r.texto, pedidos.length], [true, "Hola, ¿quieres ver un video de cómo queda la camilla?", 2], JSON.stringify(r));
+assert.match(pedidos[1], /se parece a uno que ya le mandaste/);
+// Si insiste en repetirla, no sale.
+r = await redactar([ANUNCIO, PORTADA], Array(3).fill("Hola, ¿te mando las fotos del combo con el precio ya?"));
+assert.equal(r.enviar, false);
+assert.match(r.motivo, /se parece a uno ya enviado/);
+yaEnviados = [];
 
 // Ya dio la ciudad.
 r = await redactar([ANUNCIO, FOTO, cliente("San Gil Santander")], ["Hola, ¿a qué ciudad te lo enviaríamos?", "Hola, ¿en qué color te gustaría el combo?"]);

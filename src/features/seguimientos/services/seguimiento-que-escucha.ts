@@ -302,6 +302,8 @@ async function pedirPropuestas(
   noAplica?: { motivo: string | null },
   /** Solo el agente de seguimientos: las fotos y la ciudad (issue 74). Lo que no pasa se reescribe UNA vez; si tampoco pasa, no sale. */
   candado?: { revisar: (texto: string, llevaFotos: boolean) => string[]; frenados: Array<{ texto: string; problemas: string[] }> },
+  /** Solo el agente de seguimientos: el texto que ya se le mandó y se parece a este (se reescribe con otras palabras), o null. */
+  yaDicho?: (texto: string) => string | null,
 ): Promise<string[]> {
   const propuestas: string[] = [];
   const mensajes: MensajeDelModelo[] = [{ role: "user", content: pedido.contexto }];
@@ -337,6 +339,10 @@ async function pedirPropuestas(
     const delCandado = candado?.revisar(texto, flujo !== null || fotos?.at(-1) === true) ?? [];
     if (delCandado.length) candado?.frenados.push({ texto, problemas: delCandado });
     const problemas = [...delCandado, ...revisarPropuestaDeLaIA(texto, revision)];
+    const parecidoA = yaDicho?.(texto);
+    if (parecidoA) {
+      problemas.push(`se parece a uno que ya le mandaste («${parecidoA.slice(0, 90)}»): di lo mismo con una frase distinta, no cambies solo el saludo`);
+    }
     if (!problemas.length || (candado && candado.frenados.length >= 2)) break;
     mensajes.push(
       { role: "assistant", content: respuesta },
@@ -676,14 +682,20 @@ export async function redactarSeguimientoDelAgente(input: {
       frenados: [] as Array<{ texto: string; problemas: string[] }>,
     };
     const noAplica = input.orden ? { motivo: null as string | null } : undefined;
-    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos, noAplica, candado);
+    // Sin fotos vistas lo único que puede salir es ofrecerlas, y casi siempre ya se ofrecieron: sin este aviso la IA repetía la
+    // misma frase, se descartaba al final y el chat se quedaba callado (1-ene-2027).
+    const yaDicho = (texto: string) => yaEnviados.textos.find((enviado) => parecido(enviado, texto) >= PARECIDO_MAXIMO) ?? null;
+    const propuestas = await pedirPropuestas(input.workspaceId, pedido, revision, fotos, fallas, flujos, noAplica, candado, yaDicho);
     if (noAplica?.motivo) return { enviar: false, motivo: `no cumple la orden: ${noAplica.motivo}` };
     // El flujo solo, sin pregunta: no hay texto que pasar por el revisor (los candados del texto siguen para el texto).
     if (flujos?.soloFlujo) {
       return { enviar: true, texto: "", origen: "ia", productoId: chat.productoId, foto: false, flujo: flujos.soloFlujo };
     }
     // Lo que frenó el candado no compite: ni aunque lo haya aprobado el resto del revisor.
-    const quedan = propuestas.filter((texto) => !candado.frenados.some((frenado) => frenado.texto === texto));
+    const sinFrenar = propuestas.filter((texto) => !candado.frenados.some((frenado) => frenado.texto === texto));
+    // Las que repiten uno ya enviado solo quedan si no hay otra: abajo se frenan con su motivo.
+    const distintas = sinFrenar.filter((texto) => !yaDicho(texto));
+    const quedan = distintas.length > 0 ? distintas : sinFrenar;
     const elegido = elegirTexto({ propuestas: quedan, textoFijo: null, producto: producto?.nombre ?? null, ...revision });
     if (!elegido.enviar) return { enviar: false, motivo: motivoDelRechazo(propuestas, [...elegido.descartados, ...candado.frenados], fallas) };
     // Con una orden no sirven los textos de respaldo: no dicen lo que pidió el dueño.
@@ -691,8 +703,7 @@ export async function redactarSeguimientoDelAgente(input: {
     if (elegido.origen !== "ia" && elegido.origen !== "proyecto" && elegido.origen !== "cierre") {
       return { enviar: false, motivo: "solo había un texto genérico: no se manda nada" };
     }
-    const repetido = yaEnviados.textos.some((enviado) => parecido(enviado, elegido.texto) >= PARECIDO_MAXIMO);
-    if (repetido) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
+    if (yaDicho(elegido.texto)) return { enviar: false, motivo: "el texto se parece a uno ya enviado: no se manda nada" };
     if ((mandanLasDelDueno ? revisarPuertaDelAgente : revisarAntesDeEnviar)(elegido.texto, guiaAgendada).length > 0) return { enviar: false, motivo: "la puerta de envío rechazó el texto: no se manda nada" };
     const indice = propuestas.indexOf(elegido.texto);
     const foto = input.puedeMandarFoto && fotos[indice] === true;
